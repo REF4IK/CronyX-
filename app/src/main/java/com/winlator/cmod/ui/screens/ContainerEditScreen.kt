@@ -40,6 +40,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.winlator.cmod.R
+import com.winlator.cmod.steam.ui.BpColors
+import com.winlator.cmod.steam.ui.BpFlatIcon
+import com.winlator.cmod.steam.ui.BpSectionTitle
 import com.winlator.cmod.box86_64.Box86_64Preset
 import com.winlator.cmod.box86_64.Box86_64PresetManager
 import com.winlator.cmod.container.Container
@@ -73,6 +76,7 @@ fun ContainerEditScreen(
     containerId: Int,
     isEditMode: Boolean,
     onBack: () -> Unit,
+    steamStyle: Boolean = false,
 ) {
     val ctx = LocalContext.current
     val contentsManager = remember { ContentsManager(ctx) }
@@ -409,20 +413,32 @@ fun ContainerEditScreen(
     }
 
     Scaffold(
+        containerColor = if (steamStyle) Color.Transparent else MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(if (isEditMode) R.string.edit_container else R.string.new_container)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-                    }
-                },
-                actions = {},
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                ),
-            )
+            if (steamStyle) {
+                Row(
+                    Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BpFlatIcon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), onClick = onBack)
+                    BpSectionTitle(stringResource(R.string.steam_game_settings_advanced), size = 21)
+                }
+            } else {
+                TopAppBar(
+                    title = { Text(stringResource(if (isEditMode) R.string.edit_container else R.string.new_container)) },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                        }
+                    },
+                    actions = {},
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
+                )
+            }
         },
         floatingActionButton = {
             FloatingActionButton(
@@ -453,7 +469,7 @@ fun ContainerEditScreen(
                                             onDone = onBack)
                 },
                 shape = CircleShape,
-                containerColor = MaterialTheme.colorScheme.primary,
+                containerColor = if (steamStyle) BpColors.Accent else MaterialTheme.colorScheme.primary,
                 // Защита от среза кнопки системным баром/вырезом в ландшафте:
                 // инсеты навигации прибавляются к отступам со всех сторон
                 modifier = Modifier

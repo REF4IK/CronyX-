@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +66,7 @@ class PreloaderDialog(private val activity: Activity) {
     private var stageText by mutableStateOf<CharSequence?>(null)
     private var coverArtBitmap by mutableStateOf<Bitmap?>(null)
     private var _steamAppId by mutableStateOf<String?>(null)
+    private var steamMode by mutableStateOf(false)
     private var exitMode by mutableStateOf(false)
 
     private var exitTriggered by mutableStateOf(false)
@@ -146,6 +148,7 @@ class PreloaderDialog(private val activity: Activity) {
     @Composable
     private fun SteamDeckBootScreen() {
         var visible by remember { mutableStateOf(false) }
+        val compact = LocalConfiguration.current.screenHeightDp < 520
 
         LaunchedEffect(Unit) {
             visible = true
@@ -216,13 +219,25 @@ class PreloaderDialog(private val activity: Activity) {
             )
 
             // Уведомление о контроллере — плавно выплывает справа сверху
-            ControllerHintToast(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 32.dp, end = 20.dp)
-            )
+            if (!steamMode) {
+                ControllerHintToast(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 32.dp, end = 20.dp)
+                )
+            }
+            if (steamMode) {
+                Row(
+                    Modifier.align(Alignment.TopStart).padding(top = 28.dp, start = 22.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(Modifier.width(3.dp).height(18.dp).background(Color(0xFF2E9BF0)))
+                    Text("CronyX", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                }
+            }
 
-            // Центральная композиция (иконка Windows → стрелка → миниатюра обложки)
+            // Центральная композиция: в Steam-режиме — обложка и название игры.
             AnimatedVisibility(
                 visible = visible,
                 enter = fadeIn(tween(600)) + scaleIn(initialScale = 0.92f, animationSpec = tween(600, easing = EaseOutCubic)),
@@ -232,12 +247,16 @@ class PreloaderDialog(private val activity: Activity) {
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    BootCenterRow(
-                        bitmap = coverArtBitmap,
-                        appId = appId,
-                        activity = activity,
-                        exit = exitMode
-                    )
+                    if (steamMode) {
+                        SteamBootCenter(bitmap = coverArtBitmap, appId = appId, activity = activity, compact = compact)
+                    } else {
+                        BootCenterRow(
+                            bitmap = coverArtBitmap,
+                            appId = appId,
+                            activity = activity,
+                            exit = exitMode
+                        )
+                    }
                 }
             }
 
@@ -246,7 +265,7 @@ class PreloaderDialog(private val activity: Activity) {
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 32.dp, vertical = 56.dp),
+                    .padding(horizontal = 32.dp, vertical = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 val displayStage = stageText?.toString() ?: ""
@@ -284,6 +303,7 @@ class PreloaderDialog(private val activity: Activity) {
 
                 LoadingBar()
             }
+
         }
     }
 
@@ -368,6 +388,96 @@ class PreloaderDialog(private val activity: Activity) {
      * Центральный ряд: вход — иконка Windows → стрелка → обложка;
      * выход — обложка → стрелка (влево) → иконка Windows.
      */
+    @Composable
+    private fun SteamBootCenter(bitmap: Bitmap?, appId: Int?, activity: Activity, compact: Boolean = false) {
+        val base = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/$appId"
+        var artFile by remember(appId) {
+            mutableStateOf<java.io.File?>(
+                if (appId != null && appId > 0) SteamImageCache.getCachedFile(
+                    activity,
+                    "$base/library_hero.jpg",
+                ) else null,
+            )
+        }
+        LaunchedEffect(appId) {
+            if (artFile == null && appId != null && appId > 0) {
+                artFile = SteamImageCache.downloadIfNeeded(activity, "$base/library_hero.jpg")
+                    ?: SteamImageCache.downloadIfNeeded(activity, "$base/header.jpg")
+                    ?: SteamImageCache.downloadIfNeeded(activity, "$base/capsule_616x353.jpg")
+            }
+        }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
+        ) {
+            BoxWithConstraints {
+                val cardWidth = if (compact) minOf(maxWidth * 0.62f, 240.dp) else minOf(maxWidth * 0.74f, 320.dp)
+                Box(
+                    modifier = Modifier
+                        .width(cardWidth)
+                        .aspectRatio(16f / 9f)
+                        .shadow(26.dp, RoundedCornerShape(24.dp), ambientColor = Color(0xFF2E9BF0), spotColor = Color(0xFF2E9BF0))
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color(0xFF121822))
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when {
+                        artFile != null -> AsyncImage(
+                            model = artFile,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        bitmap != null -> Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        else -> ThumbnailPlaceholder()
+                    }
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.25f)))
+                        )
+                    )
+                }
+            }
+            if (!compact) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(Color(0xFF2E9BF0)))
+                    Text(
+                        activity.getString(R.string.steam_launching_game).removeSuffix(":").uppercase(),
+                        color = Color.White.copy(alpha = 0.55f),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.8.sp,
+                    )
+                }
+            }
+            Text(
+                titleText?.toString().orEmpty(),
+                color = Color.White,
+                fontSize = if (compact) 20.sp else 26.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 32.dp),
+            )
+            if (!compact) {
+                Text(
+                    activity.getString(R.string.steam_launch_hint),
+                    color = Color.White.copy(alpha = 0.55f),
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 40.dp),
+                )
+            }
+        }
+    }
+
     @Composable
     private fun BootCenterRow(
         bitmap: Bitmap?,
@@ -540,6 +650,11 @@ class PreloaderDialog(private val activity: Activity) {
     @Synchronized
     fun setSteamAppId(steamAppId: String?) {
         this._steamAppId = steamAppId
+    }
+
+    @Synchronized
+    fun setSteamBootMode(enabled: Boolean) {
+        this.steamMode = enabled
     }
 
     @Synchronized

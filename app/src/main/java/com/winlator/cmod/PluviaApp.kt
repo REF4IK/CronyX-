@@ -4,14 +4,8 @@ import android.app.Activity
 import android.app.Application
 import android.os.Bundle
 import android.util.Log
-import com.winlator.cmod.service.DownloadService
-import com.winlator.cmod.steam.events.EventDispatcher
-import com.winlator.cmod.steam.service.SteamService
-import com.winlator.cmod.steam.utils.PrefManager
+import com.winlator.cmod.ui.UiStrings
 import com.winlator.cmod.utils.NetworkMonitor
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import timber.log.Timber
 import java.security.Security
@@ -72,18 +66,12 @@ class PluviaApp : Application(), ImageLoaderFactory {
         Security.removeProvider("BC")
         Security.addProvider(BouncyCastleProvider())
 
-        PrefManager.init(this)
-        if (PrefManager.enableSteamLogs && Timber.forest().isEmpty()) {
+        UiStrings.install(this)
+        if (Timber.forest().isEmpty()) {
             Timber.plant(Timber.DebugTree())
         }
 
-        DownloadService.populateDownloadService(this)
         NetworkMonitor.init(this)
-        com.winlator.cmod.db.PluviaDatabase.init(this)
-
-        CoroutineScope(Dispatchers.IO).launch {
-            runCatching { SteamService.repairInstalledMetadataFromDisk() }
-        }
 
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
@@ -123,8 +111,5 @@ class PluviaApp : Application(), ImageLoaderFactory {
         @Volatile
         var currentForegroundActivity: Activity? = null
             private set
-
-        @JvmField
-        val events = EventDispatcher()
     }
 }

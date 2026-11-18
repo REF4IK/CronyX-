@@ -58,6 +58,13 @@ rem Keep Android user state outside project as well
 set "ANDROID_USER_HOME=D:\procect vscode\sdkkkk\.android-home"
 if not exist "%ANDROID_USER_HOME%" mkdir "%ANDROID_USER_HOME%" >nul 2>&1
 
+rem Rust toolchain lives in the real user profile, which is replaced below.
+set "REAL_USERPROFILE=%USERPROFILE%"
+if exist "%REAL_USERPROFILE%\winlibs\mingw64\bin" set "PATH=%REAL_USERPROFILE%\winlibs\mingw64\bin;%PATH%"
+set "CARGO_HOME=%REAL_USERPROFILE%\.cargo"
+set "RUSTUP_HOME=%REAL_USERPROFILE%\.rustup"
+set "PATH=%CARGO_HOME%\bin;%PATH%"
+
 rem Some Android tooling still resolves through HOME/USERPROFILE or user.home
 set "HOME=D:\procect vscode\sdkkkk"
 set "USERPROFILE=D:\procect vscode\sdkkkk"

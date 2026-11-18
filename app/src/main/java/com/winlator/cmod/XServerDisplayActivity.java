@@ -203,9 +203,12 @@ import com.winlator.cmod.renderer.ASurfaceRenderer;
 import com.winlator.cmod.xserver.Drawable;
 import com.winlator.cmod.widget.XServerView;
 
-import com.winlator.cmod.steam.SteamLibraryActivity;
-
-import com.winlator.cmod.steam.service.SteamService;
+import com.winlator.cmod.steam.SteamAchievements;
+import com.winlator.cmod.steam.SteamActivity;
+import com.winlator.cmod.steam.SteamCloud;
+import com.winlator.cmod.steam.SteamLaunch;
+import com.winlator.cmod.steam.SteamSession;
+import com.winlator.cmod.steam.SteamSocial;
 
 
 import com.winlator.cmod.widget.FrameRating;
@@ -455,11 +458,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     private static final long SAVE_INTERVAL_MS = 1000;
 
-    private Integer steamAppIdForCloudSync = null;
+    private volatile boolean ownsSteamSessionPause;
 
-    private boolean steamCloudSyncDispatched = false;
-
-    private boolean steamGameSessionReported = false;
+    public void markSteamSessionPaused() { ownsSteamSessionPause = true; }
 
 
 
@@ -1026,7 +1027,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
                     Log.d("XServerDisplayActivity", "Shortcut loaded: name=" + shortcut.name + ", path=" + shortcut.path);
 
-                    maybeBindSteamCloudSync(shortcut);
+                    if (!SteamLaunch.canLaunch(this, shortcut)) {
+                        Toast.makeText(this, "Configure the Steam game first, then enable Steam and sign in if required.", Toast.LENGTH_LONG).show();
+                        finish();
+                        return;
+                    }
 
                     // Restore per-game runtime settings (FPS counter, input controls, etc.)
 
@@ -1321,13 +1326,23 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         }
 
+        final boolean steamLaunch = shortcut != null && !shortcut.getExtra("steamAppId").isEmpty();
+
+        if (steamLaunch) {
+
+            String steamTitle = getIntent().getStringExtra("shortcut_name");
+
+            if (steamTitle != null && !steamTitle.isEmpty()) preloaderTitle = steamTitle;
+
+            preloaderDialog.setSteamBootMode(true);
+
+            preloaderDialog.setSteamAppId(shortcut.getExtra("steamAppId"));
+
+        }
+
         if (preloaderTitle != null) preloaderDialog.setTitle(preloaderTitle);
 
-        if (preloaderSubtitle != null) preloaderDialog.setSubtitle(preloaderSubtitle);
-
-        if (shortcut != null) {
-            preloaderDialog.setSteamAppId(shortcut.getExtra("steamAppId"));
-        }
+        if (preloaderSubtitle != null && !steamLaunch) preloaderDialog.setSubtitle(preloaderSubtitle);
 
         preloaderDialog.show(R.string.starting_up);
 
@@ -1398,7 +1413,36 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         boolean[] winStarted = {false};
 
+        final java.util.function.Predicate<Window> isGameWindow = window -> {
+            if (!steamLaunch) return window.isApplicationWindow();
 
+            String windowClass = window.getClassName().toLowerCase();
+
+            String windowTitle = window.getName().toLowerCase();
+
+            boolean relaxed = window != xServer.windowManager.rootWindow && window.isRenderable()
+                    && window.getWidth() >= 320 && window.getHeight() >= 200
+                    && (!windowClass.isEmpty() || !windowTitle.isEmpty());
+
+            return (window.isApplicationWindow() || relaxed)
+                    && !window.isDesktopWindow()
+                    && !windowClass.contains("explorer")
+                    && !windowClass.equals("steam")
+                    && !windowClass.contains("steam.exe")
+                    && !windowClass.contains("steamwebhelper")
+                    && !windowTitle.contains("wine desktop")
+                    && !windowTitle.contains("program manager")
+                    && !windowTitle.equals("steam")
+                    && !windowTitle.startsWith("steam ");
+        };
+
+        final Runnable revealGame = () -> {
+            xServerView.getRenderer().setCursorVisible(true);
+            preloaderDialog.closeOnUiThread();
+            winStarted[0] = true;
+            appWindowStarted = true;
+            updateFpsCounterVisibility();
+        };
 
         // Add the OnWindowModificationListener for dynamic workarounds
 
@@ -1408,20 +1452,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
             public void onUpdateWindowContent(Window window) {
 
-                if (!winStarted[0] && window.isApplicationWindow()) {
-
-                    xServerView.getRenderer().setCursorVisible(true);
-
-                    preloaderDialog.closeOnUiThread();
-
-                    winStarted[0] = true;
-
-					appWindowStarted = true;
-
-					updateFpsCounterVisibility();
-
-                    notifySteamGameSessionStarted();
-
+                if (!winStarted[0] && isGameWindow.test(window)) {
+                    if (steamLaunch) Log.d("SteamBoot", "Game window drawn: " + window.getClassName() + " / " + window.getName());
+                    revealGame.run();
                 }
 
                     
@@ -1451,6 +1484,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             @Override
 
             public void onMapWindow(Window window) {
+
+                if (steamLaunch && !winStarted[0] && isGameWindow.test(window)) {
+
+                    Log.d("SteamBoot", "Game window mapped: " + window.getClassName() + " / " + window.getName());
+
+                    revealGame.run();
+
+                }
 
                 // Log the class name of the mapped window
 
@@ -1617,6 +1658,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                     setupXEnvironment();
 
                     preloaderDialog.setStageOnUiThread(getString(R.string.stage_waiting_launch));
+
+                    if (steamLaunch) preloaderDialog.setStageOnUiThread(getString(R.string.steam_launch_waiting));
 
                 } catch (PackageManager.NameNotFoundException e) {
 
@@ -1917,6 +1960,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     private boolean isExiting = false;
 
+    public void exitSteamLaunchFailure() { exit(); }
+
     private void exit() {
         if (isExiting) return;
         isExiting = true;
@@ -1933,6 +1978,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         Executors.newSingleThreadExecutor().execute(() -> {
             try {
                 saveRuntimeSettingsToShortcut();
+
+                if (shortcut != null && "RealSteam".equals(shortcut.getExtra("steamLaunchMode"))
+                        && !shortcut.getExtra("steamAppId").isEmpty()) {
+                    SteamCloud.awaitShutdown(this, shortcut);
+                }
 
                 ProcessHelper.terminateAllWineProcesses();
 
@@ -2005,7 +2055,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         if (restartTriggerObserver != null) restartTriggerObserver.stopWatching();
 
-        dispatchSteamCloudSyncIfNeeded();
+        if (ownsSteamSessionPause) {
+            ownsSteamSessionPause = false;
+            if (shortcut != null && !shortcut.getExtra("steamAppId").isEmpty()) {
+                SteamSocial.closeGuest();
+                SteamAchievements.stop();
+            }
+            SteamSession.endGame(getApplicationContext());
+        }
 
 
 
@@ -2200,114 +2257,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
 
-    private void maybeBindSteamCloudSync(Shortcut shortcut) {
-
-        if (shortcut == null) return;
-
-
-
-        String source = shortcut.getExtra("game_source");
-
-        if (source == null || !source.equalsIgnoreCase("STEAM")) {
-
-            source = shortcut.getExtra("gameSource");
-
-        }
-
-        if (source == null || !source.equalsIgnoreCase("STEAM")) {
-
-            return;
-
-        }
-
-
-
-        String appIdValue = shortcut.getExtra("app_id");
-
-        if (appIdValue == null || appIdValue.isEmpty()) {
-
-            appIdValue = shortcut.getExtra("steamAppId");
-
-        }
-
-        if (appIdValue == null || appIdValue.isEmpty()) {
-
-            return;
-
-        }
-
-
-
-        try {
-
-            int parsedAppId = Integer.parseInt(appIdValue);
-
-            if (parsedAppId > 0) {
-
-                steamAppIdForCloudSync = parsedAppId;
-
-                Log.d("XServerDisplayActivity", "Steam cloud sync bound to appId=" + parsedAppId);
-
-            }
-
-        } catch (NumberFormatException ignored) {
-
-        }
-
-    }
-
-
-
-    private void dispatchSteamCloudSyncIfNeeded() {
-
-        if (steamCloudSyncDispatched) return;
-
-        if (!isFinishing()) return;
-
-        if (steamAppIdForCloudSync == null || steamAppIdForCloudSync <= 0) return;
-
-
-
-        steamCloudSyncDispatched = true;
-
-        SteamService.handleAppExitCloudSync(getApplicationContext(), steamAppIdForCloudSync);
-
-    }
-
-
-
-    private void notifySteamGameSessionStarted() {
-
-        if (steamGameSessionReported) return;
-
-        if (steamAppIdForCloudSync == null || steamAppIdForCloudSync <= 0) return;
-
-
-
-        steamGameSessionReported = true;
-
-        String launchExePath = shortcut != null ? shortcut.getExtra("launch_exe_path") : null;
-
-        new Handler(Looper.getMainLooper()).postDelayed(() ->
-
-                SteamService.notifyGameRunningFromWineProcesses(
-
-                        steamAppIdForCloudSync,
-
-                        launchExePath,
-
-                        shortcutName
-
-                ),
-
-                1500L
-
-        );
-
-    }
-
-
-
     private boolean returnToSteamLibraryIfNeeded() {
 
         Intent sourceIntent = getIntent();
@@ -2320,13 +2269,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
 
-        Intent intent = new Intent(this, SteamLibraryActivity.class);
+        Intent intent = new Intent(this, SteamActivity.class);
 
         int appId = sourceIntent.getIntExtra("steam_library_app_id", 0);
 
         if (appId > 0) {
 
-            intent.putExtra("steam_library_selected_app_id", appId);
+            intent.putExtra("steam_app_id", appId);
 
         }
 
@@ -3653,6 +3602,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         envVars.put("BOX64_RCFILE", file.getAbsolutePath());
 
 
+
+        SteamLaunch.apply(this, shortcut, envVars);
 
         // Pass final envVars to the launcher
 

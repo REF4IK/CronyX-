@@ -33,7 +33,7 @@ import com.winlator.cmod.core.Callback
 import com.winlator.cmod.core.PreloaderDialog
 import com.winlator.cmod.saves.Save
 import com.winlator.cmod.saves.SaveManager
-import com.winlator.cmod.steam.SteamLibraryActivity
+import com.winlator.cmod.steam.SteamActivity
 import com.winlator.cmod.ui.WinlatorApp
 import com.winlator.cmod.ui.theme.ThemePrefs
 import com.winlator.cmod.ui.theme.WinlatorTheme
@@ -225,7 +225,7 @@ class MainActivity : AppCompatActivity() {
                                     recreate()
                                 },
                                 onOpenSteam = {
-                                    startActivity(Intent(this@MainActivity, SteamLibraryActivity::class.java))
+                                    startActivity(Intent(this@MainActivity, SteamActivity::class.java))
                                 },
                                 onOpenFileManager = {
                                     val intent = Intent(this@MainActivity, FileManagerActivity::class.java)

@@ -184,3 +184,13 @@ target_link_libraries(vulkan_renderer
         atomic
         c++_shared
 )
+
+# Rust Steam client. Built by cargo for arm64-v8a and packaged
+# through a separate target so the emulator core has no DT_NEEDED on it.
+add_subdirectory(steam-client)
+add_dependencies(winlator steam_client_rust_build)
+
+add_library(steam_optional SHARED steam_optional.c)
+target_link_options(steam_optional PRIVATE "-Wl,--no-as-needed")
+target_link_libraries(steam_optional steam)
+add_dependencies(steam_optional steam_client_rust_build)

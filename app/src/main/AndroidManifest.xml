@@ -157,21 +157,24 @@
             android:exported="false" />
 
         <activity
-            android:name="com.winlator.cmod.steam.SteamLibraryActivity"
-            android:theme="@style/AppTheme"
-            android:screenOrientation="sensorLandscape"
-            android:exported="false" />
-
-        <activity
-            android:name="com.winlator.cmod.steam.SteamLoginActivity"
-            android:theme="@style/AppTheme"
+            android:name="com.winlator.cmod.steam.ui.SteamFriendsActivity"
             android:screenOrientation="sensor"
+            android:exported="false"
+            android:theme="@style/AppThemeFullscreen"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <activity
+            android:name=".steam.StoreSettingsActivity"
+            android:screenOrientation="sensor"
+            android:theme="@style/AppThemeFullscreen"
+            android:windowSoftInputMode="adjustResize"
             android:exported="false" />
 
         <activity
-            android:name="com.winlator.cmod.steam.SteamShortcutSettingsActivity"
-            android:theme="@style/AppTheme.SteamSettings"
-            android:screenOrientation="sensorLandscape"
+            android:name=".steam.SteamActivity"
+            android:screenOrientation="sensor"
+            android:theme="@style/AppThemeFullscreen"
+            android:windowSoftInputMode="adjustResize"
             android:exported="false" />
 
         <receiver
@@ -217,7 +220,7 @@
             android:foregroundServiceType="dataSync" />
 
         <service
-            android:name="com.winlator.cmod.steam.service.SteamService"
+            android:name=".steam.SteamService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 

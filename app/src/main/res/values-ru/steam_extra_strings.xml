@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_back">Назад</string>
+    <string name="ui_play">Играть</string>
+    <string name="ui_configure">Настроить</string>
+    <string name="ui_saves">Сохранения</string>
+    <string name="ui_add_to_home">Ярлык на главный</string>
+    <string name="ui_close">Закрыть</string>
+    <string name="ui_okay">Понятно</string>
+    <string name="ui_unknown_error">Неизвестная ошибка</string>
+    <string name="steam_download_cancel_delete">Отменить и удалить</string>
+    <string name="steam_download_cancel_confirm">Удалить все частично загруженные файлы игры? Это действие необратимо.</string>
+    <string name="steam_friends">Друзья</string>
+</resources>
