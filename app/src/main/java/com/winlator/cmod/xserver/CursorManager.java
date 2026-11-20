@@ -16,6 +16,10 @@ public class CursorManager extends XResourceManager {
         return cursors.get(id);
     }
 
+    public void setCursor(int id, Cursor cursor) {
+        cursors.put(id, cursor);
+    }
+
     public Cursor createCursor(int id, short x, short y, Pixmap sourcePixmap, Pixmap maskPixmap) {
         if (cursors.indexOfKey(id) >= 0) return null;
         Drawable drawable = drawableManager.createDrawable(0, sourcePixmap.drawable.width, sourcePixmap.drawable.height, sourcePixmap.drawable.visual);

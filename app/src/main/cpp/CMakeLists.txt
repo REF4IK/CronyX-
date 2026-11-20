@@ -185,6 +185,10 @@ target_link_libraries(vulkan_renderer
         c++_shared
 )
 
+# Rust X11 server. Built by cargo for arm64-v8a and packaged
+add_subdirectory(x11-rust)
+add_dependencies(winlator x11rust_build)
+
 # Rust Steam client. Built by cargo for arm64-v8a and packaged
 # through a separate target so the emulator core has no DT_NEEDED on it.
 add_subdirectory(steam-client)

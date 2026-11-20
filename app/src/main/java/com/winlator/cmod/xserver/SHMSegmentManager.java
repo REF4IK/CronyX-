@@ -28,6 +28,10 @@ public class SHMSegmentManager {
         }
     }
 
+    public SysVSharedMemory getSysVSharedMemory() {
+        return sysVSharedMemory;
+    }
+
     public ByteBuffer getData(int xid) {
         return shmSegments.get(xid);
     }

@@ -555,10 +555,10 @@ void VulkanRendererContext::createSampler() {
 
 void VulkanRendererContext::createWinTexPool() {
 
-    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 160};
+    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 512};
     VkDescriptorPoolCreateInfo ci{}; ci.sType=VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     ci.flags=VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-    ci.poolSizeCount=1; ci.pPoolSizes=&ps; ci.maxSets=160;
+    ci.poolSizeCount=1; ci.pPoolSizes=&ps; ci.maxSets=512;
     if (vk_.CreateDescriptorPool(device,&ci,nullptr,&winTexPool)!=VK_SUCCESS) throw std::runtime_error("wintexpool");
 }
 
@@ -1685,9 +1685,39 @@ void VulkanRendererContext::updateWindowContentAHB(int64_t id, AHardwareBuffer* 
 
     auto cit = ahbImportCache.find(ahb);
     if (cit == ahbImportCache.end()) {
+        // A presenting client may hand us a fresh AHB every frame (Winlator's
+        // DRI3 passes one socket per present). Keep only the last few buffers
+        // per window so the shared descriptor pool cannot be exhausted.
+        constexpr size_t kMaxAhbPerWindow = 4;
+        auto& ahbs = windowAhbs[id];
+        while (ahbs.size() >= kMaxAhbPerWindow) {
+            AHardwareBuffer* old = ahbs.front();
+            if (old == ahb || texMap[id].ahb == old) break;
+            ahbs.erase(ahbs.begin());
+            auto oit = ahbImportCache.find(old);
+            if (oit != ahbImportCache.end()) {
+                bool usedElsewhere = false;
+                for (auto& entry : windowAhbs) {
+                    if (entry.first == id) continue;
+                    if (std::find(entry.second.begin(), entry.second.end(), old) != entry.second.end()) {
+                        usedElsewhere = true;
+                        break;
+                    }
+                }
+                if (usedElsewhere) continue;
+                WinTex deferred = oit->second;
+                deferred.isAHB = false;
+                deleteQueue.push_back(deferred);
+                AHardwareBuffer_release(old);
+                ahbImportCache.erase(oit);
+            }
+        }
         WinTex tmp{};
         if (!importAHBToWinTex(tmp, ahb)) {
             RLOG_E("updateWindowContentAHB: import failed for id=%" PRId64, id);
+            // Keep the previous texture, but still present a frame: a client may
+            // be reusing the same AHB memory, so the last image can be current.
+            needsRender.store(true); dirtyCV.notify_one();
             return;
         }
         AHardwareBuffer_acquire(ahb);

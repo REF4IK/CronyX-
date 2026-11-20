@@ -20,6 +20,11 @@ public class XServerComponent extends EnvironmentComponent {
     @Override
     public void start() {
         if (connector != null) return;
+        XServer.RustInputBackend rustBackend = xServer.getRustBackend();
+        if (rustBackend != null) {
+            rustBackend.start(socketConfig.path);
+            return;
+        }
         connector = new XConnectorEpoll(socketConfig, new XClientConnectionHandler(xServer), new XClientRequestHandler());
         connector.setInitialInputBufferCapacity(262144);
         connector.setCanReceiveAncillaryMessages(true);
@@ -28,6 +33,11 @@ public class XServerComponent extends EnvironmentComponent {
 
     @Override
     public void stop() {
+        XServer.RustInputBackend rustBackend = xServer.getRustBackend();
+        if (rustBackend != null) {
+            rustBackend.stop();
+            return;
+        }
         if (connector != null) {
             connector.stop();
             connector = null;

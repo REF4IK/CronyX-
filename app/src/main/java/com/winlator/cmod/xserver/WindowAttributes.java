@@ -98,6 +98,14 @@ public class WindowAttributes {
         this.windowClass = windowClass;
     }
 
+    public void setOverrideRedirect(boolean overrideRedirect) {
+        this.overrideRedirect = overrideRedirect;
+    }
+
+    public void setCursor(Cursor cursor) {
+        this.cursor = cursor;
+    }
+
     public Window getWindow() {
         return window;
     }

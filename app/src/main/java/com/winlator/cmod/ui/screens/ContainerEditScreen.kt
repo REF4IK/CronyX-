@@ -114,6 +114,7 @@ fun ContainerEditScreen(
     var showWrapperDownload by remember { mutableStateOf(false) }
     val displayRendererEntries = remember { ctx.resources.getStringArray(R.array.displayrenderers_entries).map { it.lowercase(Locale.ENGLISH) } }
     var displayRenderer by remember { mutableStateOf(container?.displayRenderer ?: Container.DEFAULT_DISPLAY_RENDERER) }
+    var x11Server by remember { mutableStateOf(container?.x11Server ?: Container.X11_SERVER_JAVA) }
     var sfCompatMode by remember { mutableStateOf(container?.sfCompatMode ?: true) }
     var dxwrapper by remember { mutableStateOf(container?.dxWrapper ?: Container.DEFAULT_DXWRAPPER) }
     var dxwrapperConfig by remember { mutableStateOf(container?.getDXWrapperConfig() ?: Container.DEFAULT_DXWRAPPERCONFIG) }
@@ -450,6 +451,7 @@ fun ContainerEditScreen(
                                             screenSize = if (isCustomScreen) "${customScreenWidth}x${customScreenHeight}" else (screenSize.split(" ").firstOrNull() ?: screenSize),
                                             envVars = envVars, graphicsDriver = graphicsDriver, graphicsDriverConfig = graphicsDriverConfig,
                                             displayRenderer = displayRenderer, sfCompatMode = sfCompatMode,
+                                            x11Server = x11Server,
                                             dxwrapper = dxwrapper, ddrawrapper = ddrawrapper, dxwrapperConfig = dxwrapperConfig,
                                             audioDriver = audioDriver, audioDriverConfig = audioDriverConfig, emulator = emulator,
                                             wincomponents = winComponents, drives = drives, fullscreenStretched = fullscreenStretched,
@@ -578,6 +580,12 @@ fun ContainerEditScreen(
                     onSelected = {
                         displayRenderer = it.lowercase(Locale.ENGLISH)
                     },
+                )
+                ContainerSpinnerRow(
+                    label = stringResource(R.string.x11_server),
+                    entries = listOf("X11 (Java)", "X11 (Rust)"),
+                    selected = if (x11Server == "rust") "X11 (Rust)" else "X11 (Java)",
+                    onSelected = { x11Server = if (it == "X11 (Rust)") "rust" else "java" },
                 )
                 if (displayRenderer == "surfaceflinger") {
                     SwitchRow(
@@ -1322,7 +1330,7 @@ private fun saveContainer(
     containerManager: ContainerManager, contentsManager: ContentsManager,
     name: String, screenSize: String, envVars: String,
     graphicsDriver: String, graphicsDriverConfig: String,
-    displayRenderer: String, sfCompatMode: Boolean,
+    displayRenderer: String, sfCompatMode: Boolean, x11Server: String,
     dxwrapper: String, ddrawrapper: String, dxwrapperConfig: String,
     audioDriver: String, audioDriverConfig: String, emulator: String,
     wincomponents: String, drives: String, fullscreenStretched: Boolean,
@@ -1369,6 +1377,7 @@ private fun saveContainer(
         container.graphicsDriver = graphicsDriver
         container.graphicsDriverConfig = graphicsDriverConfig
         container.displayRenderer = displayRenderer
+        container.x11Server = x11Server
         container.sfCompatMode = sfCompatMode
         container.dxWrapper = dxwrapper
         container.dDrawWrapper = ddrawrapper
@@ -1433,6 +1442,7 @@ private fun saveContainer(
             data.put("lc_all", lcAll)
             data.put("primaryController", primaryController)
             data.put("controllerMapping", controllerMapping)
+            data.put("extraData", JSONObject().put("x11Server", x11Server))
             data.put("wineVersion", wineVersion)
             data.put("csmtEnabled", csmt)
             data.put("gpuDeviceId", getGpuId(ctx, gpuNamePos))

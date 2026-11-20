@@ -535,6 +535,7 @@
     <string name="graphics_driver_vulkan_version">Vulkan Version</string>
     <string name="graphics_driver_version">Graphics Driver Version</string>
     <string name="display_renderer">Display Renderer</string>
+    <string name="x11_server">X11 server</string>
     <string name="sf_compat_mode">Compatibility Mode</string>
     <string name="sf_compat_mode_description">Convert BGRA to RGBA format. Some drivers already support BGRA natively; disabling may reduce glitches.</string>
     <string name="group">Group</string>

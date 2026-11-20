@@ -1409,6 +1409,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         xServer.setWinHandler(winHandler);
 
+        if (container != null && Container.X11_SERVER_RUST.equals(container.getX11Server())
+                && com.winlator.cmod.xserver.rust.RustXServer.isAvailable()) {
+            xServer.setRustBackend(new com.winlator.cmod.xserver.rust.RustXServerController(xServer));
+        }
+
 
 
         boolean[] winStarted = {false};
@@ -2948,6 +2953,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (xServerView != null && xServerView.getRenderer() != null) {
             int fpsLimit = fpsCounterConfig.getFpsLimit();
             xServerView.getRenderer().setFpsLimit(fpsLimit);
+            // Native Rust server paces PresentIdleNotify itself.
+            XServer.RustInputBackend rustBackend = xServer != null ? xServer.getRustBackend() : null;
+            if (rustBackend != null) rustBackend.setFpsLimit(fpsLimit);
             android.util.Log.d("FpsCounter", "FPS limit applied to renderer: " + fpsLimit);
         }
     }

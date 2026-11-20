@@ -19,6 +19,20 @@ import java.util.concurrent.locks.ReentrantLock;
 
 public class XServer {
     public enum Lockable {WINDOW_MANAGER, PIXMAP_MANAGER, DRAWABLE_MANAGER, GRAPHIC_CONTEXT_MANAGER, INPUT_DEVICE, CURSOR_MANAGER, SHMSEGMENT_MANAGER}
+
+    /** Input sink for the native Rust X11 server. Null in the default Java mode. */
+    public interface RustInputBackend {
+        void start(String socketPath);
+        void stop();
+        void pointerMove(int x, int y);
+        void pointerMoveDelta(int dx, int dy);
+        void pointerButton(int button, boolean pressed);
+        void key(int keycode, int keysym, boolean pressed);
+        void setRelativeMouse(boolean enabled);
+        void destroyWindow(int windowId);
+        void setFpsLimit(int fps);
+        void bringToFront(int windowId);
+    }
     public static final short VERSION = 11;
     public static final String VENDOR_NAME = "Elbrus Technologies, LLC";
     public static final Charset LATIN1_CHARSET = Charset.forName("latin1");
@@ -44,6 +58,7 @@ public class XServer {
     private boolean simulateTouchScreen = false;
     private boolean isGrabbed = false;
     private XClient grabbingClient = null;
+    private volatile RustInputBackend rustBackend = null;
 
     public XServer(ScreenInfo screenInfo) {
         this.screenInfo = screenInfo;
@@ -66,9 +81,19 @@ public class XServer {
         return relativeMouseMovement;
     }
 
+    public RustInputBackend getRustBackend() {
+        return rustBackend;
+    }
+
+    public void setRustBackend(RustInputBackend rustBackend) {
+        this.rustBackend = rustBackend;
+    }
+
     public void setRelativeMouseMovement(boolean relativeMouseMovement) {
         cursorLocker.setEnabled(!relativeMouseMovement);
         this.relativeMouseMovement = relativeMouseMovement;
+        RustInputBackend backend = rustBackend;
+        if (backend != null) backend.setRelativeMouse(relativeMouseMovement);
     }
 
     public boolean isSimulateTouchScreen() { return simulateTouchScreen; }
@@ -167,30 +192,38 @@ public class XServer {
     }
 
     public void injectPointerMove(int x, int y) {
+        RustInputBackend backend = rustBackend;
         try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
             pointer.setPosition(Mathf.clamp(x, 0, screenInfo.width - 1), Mathf.clamp(y, 0, screenInfo.height - 1));
         }
+        if (backend != null) backend.pointerMove(x, y);
     }
 
     public void injectPointerMoveDelta(int dx, int dy) {
+        RustInputBackend backend = rustBackend;
         try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
             // Do NOT clamp here: games derive mouse-look from the absolute delta of
             // MotionNotify coordinates. CursorLocker pulls the pointer back softly.
             pointer.setPosition(pointer.getX() + dx, pointer.getY() + dy);
             if (cursorLocker == null) pointer.clampPosition();
         }
+        if (backend != null) backend.pointerMoveDelta(dx, dy);
     }
 
     public void injectPointerButtonPress(Pointer.Button buttonCode) {
+        RustInputBackend backend = rustBackend;
         try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
             pointer.setButton(buttonCode, true);
         }
+        if (backend != null) backend.pointerButton(buttonCode.code(), true);
     }
 
     public void injectPointerButtonRelease(Pointer.Button buttonCode) {
+        RustInputBackend backend = rustBackend;
         try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
             pointer.setButton(buttonCode, false);
         }
+        if (backend != null) backend.pointerButton(buttonCode.code(), false);
     }
 
     public void injectKeyPress(XKeycode xKeycode) {
@@ -198,15 +231,19 @@ public class XServer {
     }
 
     public void injectKeyPress(XKeycode xKeycode, int keysym) {
+        RustInputBackend backend = rustBackend;
         try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
             keyboard.setKeyPress(xKeycode.id, keysym);
         }
+        if (backend != null) backend.key(xKeycode.id, keysym, true);
     }
 
     public void injectKeyRelease(XKeycode xKeycode) {
+        RustInputBackend backend = rustBackend;
         try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
             keyboard.setKeyRelease(xKeycode.id);
         }
+        if (backend != null) backend.key(xKeycode.id, 0, false);
     }
 
     private void setupExtensions() {

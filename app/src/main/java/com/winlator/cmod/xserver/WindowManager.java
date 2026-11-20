@@ -297,6 +297,46 @@ public class WindowManager extends XResourceManager {
         onWindowModificationListeners.remove(onWindowModificationListener);
     }
 
+    // Mirror hooks for the native Rust server: mutate Java state and notify listeners without
+    // sending any X events to clients (mirror windows have no EventListener).
+    public void addMirrorWindow(Window window) {
+        if (window == null || windows.indexOfKey(window.id) >= 0) return;
+        windows.put(window.id, window);
+    }
+
+    public void removeMirrorWindow(int id) {
+        if (id == rootWindow.id) return;
+        windows.remove(id);
+    }
+
+    public void notifyMirrorMap(Window window) {
+        triggerOnMapWindow(window);
+    }
+
+    public void notifyMirrorUnmap(Window window) {
+        triggerOnUnmapWindow(window);
+    }
+
+    public void notifyMirrorZOrder(Window window) {
+        triggerOnChangeWindowZOrder(window);
+    }
+
+    public void notifyMirrorContent(Window window) {
+        triggerOnUpdateWindowContent(window);
+    }
+
+    public void notifyMirrorGeometry(Window window, boolean resized) {
+        triggerOnUpdateWindowGeometry(window, resized);
+    }
+
+    public void notifyMirrorAttributes(Window window, Bitmask mask) {
+        triggerOnUpdateWindowAttributes(window, mask);
+    }
+
+    public void notifyMirrorProperty(Window window, Property property) {
+        triggerOnModifyWindowProperty(window, property);
+    }
+
     private void triggerOnMapWindow(Window window) {
         for (int i = onWindowModificationListeners.size()-1; i >= 0; i--) {
             onWindowModificationListeners.get(i).onMapWindow(window);

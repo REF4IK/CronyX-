@@ -101,10 +101,10 @@ public class Keyboard {
 
         if (keyCode == KeyEvent.KEYCODE_TAB || keyCode == KeyEvent.KEYCODE_ESCAPE) {
             if (action == KeyEvent.ACTION_DOWN) {
-                xServer.injectKeyPress(keycodeMap[keyCode]);
+                injectKey(keycodeMap[keyCode], 0, true);
                 return true; // Consume the event to prevent default focus change
             } else if (action == KeyEvent.ACTION_UP) {
-                xServer.injectKeyRelease(keycodeMap[keyCode]);
+                injectKey(keycodeMap[keyCode], 0, false);
                 return true; // Consume the event to prevent default focus change
             }
         } else if (action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP) {
@@ -113,14 +113,25 @@ public class Keyboard {
 
             if (action == KeyEvent.ACTION_DOWN) {
                 boolean shiftPressed = event.isShiftPressed() || keyCode == KeyEvent.KEYCODE_AT || keyCode == KeyEvent.KEYCODE_STAR || keyCode == KeyEvent.KEYCODE_POUND || keyCode == KeyEvent.KEYCODE_PLUS;
-                if (shiftPressed) xServer.injectKeyPress(XKeycode.KEY_SHIFT_L);
-                xServer.injectKeyPress(xKeycode, xKeycode != XKeycode.KEY_ENTER ? event.getUnicodeChar() : 0);
+                if (shiftPressed) injectKey(XKeycode.KEY_SHIFT_L, 0, true);
+                injectKey(xKeycode, xKeycode != XKeycode.KEY_ENTER ? event.getUnicodeChar() : 0, true);
             } else if (action == KeyEvent.ACTION_UP) {
-                xServer.injectKeyRelease(XKeycode.KEY_SHIFT_L);
-                xServer.injectKeyRelease(xKeycode);
+                injectKey(XKeycode.KEY_SHIFT_L, 0, false);
+                injectKey(xKeycode, 0, false);
             }
         }
         return true;
+    }
+
+    private void injectKey(XKeycode xKeycode, int keysym, boolean pressed) {
+        XServer.RustInputBackend backend = xServer.getRustBackend();
+        if (backend != null) {
+            backend.key(xKeycode.id, keysym, pressed);
+        }
+        else if (pressed) {
+            xServer.injectKeyPress(xKeycode, keysym);
+        }
+        else xServer.injectKeyRelease(xKeycode);
     }
 
     private static XKeycode[] createKeycodeMap() {

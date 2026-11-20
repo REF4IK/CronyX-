@@ -33,6 +33,8 @@ public class Container {
     public static final String DEFAULT_EMULATOR = "FEXCore";
     public static final String DEFAULT_DXWRAPPER = "dxvk";
     public static final String DEFAULT_DISPLAY_RENDERER = "vulkan";
+    public static final String X11_SERVER_JAVA = "java";
+    public static final String X11_SERVER_RUST = "rust";
     public static final String DEFAULT_DXWRAPPERCONFIG = "version=" + DefaultVersion.DXVK + ",framerate=0,maxDeviceMemory=0,async=0,asyncCache=0" + ",vkd3dVersion=" + DefaultVersion.VKD3D + ",vkd3dLevel=12_1";
     public static final String DEFAULT_GRAPHICSDRIVERCONFIG = "version=" + DefaultVersion.WRAPPER + ";blacklistedExtensions=" + ";maxDeviceMemory=0" + ";adrenotoolsTurnip=1" + ";frameSync=Normal" + ";presentMode=mailbox" + ";resourceType=auto" + ";bcnEmulation=auto" + ";bcnEmulationType=compute" + ";bcnEmulationCache=0" + ";blit=0" + ";vulkanVersion=1.3" + ";gpuName=Device";
     public static final String DEFAULT_DDRAWRAPPER = "wined3d";
@@ -164,6 +166,14 @@ public class Container {
     public String getDisplayRenderer() { return displayRenderer; }
 
     public void setDisplayRenderer(String displayRenderer) { this.displayRenderer = displayRenderer != null ? displayRenderer : DEFAULT_DISPLAY_RENDERER; }
+
+    public String getX11Server() {
+        return X11_SERVER_RUST.equals(getExtra("x11Server", X11_SERVER_JAVA)) ? X11_SERVER_RUST : X11_SERVER_JAVA;
+    }
+
+    public void setX11Server(String v) {
+        putExtra("x11Server", X11_SERVER_RUST.equals(v) ? X11_SERVER_RUST : X11_SERVER_JAVA);
+    }
 
     public boolean getSfCompatMode() { return sfCompatMode; }
 
