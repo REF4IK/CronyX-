@@ -3,6 +3,7 @@ package com.winlator.cmod.steam.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,7 +13,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -31,8 +31,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.winlator.cmod.R
 import com.winlator.cmod.container.Container
 import com.winlator.cmod.container.ContainerManager
@@ -42,9 +40,9 @@ import com.winlator.cmod.steam.SteamCredentials
 import com.winlator.cmod.steam.SteamGames
 import com.winlator.cmod.steam.SteamLaunch
 import com.winlator.cmod.steam.SteamSettings
-import com.winlator.cmod.ui.screens.ContainerEditScreen
 import com.winlator.cmod.ui.screens.ShortcutSettingsScreen
 import com.winlator.cmod.ui.uiStr
+import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,7 +52,7 @@ import kotlinx.coroutines.withContext
  * настроек контейнера. Первый запуск добавляет выбор контейнера.
  */
 @Composable
-fun SteamPlaySetupDialog(id: Int, play: Boolean, done: (Shortcut) -> Unit, dismiss: () -> Unit) {
+fun SteamPlaySetupDialog(id: Int, play: Boolean, hazeState: HazeState? = null, done: (Shortcut) -> Unit, dismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val containerManager = remember { ContainerManager(context) }
@@ -72,7 +70,6 @@ fun SteamPlaySetupDialog(id: Int, play: Boolean, done: (Shortcut) -> Unit, dismi
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
-    var showContainerSettings by remember { mutableStateOf(false) }
     var showShortcutSettings by remember { mutableStateOf(false) }
 
     val screenSizes = remember { context.resources.getStringArray(R.array.screen_size_entries).filterNot { it.startsWith("Custom") } }
@@ -146,59 +143,50 @@ fun SteamPlaySetupDialog(id: Int, play: Boolean, done: (Shortcut) -> Unit, dismi
         }
     }
 
-    Dialog(
-        onDismissRequest = { if (!busy) dismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    BackHandler(enabled = !busy) { dismiss() }
+    Box(
+        Modifier.fillMaxSize().clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = {},
+        ),
     ) {
-        if ((showContainerSettings || showShortcutSettings) && selected != null) {
-            BackHandler { showContainerSettings = false; showShortcutSettings = false }
+        if (showShortcutSettings && existing != null) {
+            BackHandler { showShortcutSettings = false }
             Box(Modifier.fillMaxSize()) {
                 BpBackdrop()
-                val current = existing
-                if (showShortcutSettings && current != null) {
-                    ShortcutSettingsScreen(
-                        shortcut = current,
-                        steamStyle = true,
-                        onBack = {
-                            showShortcutSettings = false
-                            existing = SteamGames.shortcut(context, id)
-                        },
-                    )
-                } else {
-                    ContainerEditScreen(
-                        containerManager = containerManager,
-                        containerId = selected!!.id,
-                        isEditMode = true,
-                        steamStyle = true,
-                        onBack = { showContainerSettings = false },
-                    )
-                }
+                val current = existing!!
+                ShortcutSettingsScreen(
+                    shortcut = current,
+                    steamStyle = true,
+                    onBack = {
+                        showShortcutSettings = false
+                        existing = SteamGames.shortcut(context, id)
+                    },
+                )
             }
         } else {
-            Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.62f)),
-            contentAlignment = Alignment.Center,
-        ) {
             BpGlassPanel(
-                Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 18.dp, vertical = 24.dp).heightIn(max = 720.dp),
-                shape = RoundedCornerShape(28.dp),
-                tint = BpColors.Accent.copy(alpha = 0.035f),
+                Modifier.fillMaxSize(),
+                shape = RoundedCornerShape(0.dp),
+                tint = BpColors.Accent.copy(alpha = 0.02f),
+                hazeState = hazeState,
             ) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Box(Modifier.fillMaxWidth().height(176.dp)) {
+                    Box(Modifier.fillMaxWidth().height(132.dp)) {
                         SteamArt("https://shared.steamstatic.com/store_item_assets/steam/apps/$id/library_hero.jpg", Modifier.fillMaxSize())
                         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.1f), Color.Black.copy(alpha = 0.82f)))))
-                        Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
-                            Text(uiStr(R.string.steam_game_settings).uppercase(), color = BpColors.AccentSoft, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Text(title.ifBlank { "App $id" }, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
+                            Text(uiStr(R.string.steam_game_settings).uppercase(), color = BpColors.AccentSoft, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(title.ifBlank { "App $id" }, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                        BpFlatIcon(Icons.Outlined.Close, uiStr(R.string.ui_close), Modifier.align(Alignment.TopEnd).padding(12.dp)) {
+                        BpFlatIcon(Icons.Outlined.Close, uiStr(R.string.ui_close), Modifier.align(Alignment.TopEnd).padding(8.dp)) {
                             if (!busy) dismiss()
                         }
                     }
 
-                    Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(uiStr(R.string.steam_game_settings_launch).uppercase(), color = BpColors.Dim, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(uiStr(R.string.steam_game_settings_launch).uppercase(), color = BpColors.Dim, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
                         SetupRow(
                             label = uiStr(R.string.steam_game_settings_container),
                             value = selected?.name ?: uiStr(R.string.steam_ui_create_container),
@@ -217,13 +205,7 @@ fun SteamPlaySetupDialog(id: Int, play: Boolean, done: (Shortcut) -> Unit, dismi
                             }
                         }
                         BpButton(
-                            text = uiStr(R.string.steam_game_settings_advanced),
-                            modifier = Modifier.fillMaxWidth(),
-                            icon = Icons.Outlined.Settings,
-                            enabled = selected != null && !busy,
-                        ) { showContainerSettings = true }
-                        BpButton(
-                            text = uiStr(R.string.steam_game_settings_shortcut),
+                            text = uiStr(R.string.steam_game_settings),
                             modifier = Modifier.fillMaxWidth(),
                             icon = Icons.Outlined.Tune,
                             enabled = existing != null && !busy,
@@ -243,16 +225,16 @@ fun SteamPlaySetupDialog(id: Int, play: Boolean, done: (Shortcut) -> Unit, dismi
                         }
                         Text(
                             uiStr(R.string.steam_game_settings_mode).uppercase(), color = BpColors.Dim,
-                            fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
-                            modifier = Modifier.padding(top = 8.dp),
+                            fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp,
+                            modifier = Modifier.padding(top = 6.dp),
                         )
                         Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             BpPill(uiStr(R.string.steam_ui_client), selected = mode == "RealSteam") { if (!busy) mode = "RealSteam" }
                             BpPill(uiStr(R.string.steam_ui_offline), selected = mode == "Goldberg") { if (!busy) mode = "Goldberg" }
                         }
 
-                        Spacer(Modifier.height(10.dp))
-                        Text(uiStr(R.string.steam_game_settings_screen).uppercase(), color = BpColors.Dim, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Text(uiStr(R.string.steam_game_settings_screen).uppercase(), color = BpColors.Dim, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
                         SetupRow(
                             label = uiStr(R.string.screen_size),
                             value = screenSize.ifBlank { "—" },
@@ -266,9 +248,9 @@ fun SteamPlaySetupDialog(id: Int, play: Boolean, done: (Shortcut) -> Unit, dismi
                                 }
                             }
                         }
-                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(uiStr(R.string.force_fullscreen), color = BpColors.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Text(uiStr(R.string.force_fullscreen), color = BpColors.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                             }
                             Switch(
                                 checked = forceFullscreen,
@@ -302,7 +284,6 @@ fun SteamPlaySetupDialog(id: Int, play: Boolean, done: (Shortcut) -> Unit, dismi
                     }
                 }
             }
-            }
         }
     }
 }
@@ -311,14 +292,14 @@ fun SteamPlaySetupDialog(id: Int, play: Boolean, done: (Shortcut) -> Unit, dismi
 private fun SetupRow(label: String, value: String, enabled: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(13.dp))
             .background(Color.White.copy(alpha = 0.04f))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, Modifier.weight(1f), color = BpColors.Dim, fontSize = 13.sp)
-        Text(value, Modifier.weight(1.3f), color = BpColors.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = BpColors.Dim)
+        Text(label, Modifier.weight(1f), color = BpColors.Dim, fontSize = 12.sp)
+        Text(value, Modifier.weight(1.3f), color = BpColors.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Icon(Icons.Outlined.ExpandMore, null, Modifier.size(16.dp), tint = BpColors.Dim)
     }
 }

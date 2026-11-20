@@ -126,15 +126,27 @@ fun BpGlassPanel(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(26.dp),
     tint: Color = Color.Transparent,
+    hazeState: HazeState? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val border = glassBorder()
+    val blur = if (hazeState != null) {
+        Modifier.hazeEffect(
+            hazeState,
+            HazeStyle(
+                backgroundColor = Color(0xD90B0D12),
+                tints = listOf(HazeTint(Color.White.copy(alpha = 0.03f))),
+                blurRadius = 24.dp,
+                noiseFactor = 0f,
+            ),
+        )
+    } else Modifier
     Column(
         modifier
             .shadow(14.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.35f), spotColor = Color.Black.copy(alpha = 0.35f))
             .clip(shape)
-            .background(Color(0xCC13151C))
-            .background(glassFillBrush())
+            .then(blur)
+            .then(if (hazeState == null) Modifier.background(Color(0xCC13151C)).background(glassFillBrush()) else Modifier)
             .then(if (tint != Color.Transparent) Modifier.background(tint) else Modifier)
             .border(border, shape),
         content = content,

@@ -70,6 +70,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.Fragment
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import com.winlator.cmod.FileManagerActivity
 import com.winlator.cmod.R
 import com.winlator.cmod.XServerDisplayActivity
@@ -217,6 +219,7 @@ fun SteamDetailScreen(
     var noteDraft by remember { mutableStateOf("") }
 
     val listState = rememberLazyListState()
+    val hazeState = remember { HazeState() }
     fun openUrl(url: String) = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     fun notice(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
 
@@ -303,7 +306,7 @@ fun SteamDetailScreen(
     }
     val playEnabled = !preparing && !modeBusy && !(state.downloading && state.id == id) && (installed || state.signedIn)
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
         SteamBackdrop(hero)
         LazyColumn(
             state = listState,
@@ -620,7 +623,7 @@ fun SteamDetailScreen(
 
     if (preparing) SteamPreparationOverlay(id, title, hero)
 
-    if (showPlaySetup) SteamPlaySetupDialog(id, play = playSetupLaunch, done = { value ->
+    if (showPlaySetup) SteamPlaySetupDialog(id, play = playSetupLaunch, hazeState = hazeState, done = { value ->
         showPlaySetup = false
         if (playSetupLaunch) {
             SteamActivityLog.recordSelf(context, id, title)
