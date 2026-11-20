@@ -43,6 +43,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.winlator.cmod.R
@@ -336,19 +340,37 @@ fun BpBottomHints(
  * пункт — подсвеченная пилюля. Влезает на телефон в портрете (5 пунктов).
  */
 @Composable
-fun BpBottomNav(items: List<Pair<String, ImageVector>>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun BpBottomNav(
+    items: List<Pair<String, ImageVector>>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    hazeState: HazeState? = null,
+) {
     val shape = RoundedCornerShape(26.dp)
     val itemShape = RoundedCornerShape(20.dp)
     Box(
         modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
+        val blur = if (hazeState != null) {
+            Modifier.hazeEffect(
+                hazeState,
+                HazeStyle(
+                    backgroundColor = Color(0x990B0B0D),
+                    tints = listOf(HazeTint(Color.White.copy(alpha = 0.05f))),
+                    blurRadius = 24.dp,
+                    noiseFactor = 0f,
+                ),
+            )
+        } else Modifier
         Row(
             Modifier.widthIn(max = 560.dp).fillMaxWidth()
                 .shadow(18.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.35f), spotColor = Color.Black.copy(alpha = 0.35f))
                 .clip(shape)
-                .background(glassFillBrush())
-                .background(Color.Black.copy(alpha = 0.16f))
+                .then(blur)
+                .background(if (hazeState != null) SolidColor(Color.Transparent) else glassFillBrush())
+                .background(Color.Black.copy(alpha = if (hazeState != null) 0.05f else 0.16f))
                 .border(1.dp, Color.White.copy(alpha = 0.09f), shape)
                 .padding(5.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -456,6 +478,26 @@ fun BpTopBar(
         }
         Spacer(Modifier.width(10.dp))
         BpAvatar(hash = avatarHash, onClick = onAvatar, size = 32)
+    }
+}
+
+/** Плавающие кнопки вместо верхней панели: время, поиск, язык и профиль справа. */
+@Composable
+fun BpTopControls(
+    clock: String,
+    avatarHash: String,
+    onSearch: () -> Unit,
+    onAvatar: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+    ) {
+        Text(clock, color = BpColors.Text, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(end = 4.dp))
+        BpFlatIcon(Icons.Outlined.Search, "Search", onClick = onSearch)
+        BpAvatar(hash = avatarHash, onClick = onAvatar, size = 38)
     }
 }
 

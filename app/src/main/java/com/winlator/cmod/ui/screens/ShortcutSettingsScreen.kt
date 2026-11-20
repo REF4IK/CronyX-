@@ -74,6 +74,9 @@ import com.winlator.cmod.box86_64.rc.RCFile
 import com.winlator.cmod.midi.MidiManager
 import com.winlator.cmod.contentdialog.ShortcutSettingsDialog
 import com.winlator.cmod.saves.CustomFilePickerActivity
+import com.winlator.cmod.steam.ui.BpColors
+import com.winlator.cmod.steam.ui.BpFlatIcon
+import com.winlator.cmod.steam.ui.BpSectionTitle
 import com.winlator.cmod.xenvironment.ImageFs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -219,6 +222,7 @@ private fun copyGameSaves(srcProfile: File, dstProfile: File, gameTitle: String)
 @Composable
 fun ShortcutSettingsScreen(
     shortcut: Shortcut,
+    steamStyle: Boolean = false,
     onBack: () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -554,24 +558,39 @@ fun ShortcutSettingsScreen(
     }
 
     Scaffold(
+        containerColor = if (steamStyle) Color.Transparent else MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { showPublishDialog = true }) {
-                        Icon(Icons.Filled.CloudUpload, contentDescription = stringResource(R.string.publish_config))
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                ),
-            )
+            if (steamStyle) {
+                Row(
+                    Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BpFlatIcon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), onClick = onBack)
+                    BpSectionTitle(name.ifBlank { stringResource(R.string.settings) }, size = 21)
+                    Spacer(Modifier.weight(1f))
+                    BpFlatIcon(Icons.Filled.CloudUpload, stringResource(R.string.publish_config), onClick = { showPublishDialog = true })
+                }
+            } else {
+                TopAppBar(
+                    title = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { showPublishDialog = true }) {
+                            Icon(Icons.Filled.CloudUpload, contentDescription = stringResource(R.string.publish_config))
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
+                )
+            }
         },
         floatingActionButton = {
             FloatingActionButton(
@@ -694,7 +713,7 @@ fun ShortcutSettingsScreen(
                                         onBack()
             },
                 shape = CircleShape,
-                containerColor = MaterialTheme.colorScheme.primary,
+                containerColor = if (steamStyle) BpColors.Accent else MaterialTheme.colorScheme.primary,
                 // Защита от среза кнопки системным баром/вырезом в ландшафте
                 modifier = Modifier
                     .windowInsetsPadding(WindowInsets.navigationBars)

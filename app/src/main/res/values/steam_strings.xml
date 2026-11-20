@@ -63,6 +63,7 @@
     <string name="steam_game_settings_executable">Executable</string>
     <string name="steam_game_settings_mode">Launch mode</string>
     <string name="steam_game_settings_advanced">Advanced container settings</string>
+    <string name="steam_game_settings_shortcut">Shortcut settings</string>
     <string name="steam_launching_game">Starting game…</string>
     <string name="steam_launch_waiting">Waiting for the game window…</string>
     <string name="steam_launch_preparing">Preparing game…</string>

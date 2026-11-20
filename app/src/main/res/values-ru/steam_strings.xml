@@ -63,6 +63,7 @@
     <string name="steam_game_settings_executable">Исполняемый файл</string>
     <string name="steam_game_settings_mode">Способ запуска</string>
     <string name="steam_game_settings_advanced">Расширенные настройки контейнера</string>
+    <string name="steam_game_settings_shortcut">Настройки ярлыка</string>
     <string name="steam_launching_game">Запуск игры…</string>
     <string name="steam_launch_waiting">Ожидание окна игры…</string>
     <string name="steam_launch_preparing">Подготовка игры…</string>

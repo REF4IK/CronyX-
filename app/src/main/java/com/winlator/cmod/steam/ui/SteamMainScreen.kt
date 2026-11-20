@@ -81,6 +81,8 @@ import com.winlator.cmod.steam.steamSortLabel
 import com.winlator.cmod.steam.steamStatusText
 import com.winlator.cmod.ui.library.LibraryItem
 import com.winlator.cmod.ui.uiStr
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -115,7 +117,6 @@ fun SteamMainScreen(
     var filter by rememberSaveable { mutableStateOf("all") }
     var sort by rememberSaveable { mutableStateOf("Recent") }
     var sortMenu by remember { mutableStateOf(false) }
-    var languageMenu by remember { mutableStateOf(false) }
     var language by rememberSaveable { mutableStateOf(prefs.getString("feed-lang", "russian") ?: "russian") }
 
     LaunchedEffect(openOverlay) {
@@ -132,6 +133,7 @@ fun SteamMainScreen(
     val clock = rememberClockText()
     val backdropId = remember(apps) { apps.firstOrNull()?.let { SteamLibrary.appId(it.shortcutPath) } ?: 0 }
     val backdrop = rememberSteamArtBitmap(backdropId, "hero")
+    val hazeState = remember { HazeState() }
 
     BackHandler(enabled = overlay != 0 || tab != 0) {
         if (overlay != 0) overlay = 0 else tab = 0
@@ -139,48 +141,37 @@ fun SteamMainScreen(
 
     Box(Modifier.fillMaxSize()) {
         SteamBackdrop(backdrop)
-        Column(Modifier.fillMaxSize()) {
-            BpTopBar(
-                clock = clock,
-                avatarHash = avatarHash,
-                onSearch = { searchOpen = !searchOpen },
-                onLanguage = { languageMenu = true },
-                onAvatar = openAccount,
-                onBack = null,
-                brand = "CronyX",
-            )
-            Box {
-                BpLanguageMenu(languageMenu, { languageMenu = false }) { pick ->
-                    language = pick
-                    prefs.edit().putString("feed-lang", pick).apply()
+        Column(Modifier.fillMaxSize().hazeSource(hazeState)) {
+            val hasHeader = searchOpen || state.restoring || (!state.signedIn && state.savedAccount) ||
+                (state.signedIn && state.libraryLoading) || state.libraryError.isNotEmpty()
+            if (hasHeader) Column(Modifier.padding(top = 56.dp)) {
+                if (searchOpen) {
+                    BpSearchField(
+                        value = query,
+                        onValueChange = {
+                            query = it
+                            if (it.isNotBlank()) { tab = 2; overlay = 0 }
+                        },
+                        placeholder = uiStr(R.string.steam_ui_search_games),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 6.dp),
+                    )
                 }
-            }
-            if (searchOpen) {
-                BpSearchField(
-                    value = query,
-                    onValueChange = {
-                        query = it
-                        if (it.isNotBlank()) { tab = 2; overlay = 0 }
-                    },
-                    placeholder = uiStr(R.string.steam_ui_search_games),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 6.dp),
-                )
-            }
-            // ── Статус/прогресс библиотеки ──
-            if (state.restoring || (!state.signedIn && state.savedAccount)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(steamStatusText(state.status), Modifier.weight(1f), color = BpColors.Dim, fontSize = 12.sp)
-                    if (state.restoring) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = BpColors.Blue)
-                    else if (!state.gameActive) TextButton(onClick = { SteamSession.reconnect() }) { Text(uiStr(R.string.steam_ui_retry), color = BpColors.BlueText) }
+                // ── Статус/прогресс библиотеки ──
+                if (state.restoring || (!state.signedIn && state.savedAccount)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(steamStatusText(state.status), Modifier.weight(1f), color = BpColors.Dim, fontSize = 12.sp)
+                        if (state.restoring) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = BpColors.Blue)
+                        else if (!state.gameActive) TextButton(onClick = { SteamSession.reconnect() }) { Text(uiStr(R.string.steam_ui_retry), color = BpColors.BlueText) }
+                    }
                 }
-            }
-            if (state.signedIn && state.libraryLoading) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(uiStr(R.string.steam_ui_loading_library, state.libraryProgress), color = BpColors.Dim, fontSize = 11.sp)
-                    LinearProgressIndicator(progress = { state.libraryProgress / 100f }, modifier = Modifier.fillMaxWidth(), color = BpColors.Blue, trackColor = BpColors.Card)
+                if (state.signedIn && state.libraryLoading) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(uiStr(R.string.steam_ui_loading_library, state.libraryProgress), color = BpColors.Dim, fontSize = 11.sp)
+                        LinearProgressIndicator(progress = { state.libraryProgress / 100f }, modifier = Modifier.fillMaxWidth(), color = BpColors.Blue, trackColor = BpColors.Card)
+                    }
+                } else if (state.libraryError.isNotEmpty()) {
+                    Text(state.libraryError, Modifier.padding(horizontal = 20.dp, vertical = 2.dp), color = BpColors.Red, fontSize = 12.sp)
                 }
-            } else if (state.libraryError.isNotEmpty()) {
-                Text(state.libraryError, Modifier.padding(horizontal = 20.dp, vertical = 2.dp), color = BpColors.Red, fontSize = 12.sp)
             }
 
             when (overlay) {
@@ -189,7 +180,7 @@ fun SteamMainScreen(
                 }
                 2 -> OverlayScreen(uiStr(R.string.settings), { overlay = 0 }, Modifier.weight(1f)) {
                     SteamSettingsScreen(
-                        Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                        Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 100.dp),
                         openSection = { section ->
                             when (section) {
                                 1 -> overlay = 1
@@ -233,27 +224,36 @@ fun SteamMainScreen(
                     )
                 }
             }
-            BpBottomNav(
-                items = listOf(
-                    uiStr(R.string.steam_bp_whats_new) to Icons.Outlined.Home,
-                    uiStr(R.string.steam_bp_recommendations) to Icons.Outlined.ThumbUp,
-                    uiStr(R.string.steam_ui_library) to Icons.Outlined.GridView,
-                    uiStr(R.string.steam_nav_installed) to Icons.Outlined.Download,
-                    uiStr(R.string.settings) to Icons.Outlined.Settings,
-                ),
-                selected = when (overlay) { 2 -> 4; 1 -> -1; else -> tab },
-                onSelect = { index ->
-                    searchOpen = false
-                    if (index == 4) overlay = 2 else { tab = index; overlay = 0 }
-                },
-            )
         }
+        BpTopControls(
+            clock = clock,
+            avatarHash = avatarHash,
+            onSearch = { searchOpen = !searchOpen },
+            onAvatar = openAccount,
+            modifier = Modifier.align(Alignment.TopEnd),
+        )
+        BpBottomNav(
+            items = listOf(
+                uiStr(R.string.steam_bp_whats_new) to Icons.Outlined.Home,
+                uiStr(R.string.steam_bp_recommendations) to Icons.Outlined.ThumbUp,
+                uiStr(R.string.steam_ui_library) to Icons.Outlined.GridView,
+                uiStr(R.string.steam_nav_installed) to Icons.Outlined.Download,
+                uiStr(R.string.settings) to Icons.Outlined.Settings,
+            ),
+            selected = when (overlay) { 2 -> 4; 1 -> -1; else -> tab },
+            onSelect = { index ->
+                searchOpen = false
+                if (index == 4) overlay = 2 else { tab = index; overlay = 0 }
+            },
+            modifier = Modifier.align(Alignment.BottomCenter),
+            hazeState = hazeState,
+        )
     }
 }
 
 @Composable
 private fun OverlayScreen(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize().padding(top = 56.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BpFlatIcon(Icons.AutoMirrored.Outlined.ArrowBack, uiStr(R.string.steam_ui_back), onClick = onBack)
             BpSectionTitle(title)
@@ -297,7 +297,7 @@ private fun WhatsNewTab(
     val columns = newsColumns(LocalConfiguration.current.screenWidthDp)
     LazyColumn(
         modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 64.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         if (news.isNotEmpty()) {
@@ -457,7 +457,7 @@ private fun FriendsTab(
 
     LazyColumn(
         modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 64.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(key = "friends-title") {
@@ -566,7 +566,7 @@ private fun RecommendationsTab(
 
     LazyColumn(
         modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 64.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "rec-title") {
@@ -686,7 +686,7 @@ private fun LibraryTab(
     LazyVerticalGrid(
         columns = GridCells.Adaptive(92.dp),
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 64.dp, bottom = 100.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -723,6 +723,7 @@ private fun LibraryTab(
                     installed = item.containerName.endsWith("Installed"),
                     width = Dp.Unspecified,
                     showTitle = true,
+                    showBadge = false,
                     onClick = { if (id > 0) openDetail(id) },
                     modifier = Modifier.fillMaxWidth(),
                 )

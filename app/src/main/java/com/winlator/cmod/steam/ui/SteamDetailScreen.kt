@@ -330,16 +330,8 @@ fun SteamDetailScreen(
                     tint = BpColors.Accent.copy(alpha = 0.035f),
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             BpBigButton(playLabel, if (installed) Icons.Outlined.PlayArrow else Icons.Outlined.Download, enabled = playEnabled, onClick = onPlay)
-                            Column {
-                                Text(
-                                    uiStr(if (installed) R.string.steam_bp_uses_space else R.string.steam_bp_requires_space).uppercase(),
-                                    color = BpColors.Dim, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                                )
-                                val bytes = installedSize?.takeIf { installed } ?: downloadSize
-                                Text(if (bytes > 0) readableSize(bytes) else "—", color = BpColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                            }
                             Spacer(Modifier.weight(1f))
                             BpIconButton(Icons.Outlined.SportsEsports, uiStr(R.string.ui_play), enabled = playEnabled, onClick = onPlay)
                             Box {
@@ -360,6 +352,14 @@ fun SteamDetailScreen(
                                     DropdownMenuItem(text = { Text(uiStr(R.string.steam_ui_uninstall), color = BpColors.Red) }, enabled = installed && !removingBusy, onClick = { gearMenu = false; removing = true })
                                 }
                             }
+                        }
+                        Column {
+                            Text(
+                                uiStr(if (installed) R.string.steam_bp_uses_space else R.string.steam_bp_requires_space).uppercase(),
+                                color = BpColors.Dim, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            )
+                            val bytes = installedSize?.takeIf { installed } ?: downloadSize
+                            Text(if (bytes > 0) readableSize(bytes) else "—", color = BpColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         }
                         if (modeProgress != null && modeBusy) {
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -13,6 +13,7 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -42,6 +43,7 @@ import com.winlator.cmod.steam.SteamGames
 import com.winlator.cmod.steam.SteamLaunch
 import com.winlator.cmod.steam.SteamSettings
 import com.winlator.cmod.ui.screens.ContainerEditScreen
+import com.winlator.cmod.ui.screens.ShortcutSettingsScreen
 import com.winlator.cmod.ui.uiStr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -71,6 +73,7 @@ fun SteamPlaySetupDialog(id: Int, play: Boolean, done: (Shortcut) -> Unit, dismi
     var busy by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
     var showContainerSettings by remember { mutableStateOf(false) }
+    var showShortcutSettings by remember { mutableStateOf(false) }
 
     val screenSizes = remember { context.resources.getStringArray(R.array.screen_size_entries).filterNot { it.startsWith("Custom") } }
     val locked = existing != null
@@ -147,16 +150,29 @@ fun SteamPlaySetupDialog(id: Int, play: Boolean, done: (Shortcut) -> Unit, dismi
         onDismissRequest = { if (!busy) dismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        if (showContainerSettings && selected != null) {
-            BackHandler { showContainerSettings = false }
-            Box(Modifier.fillMaxSize().background(BpColors.Bg)) {
-                ContainerEditScreen(
-                    containerManager = containerManager,
-                    containerId = selected!!.id,
-                    isEditMode = true,
-                    steamStyle = true,
-                    onBack = { showContainerSettings = false },
-                )
+        if ((showContainerSettings || showShortcutSettings) && selected != null) {
+            BackHandler { showContainerSettings = false; showShortcutSettings = false }
+            Box(Modifier.fillMaxSize()) {
+                BpBackdrop()
+                val current = existing
+                if (showShortcutSettings && current != null) {
+                    ShortcutSettingsScreen(
+                        shortcut = current,
+                        steamStyle = true,
+                        onBack = {
+                            showShortcutSettings = false
+                            existing = SteamGames.shortcut(context, id)
+                        },
+                    )
+                } else {
+                    ContainerEditScreen(
+                        containerManager = containerManager,
+                        containerId = selected!!.id,
+                        isEditMode = true,
+                        steamStyle = true,
+                        onBack = { showContainerSettings = false },
+                    )
+                }
             }
         } else {
             Box(
@@ -206,6 +222,12 @@ fun SteamPlaySetupDialog(id: Int, play: Boolean, done: (Shortcut) -> Unit, dismi
                             icon = Icons.Outlined.Settings,
                             enabled = selected != null && !busy,
                         ) { showContainerSettings = true }
+                        BpButton(
+                            text = uiStr(R.string.steam_game_settings_shortcut),
+                            modifier = Modifier.fillMaxWidth(),
+                            icon = Icons.Outlined.Tune,
+                            enabled = existing != null && !busy,
+                        ) { showShortcutSettings = true }
                         SetupRow(
                             label = uiStr(R.string.steam_game_settings_executable),
                             value = exe.ifBlank { uiStr(R.string.steam_ui_choose_exe) },
