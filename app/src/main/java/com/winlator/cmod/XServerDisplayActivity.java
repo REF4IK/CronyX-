@@ -1411,7 +1411,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         if (container != null && Container.X11_SERVER_RUST.equals(container.getX11Server())
                 && com.winlator.cmod.xserver.rust.RustXServer.isAvailable()) {
-            xServer.setRustBackend(new com.winlator.cmod.xserver.rust.RustXServerController(xServer));
+            xServer.setRustBackend(new com.winlator.cmod.xserver.rust.RustXServerController(xServer, container.getDXWrapper()));
         }
 
 
@@ -1470,7 +1470,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
                         && (frameRating.getVisibility() == View.VISIBLE
 
-                                ? frameRatingWindowId == window.id
+                                ? isSameOrDescendant(window, frameRatingWindowId)
 
                                 : profiling)) {
 
@@ -6576,6 +6576,15 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
 
+    private static boolean isSameOrDescendant(Window window, int ancestorId) {
+        Window w = window;
+        while (w != null) {
+            if (w.id == ancestorId) return true;
+            w = w.getParent();
+        }
+        return false;
+    }
+
     private void changeFrameRatingVisibility(Window window, Property property) {
 
         if (property != null) {
@@ -6584,7 +6593,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
             String propertyValue = property.toString();
 
-            if (frameRatingWindowId == -1 && isFrameRatingHudProperty(propertyName)) {
+            if (isFrameRatingHudProperty(propertyName)) {
 
                 frameRatingWindowId = window.id;
 

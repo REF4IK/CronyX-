@@ -37,11 +37,11 @@ import java.util.ArrayList;
  */
 public class RustXServerController implements XServer.RustInputBackend, RustXServer.Listener {
     private final XServer xServer;
+    private final String rendererLabel;
     private final Object lock = new Object();
     private final SparseArray<Window> windows = new SparseArray<>();
     private final SparseArray<Cursor> cursors = new SparseArray<>();
     private final SparseArray<GPUImage> presentTextures = new SparseArray<>();
-    private int presentLogCount;
     private volatile long handle;
     private volatile int rootId = -1;
     private volatile boolean started;
@@ -49,7 +49,12 @@ public class RustXServerController implements XServer.RustInputBackend, RustXSer
     private volatile int fpsLimit;
 
     public RustXServerController(XServer xServer) {
+        this(xServer, "vulkan");
+    }
+
+    public RustXServerController(XServer xServer, String rendererLabel) {
         this.xServer = xServer;
+        this.rendererLabel = rendererLabel != null && !rendererLabel.isEmpty() ? rendererLabel : "vulkan";
     }
 
     // ------------------------------------------------------------------ backend
@@ -355,6 +360,24 @@ public class RustXServerController implements XServer.RustInputBackend, RustXSer
                 hints[Window.WMHints.INPUT.ordinal()] = 1;
                 hints[Window.WMHints.WINDOW_GROUP.ordinal()] = windowGroup;
                 modified.add(addProperty(window, "WM_HINTS", "WM_HINTS", Property.Format.INT_ARRAY, ints(hints)));
+
+                // The native server owns the real _MESA_DRV* window properties used by
+                // the FPS HUD; mirror a synthetic pair so findBestFrameRatingSnapshot
+                // can pick the game window. Skip explorer (the desktop).
+                String lowerClass = className != null
+                    ? className.toLowerCase(java.util.Locale.ENGLISH) : "";
+                // Only real game-sized windows; helper 1x1 windows must not claim the HUD
+                // (changeFrameRatingVisibility locks onto the first window with the property).
+                if (!lowerClass.isEmpty() && !lowerClass.contains("explorer") && !lowerClass.contains("wfm")
+                        && window.getContent() != null
+                        && window.getWidth() >= 320 && window.getHeight() >= 200) {
+                    modified.add(addProperty(window, "_MESA_DRV", "STRING",
+                        Property.Format.BYTE_ARRAY, new byte[]{'1'}));
+                    modified.add(addProperty(window, "_MESA_DRV_RENDERER", "STRING",
+                        Property.Format.BYTE_ARRAY, rendererLabel.getBytes(XServer.LATIN1_CHARSET)));
+                    modified.add(addProperty(window, "_MESA_DRV_GPU_NAME", "STRING",
+                        Property.Format.BYTE_ARRAY, "Adreno".getBytes(XServer.LATIN1_CHARSET)));
+                }
             }
         }
 
@@ -391,10 +414,6 @@ public class RustXServerController implements XServer.RustInputBackend, RustXSer
         // Rust re-sends the AHB every frame; the cached GPUImage owns the first one.
         XConnectorEpoll.closeFd(fd);
         if (image == null) return;
-        if ((presentLogCount++ % 60) == 0) {
-            android.util.Log.d("RustXServer", "present win=" + id + " pix=" + pixmapId
-                + " ahb=" + image.getHardwareBufferPtr());
-        }
 
         Texture oldTexture;
         synchronized (lock) {
@@ -410,9 +429,9 @@ public class RustXServerController implements XServer.RustInputBackend, RustXSer
         }
         if (oldTexture != null && oldTexture != image) destroyTexture(oldTexture);
 
-        XServerRenderer renderer = xServer.getRenderer();
-        if (renderer != null) renderer.onUpdateWindowContent(window);
-        else xServer.windowManager.notifyMirrorContent(window);
+        // Drive all window listeners (renderer, FPS HUD, profiling) for AHB presents,
+        // including when scanout paused normal X rendering.
+        xServer.windowManager.notifyMirrorContentAlways(window);
     }
 
     @Override

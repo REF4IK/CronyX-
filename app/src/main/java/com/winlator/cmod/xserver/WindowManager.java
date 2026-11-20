@@ -325,6 +325,14 @@ public class WindowManager extends XResourceManager {
         triggerOnUpdateWindowContent(window);
     }
 
+    /** Same as {@link #notifyMirrorContent} but ignores the scanout pause flag.
+     *  AHB presents must still reach the FPS/profiling listeners and the renderer. */
+    public void notifyMirrorContentAlways(Window window) {
+        for (int i = onWindowModificationListeners.size() - 1; i >= 0; i--) {
+            onWindowModificationListeners.get(i).onUpdateWindowContent(window);
+        }
+    }
+
     public void notifyMirrorGeometry(Window window, boolean resized) {
         triggerOnUpdateWindowGeometry(window, resized);
     }
