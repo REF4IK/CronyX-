@@ -68,12 +68,14 @@ fun DriverStoreScreen(
     val coroutineScope = rememberCoroutineScope()
 
     // Состояния
-    var drivers by remember { mutableStateOf<List<DriverResolver.DriverInfo>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
-    var isEmpty by remember { mutableStateOf(false) }
-    var errorMsg by remember { mutableStateOf("") }
+    // Репозитории известны заранее — список показывается сразу, без сети
+    var repositories by remember { mutableStateOf(driverResolver.getRepositories()) }
+    var driversByRepo by remember { mutableStateOf<Map<String, List<DriverResolver.DriverInfo>>>(emptyMap()) }
     // Выбранный репозиторий (null = показываем список репозиториев)
     var selectedRepo by remember { mutableStateOf<String?>(null) }
+    var loadingRepo by remember { mutableStateOf<String?>(null) }
+    var repoError by remember { mutableStateOf("") }
+    var reloadKey by remember { mutableStateOf(0) }
 
     // Обработка системной кнопки "Назад":
     // если выбран репозиторий → вернуться к списку репозиториев,
@@ -133,28 +135,56 @@ fun DriverStoreScreen(
         onDispose { driverResolver.shutdown() }
     }
 
-    // Загрузка драйверов
-    fun loadDrivers() {
-        isLoading = true
-        isEmpty = false
-        errorMsg = ""
-        driverResolver.searchDrivers(object : DriverResolver.DriverSearchCallback {
+    // Кэш с диска: счётчики репозиториев без сети
+    LaunchedEffect(reloadKey) {
+        val cached = withContext(Dispatchers.IO) {
+            repositories.associateWith { driverResolver.getCachedDrivers(it) ?: emptyList() }
+        }
+        driversByRepo = driversByRepo + cached.filterValues { it.isNotEmpty() }
+    }
+
+    // Загрузка драйверов: кэш с диска → сеть, только для выбранного репозитория
+    LaunchedEffect(selectedRepo, reloadKey) {
+        val repo = selectedRepo ?: return@LaunchedEffect
+        if (driversByRepo.containsKey(repo)) return@LaunchedEffect
+
+        val cached = withContext(Dispatchers.IO) { driverResolver.getCachedDrivers(repo) }
+        if (!cached.isNullOrEmpty()) {
+            driversByRepo = driversByRepo + (repo to cached)
+            return@LaunchedEffect
+        }
+
+        loadingRepo = repo
+        repoError = ""
+        driverResolver.searchDrivers(repo, object : DriverResolver.DriverSearchCallback {
             override fun onDriversFound(found: List<DriverResolver.DriverInfo>) {
-                drivers = found
-                isLoading = false
-                isEmpty = found.isEmpty()
+                coroutineScope.launch(Dispatchers.Main) {
+                    driversByRepo = driversByRepo + (repo to found)
+                    loadingRepo = null
+                }
             }
             override fun onError(error: String) {
-                isLoading = false
-                isEmpty = true
-                errorMsg = error
-                Toast.makeText(ctx, error, Toast.LENGTH_LONG).show()
+                coroutineScope.launch(Dispatchers.Main) {
+                    loadingRepo = null
+                    repoError = error
+                }
             }
         })
     }
 
-    // Первичная загрузка
-    LaunchedEffect(Unit) { loadDrivers() }
+    // Обновить список репозиториев (после добавления/удаления)
+    fun refreshRepositories() {
+        repositories = driverResolver.getRepositories()
+        reloadKey++
+    }
+
+    // Полное обновление: сброс кэша и повторная загрузка выбранного репозитория
+    fun refreshAll() {
+        driverResolver.clearCache()
+        driversByRepo = emptyMap()
+        repoError = ""
+        reloadKey++
+    }
 
     // Установка драйвера после загрузки
     fun installDownloadedDriver(uri: Uri, driverInfo: DriverResolver.DriverInfo) {
@@ -220,7 +250,7 @@ fun DriverStoreScreen(
                         Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.manage_repositories))
                     }
                     // Кнопка обновления
-                    IconButton(onClick = { loadDrivers() }) {
+                    IconButton(onClick = { refreshAll() }) {
                         Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.refresh))
                     }
                 },
@@ -244,68 +274,73 @@ fun DriverStoreScreen(
                 )
             }
 
-            when {
-                isLoading -> {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator()
-                            Spacer(Modifier.height(16.dp))
-                            Text(stringResource(R.string.downloading_driver), style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-                isEmpty -> {
-                    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Filled.CloudDownload, null, modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.height(16.dp))
-                            Text(
-                                if (errorMsg.isNotEmpty()) stringResource(R.string.driver_load_error, errorMsg) else "No drivers found",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(16.dp))
-                            GlassSolidPill(
-                                onClick = { loadDrivers() },
+            val repo = selectedRepo
+            if (repo == null) {
+                // Список репозиториев — доступен сразу, драйверы грузятся по тапу
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(repositories, key = { it }) { repoName ->
+                        val loaded = driversByRepo[repoName]
+                        GlassSurface(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable { selectedRepo = repoName },
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.refresh))
+                                Icon(Icons.Filled.Store, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+                                Spacer(Modifier.width(16.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(driverResolver.getRepoDisplayName(repoName), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        if (loaded != null) "${loaded.size} drivers" else repoName,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
-                else -> {
-                    val grouped = drivers.groupBy { it.repoName }
-                    if (selectedRepo == null) {
-                        // Список репозиториев — выбираешь репо, потом показываются его драйверы
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(grouped.keys.toList(), key = { it }) { repoName ->
-                                GlassSurface(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable { selectedRepo = repoName },
+            } else {
+                // Драйверы выбранного репозитория
+                val repoDrivers = driversByRepo[repo]
+                when {
+                    repoDrivers.isNullOrEmpty() && loadingRepo == repo -> {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                CircularProgressIndicator()
+                                Spacer(Modifier.height(16.dp))
+                                Text(stringResource(R.string.downloading_driver), style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                    repoDrivers.isNullOrEmpty() -> {
+                        Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Filled.CloudDownload, null, modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.height(16.dp))
+                                Text(
+                                    if (repoError.isNotEmpty()) stringResource(R.string.driver_load_error, repoError) else stringResource(R.string.no_driver_versions_available),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(16.dp))
+                                GlassSolidPill(
+                                    onClick = { reloadKey++ },
                                 ) {
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(16.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(Icons.Filled.Store, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
-                                        Spacer(Modifier.width(16.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            Text(repoName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                            Text("${grouped[repoName]?.size ?: 0} drivers", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
+                                    Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(stringResource(R.string.refresh))
                                 }
                             }
                         }
-                    } else {
-                        // Драйверы выбранного репозитория
-                        val repoDrivers = grouped[selectedRepo] ?: emptyList()
+                    }
+                    else -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(vertical = 8.dp),
@@ -367,7 +402,7 @@ fun DriverStoreScreen(
                 driverResolver.addCustomRepository(url, name)
                 Toast.makeText(ctx, ctx.getString(R.string.repository_added_successfully, name), Toast.LENGTH_SHORT).show()
                 showAddRepoDialog = false
-                loadDrivers()
+                refreshRepositories()
             }
         )
     }
@@ -421,7 +456,7 @@ fun DriverStoreScreen(
                     driverResolver.removeCustomRepository(repoUrl)
                     Toast.makeText(ctx, ctx.getString(R.string.repository_deleted, repoName), Toast.LENGTH_SHORT).show()
                     repoToDelete = null
-                    loadDrivers()
+                    refreshRepositories()
                 }) { Text(stringResource(R.string.ok)) }
             },
             dismissButton = { TextButton(onClick = { repoToDelete = null }) { Text(stringResource(R.string.cancel)) } }

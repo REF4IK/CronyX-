@@ -19,19 +19,27 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Scanner;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
 
 public class DriverResolver {
     private static final String TAG = "DriverResolver";
-    private static final String GITHUB_API_BASE = "https://api.github.com/repos/";
     private static final int RELEASES_PER_PAGE = 100;
-    private static final int MAX_RELEASE_PAGES = 5;
-    
+    private static final int MAX_RELEASE_PAGES = 2;
+
     // Альтернативные зеркала для обхода блокировок
     private static final String[] GITHUB_MIRRORS = {
         "https://api.github.com/repos/",
@@ -39,23 +47,27 @@ public class DriverResolver {
         "https://ghproxy.com/https://api.github.com/repos/",
         "https://mirror.ghproxy.com/https://api.github.com/repos/"
     };
-    
+
     private static final String[] DEFAULT_DRIVER_REPOSITORIES = {
         "MrPurple666/purple-turnip",
-        "crueter/GameHub-8Elite-Drivers", 
+        "crueter/GameHub-8Elite-Drivers",
         "K11MCH1/AdrenoToolsDrivers",
         "Weab-chan/freedreno_turnip-CI",
         "StevenMXZ/Adreno-Tools-Drivers"
     };
-    
+
     private static final String PREFS_NAME = "DriverResolverPrefs";
     private static final String PREFS_CUSTOM_REPOS = "custom_repositories";
     private static final String PREFS_CUSTOM_REPO_NAMES = "custom_repository_names";
-    
+
+    private static final String CACHE_DIR = "driver_cache";
+    private static final long CACHE_TTL_MS = 30L * 60L * 1000L;
+
     private final ExecutorService executor;
     private final Context context;
     private final SharedPreferences prefs;
-    
+    private final OkHttpClient httpClient;
+
     public static class DriverInfo {
         public String name;
         public String version;
@@ -64,7 +76,7 @@ public class DriverResolver {
         public String description;
         public long size;
         public String publishedAt;
-        
+
         public DriverInfo(String name, String version, String downloadUrl, String repoName) {
             this.name = name;
             this.version = version;
@@ -72,179 +84,252 @@ public class DriverResolver {
             this.repoName = repoName;
         }
     }
-    
+
     public interface DriverSearchCallback {
         void onDriversFound(List<DriverInfo> drivers);
         void onError(String error);
     }
-    
+
     public interface DriverDownloadCallback {
         void onProgress(int progress);
         void onComplete(Uri driverUri);
         void onError(String error);
     }
-    
+
     public DriverResolver(Context context) {
         this.context = context;
         this.executor = Executors.newCachedThreadPool();
         this.prefs = new com.winlator.cmod.core.MmkvPreferences(PREFS_NAME);
+        // DoH-клиент: keep-alive + обход блокировки DNS, с короткими таймаутами под API
+        this.httpClient = DohOkHttp.get().newBuilder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.SECONDS)
+            .build();
     }
-    
-    public void searchDrivers(DriverSearchCallback callback) {
+
+    /** Список репозиториев известен заранее — можно показывать без сети. */
+    public List<String> getRepositories() {
+        Set<String> repos = new LinkedHashSet<>(Arrays.asList(DEFAULT_DRIVER_REPOSITORIES));
+        repos.addAll(getCustomRepositories());
+        return new ArrayList<>(repos);
+    }
+
+    /** Драйверы одного репозитория: свежий кэш, иначе сеть; при ошибке сети — устаревший кэш. */
+    public void searchDrivers(String repo, DriverSearchCallback callback) {
         executor.execute(() -> {
+            if (!isNetworkAvailable()) {
+                callback.onError("Нет доступа к интернету");
+                return;
+            }
             try {
-                if (!isNetworkAvailable()) {
-                    callback.onError("Нет доступа к интернету");
-                    return;
-                }
-                
-                List<DriverInfo> allDrivers = new ArrayList<>();
-                
-                // Загружаем из стандартных репозиториев
-                for (String repo : DEFAULT_DRIVER_REPOSITORIES) {
-                    try {
-                        List<DriverInfo> repoDrivers = fetchDriversFromRepo(repo);
-                        allDrivers.addAll(repoDrivers);
-                        Log.d(TAG, "Загружено " + repoDrivers.size() + " драйверов из " + repo);
-                    } catch (Exception e) {
-                        Log.w(TAG, "Ошибка при загрузке из репозитория " + repo + ": " + e.getMessage());
-                        e.printStackTrace();
-                    }
-                }
-                
-                // Загружаем из пользовательских репозиториев
-                List<String> customRepos = getCustomRepositories();
-                for (String repo : customRepos) {
-                    try {
-                        List<DriverInfo> repoDrivers = fetchDriversFromRepo(repo);
-                        allDrivers.addAll(repoDrivers);
-                        Log.d(TAG, "Загружено " + repoDrivers.size() + " драйверов из пользовательского репозитория " + repo);
-                    } catch (Exception e) {
-                        Log.w(TAG, "Ошибка при загрузке из пользовательского репозитория " + repo + ": " + e.getMessage());
-                        e.printStackTrace();
-                    }
-                }
-                
-                Log.d(TAG, "Всего загружено драйверов: " + allDrivers.size());
-                
-                if (allDrivers.isEmpty()) {
-                    callback.onError("Не удалось загрузить драйверы. Проверьте подключение к интернету.");
-                } else {
-                    callback.onDriversFound(allDrivers);
-                }
-                
+                callback.onDriversFound(searchRepo(repo));
             } catch (Exception e) {
-                Log.e(TAG, "Ошибка поиска драйверов", e);
-                callback.onError("Ошибка поиска драйверов: " + e.getMessage());
+                Log.w(TAG, "Ошибка при загрузке из репозитория " + repo + ": " + e.getMessage());
+                callback.onError("Ошибка загрузки: " + e.getMessage());
             }
         });
     }
-    
-    private List<DriverInfo> fetchDriversFromRepo(String repo) throws IOException, JSONException {
-        List<DriverInfo> drivers = new ArrayList<>();
-        Exception lastException = null;
-        
+
+    /** Все репозитории параллельно (порядок результата — как в getRepositories()). */
+    public void searchDrivers(DriverSearchCallback callback) {
+        executor.execute(() -> {
+            if (!isNetworkAvailable()) {
+                callback.onError("Нет доступа к интернету");
+                return;
+            }
+
+            List<String> repos = getRepositories();
+            Map<String, List<DriverInfo>> byRepo = new ConcurrentHashMap<>();
+            CountDownLatch latch = new CountDownLatch(repos.size());
+
+            for (String repo : repos) {
+                executor.execute(() -> {
+                    try {
+                        byRepo.put(repo, searchRepo(repo));
+                    } catch (Exception e) {
+                        Log.w(TAG, "Ошибка при загрузке из репозитория " + repo + ": " + e.getMessage());
+                    } finally {
+                        latch.countDown();
+                    }
+                });
+            }
+
+            try {
+                latch.await(25, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+            }
+
+            List<DriverInfo> allDrivers = new ArrayList<>();
+            for (String repo : repos) {
+                List<DriverInfo> repoDrivers = byRepo.get(repo);
+                if (repoDrivers != null) allDrivers.addAll(repoDrivers);
+            }
+
+            Log.d(TAG, "Всего загружено драйверов: " + allDrivers.size());
+            if (allDrivers.isEmpty()) {
+                callback.onError("Не удалось загрузить драйверы. Проверьте подключение к интернету.");
+            } else {
+                callback.onDriversFound(allDrivers);
+            }
+        });
+    }
+
+    /** Свежий кэш репозитория или null. Читать с фонового потока. */
+    public List<DriverInfo> getCachedDrivers(String repo) {
+        return readCache(repo, CACHE_TTL_MS);
+    }
+
+    public void clearCache() {
+        File dir = new File(context.getFilesDir(), CACHE_DIR);
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File f : files) f.delete();
+    }
+
+    private List<DriverInfo> searchRepo(String repo) throws IOException {
+        List<DriverInfo> cached = readCache(repo, CACHE_TTL_MS);
+        if (cached != null) return cached;
+
+        try {
+            List<DriverInfo> fresh = fetchDriversFromRepo(repo);
+            writeCache(repo, fresh);
+            return fresh;
+        } catch (IOException e) {
+            List<DriverInfo> stale = readCache(repo, Long.MAX_VALUE);
+            if (stale != null) return stale;
+            throw e;
+        }
+    }
+
+    private List<DriverInfo> fetchDriversFromRepo(String repo) throws IOException {
+        IOException lastException = null;
+
         for (String mirror : GITHUB_MIRRORS) {
             try {
-                List<DriverInfo> pagedDrivers = new ArrayList<>();
+                List<DriverInfo> drivers = new ArrayList<>();
                 for (int page = 1; page <= MAX_RELEASE_PAGES; page++) {
                     String url = mirror + repo + "/releases?per_page=" + RELEASES_PER_PAGE + "&page=" + page;
                     Log.d(TAG, "Попытка загрузки из: " + url);
 
-                    List<DriverInfo> pageDrivers = tryFetchFromUrl(url, repo);
-                    pagedDrivers.addAll(pageDrivers);
-
-                    if (pageDrivers.isEmpty()) {
-                        break;
-                    }
+                    JSONArray releases = new JSONArray(httpGet(url));
+                    drivers.addAll(parseReleases(releases, repo));
+                    if (releases.length() < RELEASES_PER_PAGE) break;
                 }
-
-                drivers = pagedDrivers;
-                
-                if (!drivers.isEmpty()) {
-                    Log.d(TAG, "Успешно загружено из " + mirror);
-                    return drivers;
-                }
+                Log.d(TAG, "Успешно загружено из " + mirror);
+                return drivers;
             } catch (Exception e) {
                 Log.w(TAG, "Не удалось загрузить из " + mirror + ": " + e.getMessage());
-                lastException = e;
+                lastException = e instanceof IOException ? (IOException) e : new IOException(e);
             }
         }
-        
-        if (lastException != null) {
-            if (lastException instanceof IOException) {
-                throw (IOException) lastException;
-            } else if (lastException instanceof JSONException) {
-                throw (JSONException) lastException;
-            }
-        }
-        
-        return drivers;
+
+        if (lastException != null) throw lastException;
+        return new ArrayList<>();
     }
-    
-    private List<DriverInfo> tryFetchFromUrl(String url, String repo) throws IOException, JSONException {
+
+    private String httpGet(String url) throws IOException {
+        Request request = new Request.Builder()
+            .url(url)
+            .header("Accept", "application/vnd.github.v3+json")
+            .build();
+        try (Response response = httpClient.newCall(request).execute()) {
+            if (!response.isSuccessful()) throw new IOException("HTTP error code: " + response.code());
+            if (response.body() == null) throw new IOException("Empty response");
+            return response.body().string();
+        }
+    }
+
+    private List<DriverInfo> parseReleases(JSONArray releases, String repo) throws JSONException {
         List<DriverInfo> drivers = new ArrayList<>();
-        
-        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
-        connection.setRequestMethod("GET");
-        connection.setConnectTimeout(15000);
-        connection.setReadTimeout(15000);
-        connection.setRequestProperty("Accept", "application/vnd.github.v3+json");
-        connection.setRequestProperty("User-Agent", "Winlator-App");
-        
-        try {
-            int responseCode = connection.getResponseCode();
-            if (responseCode != 200) {
-                throw new IOException("HTTP error code: " + responseCode);
+        for (int i = 0; i < releases.length(); i++) {
+            JSONObject release = releases.getJSONObject(i);
+            if (release.optBoolean("draft") || release.optBoolean("prerelease")) continue;
+
+            String tagName = release.getString("tag_name");
+            String name = release.optString("name", tagName);
+            String description = release.optString("body", "");
+            String publishedAt = release.optString("published_at", "");
+
+            JSONArray assets = release.getJSONArray("assets");
+            for (int j = 0; j < assets.length(); j++) {
+                JSONObject asset = assets.getJSONObject(j);
+                String fileName = asset.getString("name");
+                if (!fileName.toLowerCase().endsWith(".zip")) continue;
+
+                DriverInfo driver = new DriverInfo(
+                    parseDriverNameFromFile(fileName, name),
+                    tagName,
+                    asset.getString("browser_download_url"),
+                    getRepoDisplayName(repo)
+                );
+                driver.description = description;
+                driver.size = asset.optLong("size", 0);
+                driver.publishedAt = publishedAt;
+                drivers.add(driver);
             }
-            
-            InputStream inputStream = connection.getInputStream();
-            String response = new Scanner(inputStream, "UTF-8").useDelimiter("\\A").next();
-            inputStream.close();
-            
-            JSONArray releases = new JSONArray(response);
-            
-            for (int i = 0; i < releases.length(); i++) {
-                JSONObject release = releases.getJSONObject(i);
-                
-                if (release.getBoolean("draft") || release.getBoolean("prerelease")) {
-                    continue;
-                }
-                
-                String tagName = release.getString("tag_name");
-                String name = release.optString("name", tagName);
-                String description = release.optString("body", "");
-                String publishedAt = release.optString("published_at", "");
-                
-                JSONArray assets = release.getJSONArray("assets");
-                for (int j = 0; j < assets.length(); j++) {
-                    JSONObject asset = assets.getJSONObject(j);
-                    String fileName = asset.getString("name");
-                    
-                    if (fileName.toLowerCase().endsWith(".zip")) {
-                        String downloadUrl = asset.getString("browser_download_url");
-                        long size = asset.getLong("size");
-                        
-                        String driverName = parseDriverNameFromFile(fileName, name);
-                        
-                        DriverInfo driver = new DriverInfo(driverName, tagName, downloadUrl, getRepoDisplayName(repo));
-                        driver.description = description;
-                        driver.size = size;
-                        driver.publishedAt = publishedAt;
-                        
-                        drivers.add(driver);
-                        Log.d(TAG, "Найден драйвер: " + driverName + " (" + fileName + ")");
-                    }
-                }
-            }
-            
-        } finally {
-            connection.disconnect();
         }
-        
         return drivers;
     }
-    
+
+    private File cacheFile(String repo) {
+        return new File(new File(context.getFilesDir(), CACHE_DIR), repo.replace('/', '_') + ".json");
+    }
+
+    private List<DriverInfo> readCache(String repo, long ttlMs) {
+        File file = cacheFile(repo);
+        if (!file.exists()) return null;
+        long age = System.currentTimeMillis() - file.lastModified();
+        if (age < 0 || age > ttlMs) return null;
+
+        try {
+            JSONArray arr = new JSONObject(FileUtils.readString(file)).getJSONArray("drivers");
+            List<DriverInfo> drivers = new ArrayList<>();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                DriverInfo driver = new DriverInfo(
+                    o.optString("name"),
+                    o.optString("version"),
+                    o.optString("downloadUrl"),
+                    o.optString("repoName")
+                );
+                driver.description = o.optString("description", "");
+                driver.size = o.optLong("size", 0);
+                driver.publishedAt = o.optString("publishedAt", "");
+                drivers.add(driver);
+            }
+            return drivers;
+        } catch (Exception e) {
+            Log.w(TAG, "Битый кэш репозитория " + repo + ": " + e.getMessage());
+            return null;
+        }
+    }
+
+    private void writeCache(String repo, List<DriverInfo> drivers) {
+        try {
+            File dir = new File(context.getFilesDir(), CACHE_DIR);
+            if (!dir.exists() && !dir.mkdirs()) return;
+
+            JSONArray arr = new JSONArray();
+            for (DriverInfo d : drivers) {
+                JSONObject o = new JSONObject();
+                o.put("name", d.name);
+                o.put("version", d.version);
+                o.put("downloadUrl", d.downloadUrl);
+                o.put("repoName", d.repoName);
+                o.put("description", d.description);
+                o.put("size", d.size);
+                o.put("publishedAt", d.publishedAt);
+                arr.put(o);
+            }
+            JSONObject root = new JSONObject();
+            root.put("drivers", arr);
+            FileUtils.writeString(cacheFile(repo), root.toString());
+        } catch (Exception e) {
+            Log.w(TAG, "Не удалось записать кэш репозитория " + repo + ": " + e.getMessage());
+        }
+    }
+
     public void downloadDriver(DriverInfo driverInfo, DriverDownloadCallback callback) {
         executor.execute(() -> {
             try {
