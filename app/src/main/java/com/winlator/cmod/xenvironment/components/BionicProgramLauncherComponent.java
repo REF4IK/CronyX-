@@ -136,7 +136,9 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             if (profile != null) {
                 contentsManager.applyContent(profile);
             } else {
-                TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, environment.getContext(), "fexcore/fexcore-" + fexcoreVersion + ".tzst", system32dir);
+                // 2611 ships as a rootfs archive (DLLs + unixlib .so); older builds are flat DLLs for system32.
+                File fexDest = "2611".equals(fexcoreVersion) ? rootDir : system32dir;
+                TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, environment.getContext(), "fexcore/fexcore-" + fexcoreVersion + ".tzst", fexDest);
             }
             container.putExtra("fexcoreVersion", fexcoreVersion);
             containerDataChanged = true;
@@ -173,17 +175,29 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         try {
             if (!soDir.exists()) soDir.mkdirs();
 
-            // 1) Strip all FEX unixlibs first
-            for (String name : FEX_UNIXLIB_SO_NAMES) {
-                File stale = new File(soDir, name);
-                if (stale.exists()) stale.delete();
-            }
-
-            // 2) If the user enabled UnixLibs AND the effective version has .so, copy them in.
+            ContentProfile profile = contentsManager.getProfileByEntryName("fexcore-" + fexcoreVersion);
+            boolean bundled2611 = profile == null && "2611".equals(fexcoreVersion);
             boolean copied = false;
-            if (unixLibsEnabled) {
-                ContentProfile profile = contentsManager.getProfileByEntryName("fexcore-" + fexcoreVersion);
-                if (profile != null && profile.fileList != null) {
+
+            if (unixLibsEnabled && bundled2611) {
+                // The bundled 2611 archive carries its unixlibs and is extracted to the rootfs.
+                File soA = new File(soDir, FEX_UNIXLIB_SO_NAMES[0]);
+                File soB = new File(soDir, FEX_UNIXLIB_SO_NAMES[1]);
+                if (!soA.isFile() || !soB.isFile()) {
+                    TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context, "fexcore/fexcore-2611.tzst", rootDir);
+                }
+                copied = soA.isFile() && soB.isFile();
+                if (copied) {
+                    FileUtils.chmod(soA, 0755);
+                    FileUtils.chmod(soB, 0755);
+                }
+            } else {
+                // DLL-only versions (or UnixLibs disabled): the shared slot must be empty.
+                for (String name : FEX_UNIXLIB_SO_NAMES) {
+                    File stale = new File(soDir, name);
+                    if (stale.exists()) stale.delete();
+                }
+                if (unixLibsEnabled && profile != null && profile.fileList != null) {
                     File installDir = ContentsManager.getInstallDir(context, profile);
                     for (ContentProfile.ContentFile cf : profile.fileList) {
                         String base = new File(cf.target).getName();

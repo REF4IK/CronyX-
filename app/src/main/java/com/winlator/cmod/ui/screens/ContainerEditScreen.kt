@@ -157,13 +157,22 @@ fun ContainerEditScreen(
     var drives by remember { mutableStateOf(container?.drives ?: Container.DEFAULT_DRIVES) }
 
     // Advanced
-    var box64Version by remember { mutableStateOf(container?.box64Version ?: DefaultVersion.BOX64) }
+    var box64Version by remember { mutableStateOf(container?.box64Version ?: if (isArm64EC) DefaultVersion.WOWBOX64 else DefaultVersion.BOX64) }
     var box64Preset by remember { mutableStateOf(container?.box64Preset ?: sp.getString("box64_preset", Box86_64Preset.COMPATIBILITY) ?: Box86_64Preset.COMPATIBILITY) }
     var rcfileId by remember { mutableStateOf(container?.getRCFileId() ?: 0) }
     var fexcoreVersion by remember { mutableStateOf(container?.getFEXCoreVersion() ?: DefaultVersion.FEXCORE) }
     var fexcorePreset by remember { mutableStateOf(container?.getFEXCorePreset() ?: FEXCorePreset.INTERMEDIATE) }
     var startupSelection by remember { mutableStateOf((container?.startupSelection ?: Container.STARTUP_SELECTION_ESSENTIAL).toInt()) }
     var wow64Mode by remember { mutableStateOf(container?.isWoW64Mode ?: true) }
+
+    // Keep Box64/WOWBox64 default in sync with the Wine architecture.
+    LaunchedEffect(isArm64EC) {
+        if (isArm64EC) {
+            if (box64Version == DefaultVersion.BOX64) box64Version = DefaultVersion.WOWBOX64
+        } else if (box64Version == DefaultVersion.WOWBOX64) {
+            box64Version = DefaultVersion.BOX64
+        }
+    }
 
     var showBox64Download by remember { mutableStateOf(false) }
     var showFexcoreDownload by remember { mutableStateOf(false) }

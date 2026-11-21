@@ -1668,7 +1668,7 @@ public class ContainerDetailFragment extends Fragment {
         data.put("fullscreenStretched", ((CheckBox) rootView.findViewById(R.id.CBFullscreenStretched)).isChecked());
         data.put("wow64Mode", ((CheckBox) rootView.findViewById(R.id.CBWoW64Mode)).isChecked());
         data.put("startupSelection", sStartupSelection.getSelectedItemPosition());
-        data.put("box64Version", safeSpinnerValue(sBox64Version, DefaultVersion.BOX64));
+        data.put("box64Version", safeSpinnerValue(sBox64Version, getSelectedBoxContentType() == ContentProfile.ContentType.CONTENT_TYPE_WOWBOX64 ? DefaultVersion.WOWBOX64 : DefaultVersion.BOX64));
         data.put("box64Preset", Box86_64PresetManager.getSpinnerSelectedId(sBox64Preset));
         data.put("fexcoreVersion", safeSpinnerValue(sFEXCoreVersion, DefaultVersion.FEXCORE));
         data.put("fexcorePreset", FEXCorePresetManager.getSpinnerSelectedId(sFEXCorePreset));
@@ -1919,7 +1919,8 @@ public class ContainerDetailFragment extends Fragment {
         cbWoW64Mode.setChecked(settings.optBoolean("wow64Mode", true));
         sStartupSelection.setSelection(settings.optInt("startupSelection", Container.STARTUP_SELECTION_ESSENTIAL));
         if (settings.has("box64Version")) {
-            String normalizedBox64Version = normalizeImportedContentSelection(getBoxContentTypeFromSettings(settings), settings.optString("box64Version", DefaultVersion.BOX64));
+            ContentProfile.ContentType boxContentType = getBoxContentTypeFromSettings(settings);
+            String normalizedBox64Version = normalizeImportedContentSelection(boxContentType, settings.optString("box64Version", boxContentType == ContentProfile.ContentType.CONTENT_TYPE_WOWBOX64 ? DefaultVersion.WOWBOX64 : DefaultVersion.BOX64));
             AppUtils.setSpinnerSelectionFromValue(sBox64Version, normalizedBox64Version);
         }
         if (settings.has("box64Preset")) Box86_64PresetManager.loadSpinner("box64", sBox64Preset, resolveImportedBox64PresetId(settings));
@@ -3211,7 +3212,7 @@ public class ContainerDetailFragment extends Fragment {
         if (container != null)
             AppUtils.setSpinnerSelectionFromValue(spinner, container.getBox64Version());
         else
-            AppUtils.setSpinnerSelectionFromValue(spinner, DefaultVersion.BOX64);
+            AppUtils.setSpinnerSelectionFromValue(spinner, isArm64EC ? DefaultVersion.WOWBOX64 : DefaultVersion.BOX64);
     }
     
     /**

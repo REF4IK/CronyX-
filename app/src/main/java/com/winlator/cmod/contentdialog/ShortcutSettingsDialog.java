@@ -308,7 +308,7 @@ public class ShortcutSettingsDialog extends ContentDialog {
             AppUtils.setSpinnerSelectionFromValue(sBox64Version, currentBox64Version);
         } else {
             // Default selection or use a preferred default version
-            AppUtils.setSpinnerSelectionFromValue(sBox64Version, DefaultVersion.BOX64);
+            AppUtils.setSpinnerSelectionFromValue(sBox64Version, shortcutWineIsArm64EC ? DefaultVersion.WOWBOX64 : DefaultVersion.BOX64);
         }
 
         // Set OnItemSelectedListener for the Box64 version spinner
