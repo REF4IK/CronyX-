@@ -11,6 +11,13 @@ import org.json.JSONObject;
 import java.io.File;
 
 public abstract class WineStartMenuCreator {
+    // Bundled WinNative test exes (graphics + input), installed into the prefix on first boot.
+    private static void installTestExes(Context context, Container container) {
+        File dir = new File(container.getRootDir(), ".wine/drive_c/ProgramData/Microsoft/Windows");
+        if (new File(dir, "Graphics-Test-64bit.exe").isFile()) return;
+        FileUtils.copy(context, "winnative", dir);
+    }
+
     private static int parseShowCommand(String value) {
         if (value.equals("SW_SHOWMAXIMIZED")) {
             return MSLink.SW_SHOWMAXIMIZED;
@@ -63,6 +70,7 @@ public abstract class WineStartMenuCreator {
         try {
             File startMenuDir = container.getStartMenuDir();
             File containerStartMenuFile = new File(container.getRootDir(), ".startmenu");
+            installTestExes(context, container);
             removeOldMenu(containerStartMenuFile, startMenuDir);
 
             JSONArray data = new JSONArray(FileUtils.readString(context, "wine_startmenu.json"));

@@ -12,6 +12,22 @@
         {
             "name" : "Wordpad",
             "path" : "C:/windows/system32/write.exe"
+        },
+        {
+            "name" : "Graphics Test (32-bit)",
+            "path" : "C:/ProgramData/Microsoft/Windows/Graphics-Test-32bit.exe"
+        },
+        {
+            "name" : "Graphics Test (64-bit)",
+            "path" : "C:/ProgramData/Microsoft/Windows/Graphics-Test-64bit.exe"
+        },
+        {
+            "name" : "Input Test (32-bit)",
+            "path" : "C:/ProgramData/Microsoft/Windows/InputControl32.exe"
+        },
+        {
+            "name" : "Input Test (64-bit)",
+            "path" : "C:/ProgramData/Microsoft/Windows/InputControl64.exe"
         }
         ]
     },
