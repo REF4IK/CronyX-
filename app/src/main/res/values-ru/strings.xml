@@ -1566,32 +1566,20 @@
     <string name="no_changes_to_undo">Нет изменений для отката</string>
     <string name="no_changes_to_redo">Нет изменений для повтора</string>
     <string name="lsfg_title">Генерация кадров</string>
-    <string name="lsfg_tab_title">LSFG-VK</string>
-    <string name="lsfg_enable">Включить генерацию кадров LSFG-VK</string>
     <string name="lsfg_description">Генерация промежуточных кадров через Vulkan-слой Lossless Scaling.</string>
     <string name="lsfg_multiplier">Множитель кадров</string>
     <string name="lsfg_flow_scale">Масштаб потока</string>
-    <string name="lsfg_performance_mode">Режим производительности</string>
-    <string name="lsfg_performance_mode_desc">Снижает качество для повышения производительности</string>
     <string name="lsfg_not_supported">Для генерации кадров требуется Bionic-контейнер</string>
-    <string name="lsfg_install_prompt">Lossless Scaling есть в библиотеке Steam, но Lossless.dll не найден. Установите app 993090.</string>
     <string name="lsfg_not_in_library">Для работы нужен лицензионный Lossless.dll — выберите его в настройках приложения</string>
-    <string name="lsfg_install_title">Установить Lossless Scaling?</string>
-    <string name="lsfg_install_message">Будет загружен Lossless Scaling из Steam для включения генерации кадров.</string>
-    <string name="lsfg_installing">Загрузка Lossless Scaling...</string>
-    <string name="lsfg_restart_hint">После включения LSFG перезапустите игру, чтобы Vulkan-слой загрузился.</string>
     <string name="lsfg_applied">LSFG-VK %1$s</string>
     <string name="lsfg_lossless_dll">Lossless.dll</string>
     <string name="lsfg_select_lossless_dll">Выбрать Lossless.dll с устройства</string>
-    <string name="lsfg_lossless_dll_installed">Lossless.dll установлен в этом контейнере</string>
-    <string name="lsfg_lossless_dll_missing">Lossless.dll не установлен в этом контейнере</string>
     <string name="lsfg_lossless_dll_imported">Lossless.dll импортирован</string>
     <string name="lsfg_lossless_dll_import_failed">Не удалось импортировать Lossless.dll</string>
     <string name="lsfg_building_cache">Сборка шейдеров генерации, включится сама</string>
     <string name="lsfg_target">Адаптивная цель</string>
     <string name="lsfg_target_note">Добирает кадры до цели, только пока это измеримо помогает, вместо фиксированного множителя.</string>
     <string name="lsfg_mult_fixed_note">Применяется в режиме Fixed</string>
-    <string name="lsfg_save_container_first">Сначала сохраните контейнер, затем импортируйте Lossless.dll</string>
     <string name="lsfg_global_lossless_dll_installed">Глобальный Lossless.dll выбран: %1$s</string>
     <string name="lsfg_global_lossless_dll_missing">Глобальный Lossless.dll не выбран. Новые контейнеры будут использовать этот файл после выбора здесь.</string>
     <string name="fps_counter_show_cpu_load">Показать загрузку CPU</string>
@@ -1661,24 +1649,11 @@
     <string name="fps_short_battery_level">Заряд</string>
 
     <!-- Game Detail / Steam-style page -->
-    <string name="about_game">Об игре</string>
-    <string name="screenshots">Скриншоты</string>
     <string name="screenshot">Скриншот</string>
-    <string name="play">Играть</string>
     <string name="back">Назад</string>
     <string name="game_cover">Обложка игры</string>
-    <string name="loading_metadata">Загрузка информации об игре…</string>
-    <string name="metadata_unavailable">Информация недоступна</string>
-    <string name="trailer_unavailable">Трейлер недоступен</string>
 
     <!-- Shortcut popup menu -->
-    <string name="publisher_label">Издатель: %s</string>
-    <string name="menu_settings">Настройки</string>
-    <string name="menu_add_to_home_screen">На рабочий стол</string>
-    <string name="menu_remove">Удалить</string>
-    <string name="menu_export">Экспорт для Frontend</string>
-    <string name="menu_clone">Клонировать в другой контейнер</string>
-    <string name="menu_properties">Свойства</string>
 
     <!-- Import Game Dialog -->
     <string name="description_optional">Описание (необязательно)</string>
@@ -2085,4 +2060,39 @@
     <string name="wrapper_catalog_download_ok">%1$s добавлен</string>
     <string name="wrapper_catalog_download_failed">Не удалось скачать %1$s</string>
     <string name="wrapper_catalog_close">Готово</string>
+    <string name="about_description">Winlator CMOD — слой совместимости Wine для Android, позволяющий запускать Windows-приложения на устройстве.</string>
+    <string name="app_language_polish">Польский</string>
+    <string name="app_language_spanish">Испанский</string>
+    <string name="app_language_japanese">Японский</string>
+    <string name="app_language_arabic">Арабский</string>
+    <string name="terminal_command_hint">Введите команду</string>
+    <string name="terminal_execute">Выполнить</string>
+    <string name="fexcore_preset">Пресет FEXCore</string>
+    <string name="use_unix_libs">Использовать UnixLibs</string>
+    <string name="internal_storage">Внутреннее хранилище</string>
+    <string name="effects">Эффекты</string>
+    <string name="file_cannot_be_recognized">Не удалось распознать файл</string>
+    <string name="high_performance">Высокая производительность</string>
+    <string name="medium_latency">Средняя задержка</string>
+    <string name="frame_synchronization">Синхронизация кадров</string>
+    <string name="present_mode">Режим представления</string>
+    <string name="resource_type">Тип ресурса</string>
+    <string name="adrenotools_turnip">Adrenotools Turnip</string>
+    <string name="enable_blit">Включить Blit</string>
+    <string name="download_graphics_drivers">Скачать графические драйверы</string>
+    <string name="tear_free">Без разрывов</string>
+    <string name="latency">Задержка</string>
+    <string name="available_extensions">Доступные расширения</string>
+    <string name="no_shortcuts">Ярлыков пока нет. Нажмите +, чтобы добавить игру.</string>
+    <string name="no_containers">Нет контейнеров. Сначала создайте контейнер.</string>
+    <string name="import_game">Импорт игры</string>
+    <string name="add_shortcut">Добавить ярлык</string>
+    <string name="search">Поиск</string>
+    <string name="add_cover">Добавить обложку</string>
+    <string name="exe_path">Путь к исполняемому файлу</string>
+    <string name="select_exe">Выберите файл .exe</string>
+    <string name="exe_path_hint">Можно изменить путь, если файл игры находится в другом месте</string>
+    <string name="optional">необязательно</string>
+    <string name="game_imported">Игра импортирована</string>
+    <string name="name_and_exe_required">Требуются название и исполняемый файл</string>
 </resources>
