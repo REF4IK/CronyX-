@@ -221,10 +221,9 @@ public class WrapperManager {
         File override = overrideFileFor(fileName);
         if (override.isFile()) {
             result = scanEnvKeys(override);
-        } else if ("leegao_bcn.tzst".equals(fileName)) {
-            // The BCn layer has no standalone bundled asset — its libbcn_layer.so (which reads the
-            // BCN_* env vars) ships INSIDE extra_libs.tzst. Scan just that entry so the slot surfaces
-            // its real knobs instead of showing nothing.
+        } else if ("leegao_bcn.tzst".equals(fileName) && !hasBundledAsset(fileName)) {
+            // Older builds shipped no standalone BCn asset: libbcn_layer.so (which reads BCN_*)
+            // lived inside extra_libs.tzst. Scan just that entry so the slot still shows its knobs.
             result = scanBundledAssetEntry("extra_libs.tzst", BCN_MARKER_ENTRY);
         } else {
             result = new ArrayList<>();
@@ -283,6 +282,7 @@ public class WrapperManager {
         new Slot("wrapper-leegao.tzst",     "Wrapper (leegao)",     true,  WRAPPER_MARKER_ENTRY),
         new Slot("wrapper-gamenative.tzst", "Wrapper (GameNative)", true,  WRAPPER_MARKER_ENTRY),
         new Slot("leegao_bcn.tzst",         "BCn layer (leegao)",   false, BCN_MARKER_ENTRY),
+        new Slot("leegao_bcn_legacy.tzst",  "BCn layer (legacy)",   false, BCN_MARKER_ENTRY),
         new Slot("extra_libs.tzst",         "Extra libraries",      false, null),
     };
 
@@ -723,7 +723,8 @@ public class WrapperManager {
         switch (identifier) {
             case "wrapper-gamenative": return new WrapperCaps(true,  true,  false);
             case "wrapper-bcn_layer":
-            case "leegao_bcn":         return new WrapperCaps(false, true,  false); // BCn overlay, no own ICD
+            case "leegao_bcn":
+            case "leegao_bcn_legacy":  return new WrapperCaps(false, true,  false); // BCn overlay, no own ICD
             case "wrapper-compat-bcn": return new WrapperCaps(true,  true,  true);
             case "wrapper-original":
             case "wrapper-legacy":

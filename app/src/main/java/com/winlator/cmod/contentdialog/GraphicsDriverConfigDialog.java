@@ -56,6 +56,12 @@ public class GraphicsDriverConfigDialog extends ContentDialog {
     private static String selectedBCnEmulation;
     private static String selectedBCnEmulationType;
     private static String isBCnCacheEnabled;
+    private static String selectedBCnEnabled = "1";
+    private static String selectedBCnVersion = "current";
+    private static String selectedBCnTranscode = "astc";
+    private static String selectedBCnQuality = "auto";
+    private static String selectedBCnKeepRaw = "0";
+    private static String selectedBCnNativeDirect = "1";
     private static String enableBlit;
     
     protected class ExtensionAdapter extends ArrayAdapter<String> {
@@ -168,7 +174,7 @@ public class GraphicsDriverConfigDialog extends ContentDialog {
     public static String writeGraphicsDriverConfig() {
         String normalizedFrameSync = normalizeFrameSynchronization(frameSynchronization);
         String effectivePresentMode = resolveConfiguredPresentMode(normalizedFrameSync, selectedPresentMode);
-        String graphicsDriverConfig = "version=" + selectedVersion + ";" + "blacklistedExtensions=" + blacklistedExtensions + ";" + "maxDeviceMemory=" + StringUtils.parseNumber(selectedDeviceMemory) + ";" + "adrenotoolsTurnip=" + isAdrenotoolsTurnip + ";" + "frameSync=" + normalizedFrameSync + ";" + "presentMode=" + effectivePresentMode + ";" + "resourceType=" + selectedResourceType + ";" + "bcnEmulation=" + selectedBCnEmulation + ";" + "bcnEmulationType=" + selectedBCnEmulationType + ";" + "bcnEmulationCache=" + isBCnCacheEnabled + ";" + "blit=" + enableBlit + ";" + "vulkanVersion=" + selectedVulkanVersion;
+        String graphicsDriverConfig = "version=" + selectedVersion + ";" + "blacklistedExtensions=" + blacklistedExtensions + ";" + "maxDeviceMemory=" + StringUtils.parseNumber(selectedDeviceMemory) + ";" + "adrenotoolsTurnip=" + isAdrenotoolsTurnip + ";" + "frameSync=" + normalizedFrameSync + ";" + "presentMode=" + effectivePresentMode + ";" + "resourceType=" + selectedResourceType + ";" + "bcnEnabled=" + selectedBCnEnabled + ";" + "bcnEmulation=" + selectedBCnEmulation + ";" + "bcnEmulationType=" + selectedBCnEmulationType + ";" + "bcnEmulationCache=" + isBCnCacheEnabled + ";" + "bcnVersion=" + selectedBCnVersion + ";" + "bcnTranscode=" + selectedBCnTranscode + ";" + "bcnQuality=" + selectedBCnQuality + ";" + "bcnKeepRaw=" + selectedBCnKeepRaw + ";" + "bcnNativeDirect=" + selectedBCnNativeDirect + ";" + "blit=" + enableBlit + ";" + "vulkanVersion=" + selectedVulkanVersion;
         Log.i(TAG, "Written config " + graphicsDriverConfig);
         return graphicsDriverConfig;
     }
@@ -209,6 +215,12 @@ public class GraphicsDriverConfigDialog extends ContentDialog {
         String bcnEmulation = config.get("bcnEmulation");
         String bcnEmulationType = config.get("bcnEmulationType");
         String bcnEmulationCache = config.get("bcnEmulationCache");
+        selectedBCnEnabled = config.getOrDefault("bcnEnabled", "1");
+        selectedBCnVersion = config.getOrDefault("bcnVersion", "current");
+        selectedBCnTranscode = config.getOrDefault("bcnTranscode", "astc");
+        selectedBCnQuality = config.getOrDefault("bcnQuality", "auto");
+        selectedBCnKeepRaw = config.getOrDefault("bcnKeepRaw", "0");
+        selectedBCnNativeDirect = config.getOrDefault("bcnNativeDirect", "1");
         String blit = config.get("blit");
         String vulkanVersion = config.get("vulkanVersion");
 
@@ -218,7 +230,7 @@ public class GraphicsDriverConfigDialog extends ContentDialog {
         selectedResourceType = resourceType != null && !resourceType.isEmpty() ? resourceType : "auto";
         selectedBCnEmulation = bcnEmulation != null && !bcnEmulation.isEmpty() ? bcnEmulation : "auto";
         selectedBCnEmulationType = bcnEmulationType != null && !bcnEmulationType.isEmpty() ? bcnEmulationType : "compute";
-        isBCnCacheEnabled = bcnEmulationCache != null && !bcnEmulationCache.isEmpty() ? bcnEmulationCache : "0";
+        isBCnCacheEnabled = bcnEmulationCache != null && !bcnEmulationCache.isEmpty() ? bcnEmulationCache : "1";
         selectedDeviceMemory = maxDeviceMemory != null && !maxDeviceMemory.isEmpty() ? maxDeviceMemory : "0";
         isAdrenotoolsTurnip = "0".equals(adrenotoolsTurnip) ? "0" : "1";
 

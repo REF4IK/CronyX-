@@ -4,6 +4,8 @@ import android.os.BatteryManager;
 import android.os.SystemClock;
 import android.util.Log;
 
+import com.winlator.cmod.widget.MaliGpuCounters;
+
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
@@ -31,6 +33,14 @@ public class SensorReader {
     private long[] lastCoreIdle = null;
     private long lastMaliGpuInfoMs = -1L;
     private long lastMaliGpuInfoWallMs = 0L;
+
+    // Mali hardware counters (/dev/mali0): работают там, где sysfs GPU заблокирован (MediaTek/ColorOS).
+    private final MaliGpuCounters maliCounters = new MaliGpuCounters();
+    private final int[] maliSample = new int[2];
+    private long lastMaliSampleMs = -1L;
+    private int lastMaliLoad = -1;
+    private int lastMaliClock = -1;
+    private Boolean isMaliGpu = null;
 
     // Кэш discovery путей (по образцу HudMetrics из Bannerlator) — GPU/thermal зоны не меняются на лету.
     private List<String> gpuLoadPathsCache = null;
@@ -77,11 +87,31 @@ public class SensorReader {
     }
 
     public String getGpuLoad() {
+        if (sampleMaliCounters() && lastMaliLoad >= 0) return lastMaliLoad + "%";
         for (String path : discoverGpuLoadPaths()) {
             String parsed = parseGpuLoadFile(path);
             if (parsed != null) return parsed;
         }
         return "N/A";
+    }
+
+    /** Mali kbase hardware counters first; sysfs is blocked on many MediaTek/ColorOS builds. */
+    private boolean sampleMaliCounters() {
+        if (isMaliGpu == null) {
+            isMaliGpu = GPUInformation.getRenderer().toLowerCase(Locale.ENGLISH).contains("mali");
+        }
+        if (!isMaliGpu) return false;
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastMaliSampleMs < 900L) return lastMaliLoad >= 0 || lastMaliClock > 0;
+        lastMaliSampleMs = now;
+        if (maliCounters.read(maliSample)) {
+            lastMaliLoad = maliSample[0];
+            lastMaliClock = maliSample[1];
+            return true;
+        }
+        lastMaliLoad = -1;
+        lastMaliClock = -1;
+        return false;
     }
 
     /**
@@ -317,6 +347,7 @@ public class SensorReader {
 
     /** Текущая частота GPU в МГц строкой, "" если недоступна. Частота в sysfs — в Гц (как в GPUPerformanceManager). */
     public String getGpuFrequencyMhz() {
+        if (sampleMaliCounters() && lastMaliClock > 0) return String.valueOf(lastMaliClock);
         long khz = readGpuCurFreqKhz();
         if (khz <= 0L) return "";
         long mhz = khz / 1000000L;

@@ -341,6 +341,16 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 
         envVars.putAll(FEXCorePresetManager.getEnvVars(context, fexcorePreset));
 
+        // Mali profile: Adreno/Mesa defaults are pointless there; kbase also needs MMAP32 off and
+        // the wrapper's opconst-comp patch disabled (driver bug on several Mali builds).
+        boolean isMaliGpu = GPUInformation.getRenderer().toLowerCase(java.util.Locale.ENGLISH).contains("mali");
+        if (isMaliGpu) {
+            envVars.put("BOX64_MMAP32", "0");
+            envVars.put("WRAPPER_NO_PATCH_OPCONSTCOMP", "1");
+            for (String key : new String[]{"ZINK_DESCRIPTORS", "ZINK_DEBUG", "MESA_SHADER_CACHE_DISABLE",
+                    "MESA_SHADER_CACHE_MAX_SIZE", "mesa_glthread", "TU_DEBUG"}) envVars.remove(key);
+        }
+
         if (envVars.get("BOX64_MMAP32").equals("1") && !wineInfo.isArm64EC())
             envVars.put("WRAPPER_DISABLE_PLACED", "1");
 

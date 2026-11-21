@@ -16,6 +16,7 @@ import com.winlator.cmod.core.Callback;
 import com.winlator.cmod.core.DefaultVersion;
 import com.winlator.cmod.core.EnvVars;
 import com.winlator.cmod.core.FileUtils;
+import com.winlator.cmod.core.GPUInformation;
 import com.winlator.cmod.core.ProcessHelper;
 import com.winlator.cmod.core.TarCompressorUtils;
 import com.winlator.cmod.xconnector.UnixSocketConfig;
@@ -190,6 +191,16 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
         addBox64EnvVars(envVars, enableBox86_64Logs);
 
         envVars.putAll(FEXCorePresetManager.getEnvVars(context, fexcorePreset));
+
+        // Mali profile: Adreno/Mesa defaults are pointless there; kbase also needs MMAP32 off and
+        // the wrapper's opconst-comp patch disabled (driver bug on several Mali builds).
+        boolean isMaliGpu = GPUInformation.getRenderer().toLowerCase(java.util.Locale.ENGLISH).contains("mali");
+        if (isMaliGpu) {
+            envVars.put("BOX64_MMAP32", "0");
+            envVars.put("WRAPPER_NO_PATCH_OPCONSTCOMP", "1");
+            for (String key : new String[]{"ZINK_DESCRIPTORS", "ZINK_DEBUG", "MESA_SHADER_CACHE_DISABLE",
+                    "MESA_SHADER_CACHE_MAX_SIZE", "mesa_glthread", "TU_DEBUG"}) envVars.remove(key);
+        }
 
         // Setting up essential environment variables for Wine
         envVars.put("HOME", imageFs.home_path);

@@ -5320,12 +5320,16 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
     private void extractGraphicsAsset(String assetFileName, File rootDir) {
+        extractGraphicsAsset(assetFileName, rootDir, null);
+    }
+
+    private void extractGraphicsAsset(String assetFileName, File rootDir, com.winlator.cmod.core.OnExtractFileListener listener) {
         java.io.File override = new java.io.File(getFilesDir(), "graphics_driver/" + assetFileName);
         if (override.isFile()) {
             Log.d("GraphicsDriverExtraction", "using user override for " + assetFileName);
-            TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, override, rootDir);
+            TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, override, rootDir, listener);
         } else {
-            TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "graphics_driver/" + assetFileName, rootDir);
+            TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "graphics_driver/" + assetFileName, rootDir, listener);
         }
     }
 
@@ -5448,14 +5452,27 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             }
         } catch (Exception e) { android.util.Log.w("WrapperManager", "custom wrapper extract failed", e); }
 
-        // BCn layer override поверх extra_libs — каждый запуск, если стоит.
-        try {
-            java.io.File bcnOverride = new java.io.File(getFilesDir(), "graphics_driver/leegao_bcn.tzst");
-            if (bcnOverride.isFile()) {
-                Log.d("GraphicsDriverExtraction", "applying user BCn layer override (leegao_bcn.tzst)");
-                TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, bcnOverride, rootDir);
+        // BCn layer: current or legacy build, extracted every launch so a switch in the dialog overwrites
+        // the same layer path (both builds install the same .so/manifest). Skipped on Adreno — native BC.
+        boolean bcnWanted = !"0".equals(graphicsDriverConfig.getOrDefault("bcnEnabled", "1"))
+                && !"none".equals(graphicsDriverConfig.getOrDefault("bcnEmulation", "auto"))
+                && ("compute".equals(graphicsDriverConfig.getOrDefault("bcnEmulationType", "compute"))
+                    || "compute_copy".equals(graphicsDriverConfig.getOrDefault("bcnEmulationType", "compute")))
+                && GPUInformation.getVendorID(null, null) != 0x5143;
+        if (bcnWanted) {
+            boolean bcnLegacy = "legacy".equals(graphicsDriverConfig.getOrDefault("bcnVersion", "current"));
+            String bcnAsset = bcnLegacy ? "leegao_bcn_legacy.tzst" : "leegao_bcn.tzst";
+            java.io.File bcnOverride = new java.io.File(getFilesDir(), "graphics_driver/" + bcnAsset);
+            // Current lives in extra_libs; only a user override is applied. Legacy has its own bundled asset.
+            if (bcnLegacy || bcnOverride.isFile()) {
+                com.winlator.cmod.core.OnExtractFileListener skipBcnVersionFile = (file, size) ->
+                        file.getName().equals("version.txt") && rootDir.equals(file.getParentFile()) ? null : file;
+                try {
+                    Log.d("GraphicsDriverExtraction", "applying BCn layer " + bcnAsset);
+                    extractGraphicsAsset(bcnAsset, rootDir, skipBcnVersionFile);
+                } catch (Exception e) { android.util.Log.w("WrapperManager", "bcn layer extract failed", e); }
             }
-        } catch (Exception e) { android.util.Log.w("WrapperManager", "bcn override extract failed", e); }
+        }
 
 
 
@@ -5520,31 +5537,38 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
             envVars.put("WRAPPER_RESOURCE_TYPE", resourceType);
 
-        String bcnEmulation = graphicsDriverConfig.get("bcnEmulation");
-        String bcnEmulationType = graphicsDriverConfig.get("bcnEmulationType");
+        String bcnEmulation = graphicsDriverConfig.getOrDefault("bcnEmulation", "auto");
+        String bcnEmulationType = graphicsDriverConfig.getOrDefault("bcnEmulationType", "compute");
+        boolean isAdreno = GPUInformation.getVendorID() == 0x5143;
 
-        if (bcnEmulation != null) {
-            switch (bcnEmulation) {
-                case "auto" -> {
-                    if (bcnEmulationType != null && bcnEmulationType.equals("compute") && GPUInformation.getVendorID() != 0x5143) {
-                        envVars.put("ENABLE_BCN_COMPUTE", "1");
-                        envVars.put("BCN_COMPUTE_AUTO", "1");
-                    }
-                    envVars.put("WRAPPER_EMULATE_BCN", "3");
-                }
-                case "full" -> {
-                    if (bcnEmulationType != null && bcnEmulationType.equals("compute") && GPUInformation.getVendorID() != 0x5143) {
-                        envVars.put("ENABLE_BCN_COMPUTE", "1");
-                        envVars.put("BCN_COMPUTE_AUTO", "0");
-                    }
-                    envVars.put("WRAPPER_EMULATE_BCN", "2");
-                }
-                case "none" -> envVars.put("WRAPPER_EMULATE_BCN", "0");
-                default -> envVars.put("WRAPPER_EMULATE_BCN", "1");
+        switch (bcnEmulation) {
+            case "auto" -> envVars.put("WRAPPER_EMULATE_BCN", "3");
+            case "full" -> envVars.put("WRAPPER_EMULATE_BCN", "2");
+            case "none" -> envVars.put("WRAPPER_EMULATE_BCN", "0");
+            default -> envVars.put("WRAPPER_EMULATE_BCN", "1");
+        }
+        envVars.put("WRAPPER_USE_BCN_CACHE", graphicsDriverConfig.getOrDefault("bcnEmulationCache", "1"));
+
+        // leegao BCn layer. Current build transcodes per texture; legacy build transcodes everything to
+        // one format (for games whose textures come out wrong with current). Adreno handles BC natively.
+        boolean bcnLayerType = "compute".equals(bcnEmulationType) || "compute_copy".equals(bcnEmulationType);
+        boolean bcnEnabled = !"0".equals(graphicsDriverConfig.getOrDefault("bcnEnabled", "1"))
+                && !"none".equals(bcnEmulation) && bcnLayerType && !isAdreno;
+        envVars.put(bcnEnabled ? "ENABLE_BCN_COMPUTE" : "DISABLE_BCN_COMPUTE", "1");
+        if (bcnEnabled) {
+            boolean bcnLegacy = "legacy".equals(graphicsDriverConfig.getOrDefault("bcnVersion", "current"));
+            if (bcnLegacy) {
+                envVars.put("BCN_COMPUTE_AUTO", "1");
+                String transcode = graphicsDriverConfig.getOrDefault("bcnTranscode", "astc");
+                envVars.put(transcode.equals("etc2") ? "BCN_TRANSCODE_TO_ETC2"
+                        : transcode.equals("etc1") ? "BCN_TRANSCODE_TO_ETC1" : "BCN_TRANSCODE_TO_ASTC", "1");
+                String quality = graphicsDriverConfig.getOrDefault("bcnQuality", "auto");
+                if (!"auto".equals(quality)) envVars.put("BCN_QUALITY_PRESET", quality);
+            } else {
+                envVars.put("BCN_COMPUTE_AUTO", "full".equals(bcnEmulation) ? "0" : "1");
+                if ("1".equals(graphicsDriverConfig.getOrDefault("bcnKeepRaw", "0"))) envVars.put("BCN_KEEP_RAW", "1");
+                if ("0".equals(graphicsDriverConfig.getOrDefault("bcnNativeDirect", "1"))) envVars.put("BCN_NATIVE_DIRECT", "0");
             }
-
-            String bcnEmulationCache = graphicsDriverConfig.get("bcnEmulationCache");
-            envVars.put("WRAPPER_USE_BCN_CACHE", bcnEmulationCache != null ? bcnEmulationCache : "0");
         }
 
         String blit = graphicsDriverConfig.get("blit");

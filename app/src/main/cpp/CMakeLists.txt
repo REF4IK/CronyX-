@@ -51,6 +51,7 @@ add_library(winlator SHARED
         winlator/alsa_client.c
         winlator/patchelf_wrapper.cpp
         winlator/vulkan.cpp
+        winlator/mali_counters.cpp
 )
 
 target_link_libraries(winlator

@@ -35,5 +35,11 @@
     "notes": "leegao's BCn transcode layer with the device-hook composition fix.",
     "catalogId": "bannerlator-bcn-leegao",
     "catalogVersion": 1
+  },
+  "leegao_bcn_legacy.tzst": {
+    "version": "leegao bcn_layer legacy",
+    "notes": "Legacy BCn layer: transcode every texture to ASTC / ETC2 / ETC1 at a quality preset.",
+    "catalogId": "bannerlator-bcn-leegao-legacy",
+    "catalogVersion": 1
   }
 }

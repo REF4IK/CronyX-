@@ -32,6 +32,7 @@ import com.winlator.cmod.contents.Downloader;
 import com.winlator.cmod.core.AppUtils;
 import com.winlator.cmod.core.DefaultVersion;
 import com.winlator.cmod.core.EnvVars;
+import com.winlator.cmod.core.GPUInformation;
 import com.winlator.cmod.core.KeyValueSet;
 import com.winlator.cmod.core.StringUtils;
 import com.winlator.cmod.xenvironment.ImageFs;
@@ -228,6 +229,24 @@ public class DXVKConfigDialog extends ContentDialog {
         File dxvkConfigFile = new File(rootDir, ImageFs.CONFIG_PATH+"/dxvk.conf");
 
         StringBuilder content = new StringBuilder("\"");
+
+        // Shared defaults: strict heap tracking (Android shared-RAM OOMs), no NVIDIA spoof calls,
+        // and a bounded shader compiler (thermal stability). User's non-zero thread count wins.
+        appendConfigEntry(content, "dxvk.memoryTrack", "True");
+        appendConfigEntry(content, "dxgi.nvapiHack", "False");
+        if ("0".equals(config.get("numCompilerThreads", "0")))
+            appendConfigEntry(content, "dxvk.numCompilerThreads", "4");
+
+        // Mali / non-Adreno profile (non-Adreno drivers are tile-based and stall on Vulkan barriers).
+        if (!GPUInformation.isAdrenoGPU(context)) {
+            appendConfigEntry(content, "d3d11.relaxedBarriers", "True");
+            appendConfigEntry(content, "d3d11.ignoreGraphicsBarriers", "True");
+            appendConfigEntry(content, "dxvk.useEarlyDiscard", "True");
+            appendConfigEntry(content, "d3d11.allowMapFlagNoWait", "True");
+            appendConfigEntry(content, "dxvk.shrinkBindingSlots", "True");
+            appendConfigEntry(content, "d3d11.maxQueuedFrames", "1");
+        }
+
         String maxDeviceMemory = config.get("maxDeviceMemory");
         if (!maxDeviceMemory.isEmpty() && !maxDeviceMemory.equals("0")) {
             appendConfigEntry(content, "dxgi.maxDeviceMemory", maxDeviceMemory);

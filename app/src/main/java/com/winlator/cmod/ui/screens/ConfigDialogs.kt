@@ -197,7 +197,13 @@ fun GraphicsDriverConfigDialogCompose(
     var resourceType by remember { mutableStateOf(initial["resourceType"] ?: "auto") }
     var bcnEmulation by remember { mutableStateOf(initial["bcnEmulation"] ?: "auto") }
     var bcnEmulationType by remember { mutableStateOf(initial["bcnEmulationType"] ?: "compute") }
-    var bcnEmulationCache by remember { mutableStateOf(initial["bcnEmulationCache"] ?: "0") }
+    var bcnEmulationCache by remember { mutableStateOf(initial["bcnEmulationCache"] ?: "1") }
+    var bcnEnabled by remember { mutableStateOf(initial["bcnEnabled"] != "0") }
+    var bcnVersion by remember { mutableStateOf(initial["bcnVersion"] ?: "current") }
+    var bcnTranscode by remember { mutableStateOf(initial["bcnTranscode"] ?: "astc") }
+    var bcnQuality by remember { mutableStateOf(initial["bcnQuality"] ?: "auto") }
+    var bcnKeepRaw by remember { mutableStateOf(initial["bcnKeepRaw"] == "1") }
+    var bcnNativeDirect by remember { mutableStateOf(initial["bcnNativeDirect"] != "0") }
     var adrenotoolsTurnip by remember { mutableStateOf(initial["adrenotoolsTurnip"] != "0") }
     var enableBlit by remember { mutableStateOf(initial["blit"] == "1") }
     var enableTurbo by remember { mutableStateOf(initial["turbo"] == "1") }
@@ -293,6 +299,12 @@ fun GraphicsDriverConfigDialogCompose(
     val bcnEmulationOptions = listOf("auto", "disabled", "enable")
     val bcnEmulationTypeOptions = listOf("compute", "copy", "compute_copy")
     val bcnEmulationCacheOptions = listOf("0", "1")
+    val bcnVersionKeys = listOf("current", "legacy")
+    val bcnVersionLabels = listOf("Current (native, faster)", "Legacy (ASTC / ETC2)")
+    val bcnTranscodeKeys = listOf("astc", "etc2", "etc1")
+    val bcnTranscodeLabels = listOf("ASTC", "ETC2", "ETC1")
+    val bcnQualityKeys = listOf("auto", "fast", "balanced", "high")
+    val bcnQualityLabels = listOf("Auto", "Fast", "Balanced", "High")
     val maxMemoryOptions = (0..6).map { (it * 1024).toString() }
 
     Dialog(
@@ -774,6 +786,34 @@ fun GraphicsDriverConfigDialogCompose(
                     onSelected = { bcnEmulationCache = bcnEmulationCacheOptions[it] },
                 )
 
+                // Mali BCn layer (leegao)
+                ConfigSwitchRow("BCn layer (Mali)", bcnEnabled) { bcnEnabled = it }
+                if (bcnEnabled) {
+                    Text("BCn layer version", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    ConfigSpinnerRow(
+                        items = bcnVersionLabels,
+                        selectedIndex = bcnVersionKeys.indexOf(bcnVersion).coerceAtLeast(0),
+                        onSelected = { bcnVersion = bcnVersionKeys[it] },
+                    )
+                    if (bcnVersion == "legacy") {
+                        Text("Transcode to", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        ConfigSpinnerRow(
+                            items = bcnTranscodeLabels,
+                            selectedIndex = bcnTranscodeKeys.indexOf(bcnTranscode).coerceAtLeast(0),
+                            onSelected = { bcnTranscode = bcnTranscodeKeys[it] },
+                        )
+                        Text("Quality", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        ConfigSpinnerRow(
+                            items = bcnQualityLabels,
+                            selectedIndex = bcnQualityKeys.indexOf(bcnQuality).coerceAtLeast(0),
+                            onSelected = { bcnQuality = bcnQualityKeys[it] },
+                        )
+                    } else {
+                        ConfigSwitchRow("Keep raw BC data", bcnKeepRaw) { bcnKeepRaw = it }
+                        ConfigSwitchRow("Direct texture upload", bcnNativeDirect) { bcnNativeDirect = it }
+                    }
+                }
+
                 // Adrenotools Turnip
                 ConfigSwitchRow(stringResource(R.string.adrenotools_turnip), adrenotoolsTurnip) { adrenotoolsTurnip = it }
 
@@ -809,6 +849,12 @@ fun GraphicsDriverConfigDialogCompose(
                             append(";bcnEmulation=$bcnEmulation")
                             append(";bcnEmulationType=$bcnEmulationType")
                             append(";bcnEmulationCache=$bcnEmulationCache")
+                            append(";bcnEnabled=${if (bcnEnabled) "1" else "0"}")
+                            append(";bcnVersion=$bcnVersion")
+                            append(";bcnTranscode=$bcnTranscode")
+                            append(";bcnQuality=$bcnQuality")
+                            append(";bcnKeepRaw=${if (bcnKeepRaw) "1" else "0"}")
+                            append(";bcnNativeDirect=${if (bcnNativeDirect) "1" else "0"}")
                             append(";blit=${if (enableBlit) "1" else "0"}")
                             append(";turbo=${if (enableTurbo) "1" else "0"}")
                             append(";gpuName=$selectedGpuName")
