@@ -215,7 +215,12 @@ public class XServer {
         try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
             pointer.setButton(buttonCode, true);
         }
-        if (backend != null) backend.pointerButton(buttonCode.code(), true);
+        if (backend != null) {
+            // Pin the native pointer to the visible cursor before the click: the
+            // Java mirror may have been corrected by CursorLocker.
+            if (!relativeMouseMovement) backend.pointerMove(pointer.getClampedX(), pointer.getClampedY());
+            backend.pointerButton(buttonCode.code(), true);
+        }
     }
 
     public void injectPointerButtonRelease(Pointer.Button buttonCode) {
@@ -223,7 +228,10 @@ public class XServer {
         try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
             pointer.setButton(buttonCode, false);
         }
-        if (backend != null) backend.pointerButton(buttonCode.code(), false);
+        if (backend != null) {
+            if (!relativeMouseMovement) backend.pointerMove(pointer.getClampedX(), pointer.getClampedY());
+            backend.pointerButton(buttonCode.code(), false);
+        }
     }
 
     public void injectKeyPress(XKeycode xKeycode) {

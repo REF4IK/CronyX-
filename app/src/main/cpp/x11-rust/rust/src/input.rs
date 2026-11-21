@@ -497,9 +497,6 @@ impl State {
         } else {
             self.pointer.buttons &= !bit;
         }
-        if self.relative_mouse {
-            return;
-        }
         if pressed {
             self.on_pointer_button_press(code);
         } else {
@@ -784,8 +781,18 @@ impl State {
                 self.set_pointer_position(x, y);
             }
             2 => {
-                let x = self.pointer.x.wrapping_add(a);
-                let y = self.pointer.y.wrapping_add(b);
+                let mut x = self.pointer.x.wrapping_add(a);
+                let mut y = self.pointer.y.wrapping_add(b);
+                if !self.relative_mouse {
+                    let cx = x.clamp(0, self.screen_w - 1);
+                    let cy = y.clamp(0, self.screen_h - 1);
+                    if cx != x || cy != y {
+                        x = cx;
+                        y = cy;
+                        // Keep the mirrored (visible) cursor exactly at the server position.
+                        self.pending.push(crate::server::Callback::Pointer { x, y });
+                    }
+                }
                 self.set_pointer_position(x, y);
             }
             3 => {
