@@ -48,6 +48,7 @@
     <string-array name="ddrawrapper_entries">
         <item>CnC-DDraw</item>
         <item>Dd7To9</item>
+        <item>D7VK</item>
         <item>WineD3D</item>
     </string-array>
     <string-array name="displayrenderers_entries">

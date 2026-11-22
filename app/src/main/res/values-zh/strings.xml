@@ -2048,6 +2048,11 @@
     <string name="included">已包含</string>
     <string name="bundled_components">捆绑组件</string>
     <string name="steam_library_sidebar_caption">紧凑库与启动</string>
+    <string name="opengl_driver">OpenGL 驱动</string>
+    <string name="video_decoder">视频解码器</string>
+    <string name="software_decoding">软件解码</string>
+    <string name="wine_download_title">Wine 下载</string>
+    <string name="import_driver">导入驱动</string>
 </resources>
 
 

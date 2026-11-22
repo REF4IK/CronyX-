@@ -20,6 +20,7 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.util.Iterator;
+import java.util.Locale;
 
 public class Container {
     public enum XrControllerMapping {
@@ -204,7 +205,7 @@ public class Container {
     }
 
     public void setAudioDriver(String audioDriver) {
-        this.audioDriver = audioDriver;
+        this.audioDriver = audioDriver == null ? DEFAULT_AUDIO_DRIVER : audioDriver.toLowerCase(Locale.ENGLISH);
     }
 
     public String getAudioDriverConfig() {

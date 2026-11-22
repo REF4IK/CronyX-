@@ -243,6 +243,8 @@ import com.winlator.cmod.xenvironment.ImageFs;
 
 import com.winlator.cmod.xenvironment.XEnvironment;
 
+import com.winlator.cmod.xenvironment.components.ALSAComponent;
+
 import com.winlator.cmod.xenvironment.components.ALSAServerComponent;
 
 import com.winlator.cmod.xenvironment.components.BionicProgramLauncherComponent;
@@ -368,6 +370,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private Shortcut shortcut;
 
     private String graphicsDriver = Container.DEFAULT_GRAPHICS_DRIVER;
+
+    private String openglDriver = "system";
+
+    private String openGlVersion = "Bundled";
+
+    private String videoDecoder = "gstreamer";
+
+    private boolean videoSoftwareDecoding = false;
 
     private HashMap<String, String> graphicsDriverConfig;
     private String graphicsDriverConfigRaw;
@@ -1195,6 +1205,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
             ddrawrapper = container.getDDrawWrapper();
 
+            openglDriver = container.getExtra("openglDriver", "system");
+
+            openGlVersion = container.getExtra("freedrenoVersion", "Bundled");
+
+            videoDecoder = container.getExtra("builtinDecoder", "gstreamer");
+
+            videoSoftwareDecoding = "1".equals(container.getExtra("softwareDecoding", "0"));
+
             String dxwrapperConfig = container.getDXWrapperConfig();
 
             screenSize = container.getScreenSize();
@@ -1223,11 +1241,21 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
                 audioDriver = shortcut.getExtra("audioDriver", container.getAudioDriver());
 
+                audioDriver = audioDriver == null ? Container.DEFAULT_AUDIO_DRIVER : audioDriver.toLowerCase(java.util.Locale.ENGLISH);
+
                 emulator = shortcut.getExtra("emulator", container.getEmulator());
 
                 dxwrapper = shortcut.getExtra("dxwrapper", container.getDXWrapper());
 
                 ddrawrapper = shortcut.getExtra("ddrawrapper", container.getDDrawWrapper());
+
+                openglDriver = shortcut.getExtra("openglDriver", container.getExtra("openglDriver", "system"));
+
+                openGlVersion = shortcut.getExtra("freedrenoVersion", container.getExtra("freedrenoVersion", "Bundled"));
+
+                videoDecoder = shortcut.getExtra("builtinDecoder", container.getExtra("builtinDecoder", "gstreamer"));
+
+                videoSoftwareDecoding = "1".equals(shortcut.getExtra("softwareDecoding", container.getExtra("softwareDecoding", "0")));
 
                 dxwrapperConfig = shortcut.getExtra("dxwrapperConfig", container.getDXWrapperConfig());
 
@@ -3521,19 +3549,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         if (audioDriver.equals("alsa")) {
 
-            envVars.put("ANDROID_ALSA_SERVER", rootPath + UnixSocketConfig.ALSA_SERVER_PATH);
-
-            envVars.put("ANDROID_ASERVER_USE_SHM", "true");
-
-            environment.addComponent(
-
-                    new ALSAServerComponent(
-
-                            UnixSocketConfig.createSocket(rootPath, UnixSocketConfig.ALSA_SERVER_PATH)
-
-                    )
-
-            );
+            environment.addComponent(new ALSAComponent(this, imageFs));
 
         } else if (audioDriver.equals("alsa-reflector")) {
 
@@ -5333,6 +5349,54 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         }
     }
 
+    private void applyOpenGLDriverEnvVars() {
+
+        String driver = openglDriver == null ? "" : openglDriver.toLowerCase(java.util.Locale.ENGLISH);
+
+        if (!driver.equals("zink") && !driver.equals("freedreno")) return;
+
+        try {
+
+            File dir = new com.winlator.cmod.contents.OpenGLDriverManager(this).resolve(driver, openGlVersion);
+
+            envVars.put("OPENGL_DRIVER_DIR", dir.getAbsolutePath());
+
+            String libPath = envVars.get("LD_LIBRARY_PATH");
+
+            envVars.put("LD_LIBRARY_PATH", dir.getAbsolutePath() + ":" + (libPath == null ? imageFs.getLibDir() + ":/system/lib64" : libPath));
+
+            envVars.remove("GALLIUM_DRIVER");
+
+            envVars.put("MESA_LOADER_DRIVER_OVERRIDE", driver.equals("freedreno") ? "kgsl" : "zink");
+
+            if (driver.equals("freedreno")) {
+
+                if (!envVars.has("MESA_GL_VERSION_OVERRIDE")) envVars.put("MESA_GL_VERSION_OVERRIDE", "3.3");
+
+                envVars.remove("ZINK_DESCRIPTORS");
+
+                envVars.remove("ZINK_DEBUG");
+
+                if (!envVars.has("FD_MESA_DEBUG")) envVars.put("FD_MESA_DEBUG", "hiprio,sysmem");
+
+                if (!envVars.has("vblank_mode")) envVars.put("vblank_mode", "0");
+
+            } else {
+
+                if (!envVars.has("ZINK_DESCRIPTORS")) envVars.put("ZINK_DESCRIPTORS", "lazy");
+
+                if (!envVars.has("ZINK_DEBUG")) envVars.put("ZINK_DEBUG", "compact");
+
+            }
+
+        } catch (Exception e) {
+
+            Log.e("XServerDisplayActivity", "OpenGL driver " + driver + " " + openGlVersion + " failed", e);
+
+        }
+
+    }
+
     private void extractGraphicsDriverFiles() {
 
         String adrenoToolsDriverId = "";
@@ -5404,6 +5468,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         envVars.put("GALLIUM_DRIVER", "zink");
 
         envVars.put("LIBGL_KOPPER_DISABLE", "true");
+
+        applyOpenGLDriverEnvVars();
+
+        com.winlator.cmod.core.VideoDecoderSettings.apply(envVars, videoDecoder, videoSoftwareDecoding);
 
 
 
@@ -6125,6 +6193,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private void extractDDrawrapperFiles(String ddrawrapper) {
 
         final String[] dlls = {"ddraw.dll","d3dimm.dll"};
+        final String wrapperId = ddrawrapper == null ? "wined3d" : ddrawrapper.toLowerCase(java.util.Locale.ENGLISH);
 
         final String[] glideDlls = {"glide.dll", "glide2x.dll", "glide3x.dll", "3DfxSpl.dll", "3DfxSpl2.dll", "3DfxSpl3.dll"};
 
@@ -6146,7 +6215,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
 
-        if (ddrawrapper.equals("wined3d")) {
+        if (wrapperId.equals("wined3d")) {
 
             Log.d("XserverDisplayActivity", "Restoring original dlls for WineD3D");
 
@@ -6154,11 +6223,23 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         }
 
+        else if (wrapperId.equals("d7vk")) {
+
+            Log.d("XServerDisplayActivity", "Applying bundled D7VK");
+
+            if (!com.winlator.cmod.contents.D7VKManager.applyBundled(this, windowsDir, wineInfo)) {
+
+                Log.e("XServerDisplayActivity", "Failed to apply D7VK wrapper");
+
+            }
+
+        }
+
         else {
 
-            Log.d("XServerDisplayActivity", "Extracting ddrawrapper " + ddrawrapper);
+            Log.d("XServerDisplayActivity", "Extracting ddrawrapper " + wrapperId);
 
-            TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "ddrawrapper/" + ddrawrapper + ".tzst", windowsDir, onExtractFileListener);
+            TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "ddrawrapper/" + wrapperId + ".tzst", windowsDir, onExtractFileListener);
 
         }
 

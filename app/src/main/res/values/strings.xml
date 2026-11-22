@@ -2090,4 +2090,9 @@
     <string name="wrapper_catalog_download_ok">%1$s added</string>
     <string name="wrapper_catalog_download_failed">Couldn\'t download %1$s</string>
     <string name="wrapper_catalog_close">Done</string>
+    <string name="opengl_driver">OpenGL Driver</string>
+    <string name="video_decoder">Video Decoder</string>
+    <string name="software_decoding">Software Decoding</string>
+    <string name="wine_download_title">Wine Downloads</string>
+    <string name="import_driver">Import Driver</string>
 </resources>

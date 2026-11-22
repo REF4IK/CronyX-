@@ -2070,4 +2070,9 @@
     <string name="wrapper_catalog_download_ok">%1$s añadido</string>
     <string name="wrapper_catalog_download_failed">No se pudo descargar %1$s</string>
     <string name="wrapper_catalog_close">Listo</string>
+    <string name="opengl_driver">Controlador OpenGL</string>
+    <string name="video_decoder">Decodificador de vídeo</string>
+    <string name="software_decoding">Decodificación por software</string>
+    <string name="wine_download_title">Descargas de Wine</string>
+    <string name="import_driver">Importar controlador</string>
 </resources>

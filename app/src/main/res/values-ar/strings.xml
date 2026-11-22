@@ -2074,4 +2074,9 @@
     <string name="wrapper_catalog_download_ok">تمت إضافة %1$s</string>
     <string name="wrapper_catalog_download_failed">تعذر تنزيل %1$s</string>
     <string name="wrapper_catalog_close">تم</string>
+    <string name="opengl_driver">برنامج تشغيل OpenGL</string>
+    <string name="video_decoder">فك ترميز الفيديو</string>
+    <string name="software_decoding">فك الترميز البرمجي</string>
+    <string name="wine_download_title">تنزيلات Wine</string>
+    <string name="import_driver">استيراد برنامج التشغيل</string>
 </resources>

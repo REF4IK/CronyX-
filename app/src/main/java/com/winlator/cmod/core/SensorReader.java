@@ -5,6 +5,7 @@ import android.os.SystemClock;
 import android.util.Log;
 
 import com.winlator.cmod.widget.MaliGpuCounters;
+import com.winlator.cmod.widget.gpu.KgslLoadFallback;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -92,6 +93,9 @@ public class SensorReader {
             String parsed = parseGpuLoadFile(path);
             if (parsed != null) return parsed;
         }
+        // Adreno: sysfs is blocked on newer Android; read the KGSL memstore instead.
+        Integer kgsl = KgslLoadFallback.busyPercent();
+        if (kgsl != null) return kgsl + "%";
         return "N/A";
     }
 

@@ -839,7 +839,7 @@ fun ShortcutSettingsScreen(
                     label = stringResource(R.string.ddraw_wrapper),
                     entries = ddrawEntries,
                     selected = ddrawrapper,
-                    onSelected = { ddrawrapper = it }
+                    onSelected = { ddrawrapper = it.lowercase(Locale.ENGLISH) }
                 )
 
                 // Audio Driver
@@ -847,7 +847,7 @@ fun ShortcutSettingsScreen(
                     label = stringResource(R.string.audio_driver),
                     entries = ctx.resources.getStringArray(R.array.audio_driver_entries).toList(),
                     selected = audioDriver,
-                    onSelected = { audioDriver = it },
+                    onSelected = { audioDriver = it.lowercase(Locale.ENGLISH) },
                     onConfigClick = { showAudioConfig = true }
                 )
 

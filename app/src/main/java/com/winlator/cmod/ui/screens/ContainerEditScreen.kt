@@ -106,6 +106,21 @@ fun ContainerEditScreen(
     }
 
     val wineVersions = remember { loadWineVersions(ctx, contentsManager) }
+    var wineVersionsState by remember { mutableStateOf(wineVersions) }
+    var showProtonDialog by remember { mutableStateOf(false) }
+    var openGlVersionRefresh by remember { mutableStateOf(0) }
+    val openGlImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                com.winlator.cmod.contents.OpenGLDriverManager(ctx).install(uri)
+                openGlVersionRefresh++
+            } catch (e: Exception) {
+                AppUtils.showToast(ctx, e.message ?: "OpenGL driver import failed")
+            }
+        }
+    }
     var wineVersion by remember { mutableStateOf(container?.wineVersion ?: WineInfo.MAIN_WINE_VERSION.identifier()) }
 
     var graphicsDriver by remember { mutableStateOf(container?.graphicsDriver ?: Container.DEFAULT_GRAPHICS_DRIVER) }
@@ -119,6 +134,10 @@ fun ContainerEditScreen(
     var dxwrapper by remember { mutableStateOf(container?.dxWrapper ?: Container.DEFAULT_DXWRAPPER) }
     var dxwrapperConfig by remember { mutableStateOf(container?.getDXWrapperConfig() ?: Container.DEFAULT_DXWRAPPERCONFIG) }
     var ddrawrapper by remember { mutableStateOf(container?.dDrawWrapper ?: Container.DEFAULT_DDRAWRAPPER) }
+    var openglDriver by remember { mutableStateOf(container?.getExtra("openglDriver", "system") ?: "system") }
+    var freedrenoVersion by remember { mutableStateOf(container?.getExtra("freedrenoVersion", "Bundled") ?: "Bundled") }
+    var videoDecoder by remember { mutableStateOf(container?.getExtra("builtinDecoder", "gstreamer") ?: "gstreamer") }
+    var videoSoftwareDecoding by remember { mutableStateOf("1" == container?.getExtra("softwareDecoding", "0")) }
     var audioDriver by remember { mutableStateOf(container?.audioDriver ?: Container.DEFAULT_AUDIO_DRIVER) }
     var audioDriverConfig by remember { mutableStateOf(container?.audioDriverConfig ?: "performanceMode=1,volume=1.0,latencyMillis=20") }
     var emulator by remember { mutableStateOf(container?.emulator ?: Container.DEFAULT_EMULATOR) }
@@ -462,6 +481,8 @@ fun ContainerEditScreen(
                                             displayRenderer = displayRenderer, sfCompatMode = sfCompatMode,
                                             x11Server = x11Server,
                                             dxwrapper = dxwrapper, ddrawrapper = ddrawrapper, dxwrapperConfig = dxwrapperConfig,
+                                            openglDriver = openglDriver, freedrenoVersion = freedrenoVersion,
+                                            videoDecoder = videoDecoder, videoSoftwareDecoding = videoSoftwareDecoding,
                                             audioDriver = audioDriver, audioDriverConfig = audioDriverConfig, emulator = emulator,
                                             wincomponents = winComponents, drives = drives, fullscreenStretched = fullscreenStretched,
                                             useUnixLibs = useUnixLibs,
@@ -577,8 +598,39 @@ fun ContainerEditScreen(
                     label = stringResource(R.string.ddraw_wrapper),
                     entries = ctx.resources.getStringArray(R.array.ddrawrapper_entries).toList(),
                     selected = ddrawrapper,
-                    onSelected = { ddrawrapper = it },
+                    onSelected = { ddrawrapper = it.lowercase(Locale.ENGLISH) },
                 )
+                ContainerSpinnerRow(
+                    label = stringResource(R.string.opengl_driver),
+                    entries = listOf("System", "Zink", "Freedreno"),
+                    selected = when (openglDriver.lowercase(Locale.ENGLISH)) {
+                        "zink" -> "Zink"
+                        "freedreno" -> "Freedreno"
+                        else -> "System"
+                    },
+                    onSelected = { openglDriver = it.lowercase(Locale.ENGLISH) },
+                )
+                if (openglDriver == "zink" || openglDriver == "freedreno") {
+                    val versionLabels = remember(openglDriver, openGlVersionRefresh) {
+                        if (openglDriver == "freedreno")
+                            com.winlator.cmod.contents.OpenGLDriverManager(ctx).versionLabels(freedrenoVersion)
+                        else linkedMapOf("Bundled" to "26.3.0")
+                    }
+                    ContainerSpinnerRow(
+                        label = stringResource(R.string.version),
+                        entries = versionLabels.values.toList(),
+                        selected = versionLabels[freedrenoVersion] ?: versionLabels.values.first(),
+                        onSelected = { label ->
+                            freedrenoVersion = versionLabels.entries.firstOrNull { it.value == label }?.key ?: freedrenoVersion
+                        },
+                    )
+                    if (openglDriver == "freedreno") {
+                        TextButton(
+                            onClick = { openGlImportLauncher.launch(arrayOf("application/zip")) },
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        ) { Text(stringResource(R.string.import_driver)) }
+                    }
+                }
                 ContainerSpinnerRow(
                     label = stringResource(R.string.display_renderer),
                     entries = ctx.resources.getStringArray(R.array.displayrenderers_entries).toList(),
@@ -606,10 +658,11 @@ fun ContainerEditScreen(
             }
 
             SectionCard(title = stringResource(R.string.compatibility), icon = Icons.Filled.Build) {
-                ContainerSpinnerRow(
+                ContainerSpinnerRowWithDownload(
                     label = stringResource(R.string.wine_version),
-                    entries = wineVersions, selected = wineVersion, enabled = !isEditMode,
+                    entries = wineVersionsState, selected = wineVersion, enabled = !isEditMode,
                     onSelected = { wineVersion = it },
+                    onDownloadClick = { showProtonDialog = true },
                 )
                 ContainerSpinnerRow(
                     label = stringResource(R.string.emulator),
@@ -621,9 +674,16 @@ fun ContainerEditScreen(
                 ContainerSpinnerRowWithConfig(
                     label = stringResource(R.string.audio_driver),
                     entries = ctx.resources.getStringArray(R.array.audio_driver_entries).toList(),
-                    selected = audioDriver, onSelected = { audioDriver = it },
+                    selected = audioDriver, onSelected = { audioDriver = it.lowercase(Locale.ENGLISH) },
                     onConfigClick = { showAudioConfigDialog = true },
                 )
+                ContainerSpinnerRow(
+                    label = stringResource(R.string.video_decoder),
+                    entries = listOf("GStreamer", "FFmpeg"),
+                    selected = if (videoDecoder == "ffmpeg") "FFmpeg" else "GStreamer",
+                    onSelected = { videoDecoder = if (it == "FFmpeg") "ffmpeg" else "gstreamer" },
+                )
+                SwitchRow(stringResource(R.string.software_decoding), videoSoftwareDecoding) { videoSoftwareDecoding = it }
             }
 
             // ---- Вкладки ----
@@ -888,6 +948,14 @@ fun ContainerEditScreen(
                 wrapperEntries = com.winlator.cmod.contents.WrapperManager.driverEntries(ctx)
                 graphicsDriver = id
             }
+        )
+    }
+
+    if (showProtonDialog) {
+        WineDownloadDialog(
+            ctx = ctx,
+            onDismiss = { showProtonDialog = false },
+            onInstalled = { wineVersionsState = loadWineVersions(ctx, contentsManager) },
         )
     }
 
@@ -1341,6 +1409,7 @@ private fun saveContainer(
     graphicsDriver: String, graphicsDriverConfig: String,
     displayRenderer: String, sfCompatMode: Boolean, x11Server: String,
     dxwrapper: String, ddrawrapper: String, dxwrapperConfig: String,
+    openglDriver: String, freedrenoVersion: String, videoDecoder: String, videoSoftwareDecoding: Boolean,
     audioDriver: String, audioDriverConfig: String, emulator: String,
     wincomponents: String, drives: String, fullscreenStretched: Boolean,
     useUnixLibs: Boolean,
@@ -1391,6 +1460,10 @@ private fun saveContainer(
         container.dxWrapper = dxwrapper
         container.dDrawWrapper = ddrawrapper
         container.dxWrapperConfig = dxwrapperConfig
+        container.putExtra("openglDriver", if (openglDriver == "system") null else openglDriver)
+        container.putExtra("freedrenoVersion", freedrenoVersion)
+        container.putExtra("builtinDecoder", videoDecoder)
+        container.putExtra("softwareDecoding", if (videoSoftwareDecoding) "1" else "0")
         container.audioDriver = audioDriver
         container.audioDriverConfig = audioDriverConfig
         container.emulator = emulator
@@ -1451,7 +1524,12 @@ private fun saveContainer(
             data.put("lc_all", lcAll)
             data.put("primaryController", primaryController)
             data.put("controllerMapping", controllerMapping)
-            data.put("extraData", JSONObject().put("x11Server", x11Server))
+            data.put("extraData", JSONObject()
+                .put("x11Server", x11Server)
+                .put("openglDriver", if (openglDriver == "system") "" else openglDriver)
+                .put("freedrenoVersion", freedrenoVersion)
+                .put("builtinDecoder", videoDecoder)
+                .put("softwareDecoding", if (videoSoftwareDecoding) "1" else "0"))
             data.put("wineVersion", wineVersion)
             data.put("csmtEnabled", csmt)
             data.put("gpuDeviceId", getGpuId(ctx, gpuNamePos))

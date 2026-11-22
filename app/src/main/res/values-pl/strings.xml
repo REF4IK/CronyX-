@@ -2072,4 +2072,9 @@
     <string name="wrapper_catalog_download_ok">Dodano %1$s</string>
     <string name="wrapper_catalog_download_failed">Nie udało się pobrać %1$s</string>
     <string name="wrapper_catalog_close">Gotowe</string>
+    <string name="opengl_driver">Sterownik OpenGL</string>
+    <string name="video_decoder">Dekoder wideo</string>
+    <string name="software_decoding">Dekodowanie programowe</string>
+    <string name="wine_download_title">Pobieranie Wine</string>
+    <string name="import_driver">Importuj sterownik</string>
 </resources>

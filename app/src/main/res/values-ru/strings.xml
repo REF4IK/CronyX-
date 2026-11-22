@@ -2095,4 +2095,9 @@
     <string name="optional">необязательно</string>
     <string name="game_imported">Игра импортирована</string>
     <string name="name_and_exe_required">Требуются название и исполняемый файл</string>
+    <string name="opengl_driver">Драйвер OpenGL</string>
+    <string name="video_decoder">Декодер видео</string>
+    <string name="software_decoding">Программное декодирование</string>
+    <string name="wine_download_title">Загрузка Wine</string>
+    <string name="import_driver">Импорт драйвера</string>
 </resources>

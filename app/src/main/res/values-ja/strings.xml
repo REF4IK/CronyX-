@@ -2069,4 +2069,9 @@
     <string name="wrapper_catalog_download_ok">%1$s を追加しました</string>
     <string name="wrapper_catalog_download_failed">%1$s をダウンロードできませんでした</string>
     <string name="wrapper_catalog_close">完了</string>
+    <string name="opengl_driver">OpenGL ドライバー</string>
+    <string name="video_decoder">ビデオデコーダー</string>
+    <string name="software_decoding">ソフトウェアデコード</string>
+    <string name="wine_download_title">Wine のダウンロード</string>
+    <string name="import_driver">ドライバーをインポート</string>
 </resources>
