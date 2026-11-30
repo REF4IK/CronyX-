@@ -12,8 +12,8 @@ import com.winlator.cmod.ui.components.GlassPill
 import com.winlator.cmod.ui.components.GlassFieldShape
 import com.winlator.cmod.ui.components.glassFieldColors
 import com.winlator.cmod.ui.components.GlassSwitch
+import com.winlator.cmod.ui.components.FullscreenPickerDialog
 import android.app.Activity
-import android.content.Context
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,7 +42,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -938,7 +937,6 @@ internal fun BindingPickerDialog(
     onChanged: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val ctx = LocalContext.current
     var tab by remember { mutableStateOf(0) }
 
     fun applyBinding(binding: Binding) {
@@ -952,17 +950,17 @@ internal fun BindingPickerDialog(
         onDismiss()
     }
 
-    Dialog(
+    FullscreenPickerDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        backgroundColor = glassSheetFill(),
     ) {
         Surface(modifier = Modifier.fillMaxSize(),
                 color = glassSheetFill(), contentColor = glassTitleColor(),
-                shape = RoundedCornerShape(GlassTokens.CardRadius),
-                border = glassCardBorder(),
+                shape = RectangleShape,
             ) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(12.dp),
+                modifier = Modifier.fillMaxSize().safeDrawingPadding()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss) {
@@ -988,23 +986,25 @@ internal fun BindingPickerDialog(
 
                 Spacer(Modifier.height(8.dp))
 
-                // Клавиатура и мышь — в скролле, геймпад — на весь оставшийся экран
+                // Модели вписываются целиком, клавиатура сохраняет прокрутку на узких экранах.
                 when (tab) {
                     0 -> Column(
                         modifier = Modifier
                             .weight(1f)
                             .verticalScroll(rememberScrollState()),
                     ) {
-                        KeyboardBindingContent(element, index, ctx, ::applyBinding)
+                        KeyboardBindingLayout(element.getBindingAt(index), ::applyBinding)
                     }
-                    1 -> Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .verticalScroll(rememberScrollState()),
-                    ) {
-                        MouseBindingContent(element, index, ::applyBinding)
-                    }
-                    2 -> GamepadBindingContent(element, index, ctx, ::applyBinding)
+                    1 -> MouseBindingModel(
+                        current = element.getBindingAt(index),
+                        onClick = ::applyBinding,
+                        modifier = Modifier.weight(1f),
+                    )
+                    2 -> GamepadBindingModel(
+                        current = element.getBindingAt(index),
+                        onClick = ::applyBinding,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
@@ -1035,348 +1035,4 @@ private fun BindingTab(
             textAlign = TextAlign.Center,
         )
     }
-}
-
-@Composable
-private fun KeyboardBindingContent(
-    element: ControlElement,
-    index: Int,
-    ctx: Context,
-    applyBinding: (Binding) -> Unit,
-) {
-    val current = element.getBindingAt(index)
-    val rows = listOf(
-        listOf(Binding.KEY_ESC, Binding.KEY_F1, Binding.KEY_F2, Binding.KEY_F3, Binding.KEY_F4, Binding.KEY_F5, Binding.KEY_F6, Binding.KEY_F7, Binding.KEY_F8, Binding.KEY_F9, Binding.KEY_F10, Binding.KEY_F11, Binding.KEY_F12),
-        listOf(Binding.KEY_GRAVE, Binding.KEY_1, Binding.KEY_2, Binding.KEY_3, Binding.KEY_4, Binding.KEY_5, Binding.KEY_6, Binding.KEY_7, Binding.KEY_8, Binding.KEY_9, Binding.KEY_0, Binding.KEY_MINUS, Binding.KEY_BKSP),
-        listOf(Binding.KEY_TAB, Binding.KEY_Q, Binding.KEY_W, Binding.KEY_E, Binding.KEY_R, Binding.KEY_T, Binding.KEY_Y, Binding.KEY_U, Binding.KEY_I, Binding.KEY_O, Binding.KEY_P, Binding.KEY_BRACKET_LEFT, Binding.KEY_BRACKET_RIGHT, Binding.KEY_BACKSLASH),
-        listOf(Binding.KEY_CAPS_LOCK, Binding.KEY_A, Binding.KEY_S, Binding.KEY_D, Binding.KEY_F, Binding.KEY_G, Binding.KEY_H, Binding.KEY_J, Binding.KEY_K, Binding.KEY_L, Binding.KEY_SEMICOLON, Binding.KEY_APOSTROPHE, Binding.KEY_ENTER),
-        listOf(Binding.KEY_SHIFT_L, Binding.KEY_Z, Binding.KEY_X, Binding.KEY_C, Binding.KEY_V, Binding.KEY_B, Binding.KEY_N, Binding.KEY_M, Binding.KEY_COMMA, Binding.KEY_PERIOD, Binding.KEY_SLASH, Binding.KEY_SHIFT_R),
-        listOf(Binding.KEY_CTRL_L, Binding.KEY_ALT_L, Binding.KEY_SPACE, Binding.KEY_ALT_R, Binding.KEY_CTRL_R, Binding.KEY_INSERT, Binding.KEY_HOME, Binding.KEY_PG_UP, Binding.KEY_DEL, Binding.KEY_END, Binding.KEY_PG_DOWN, Binding.KEY_UP, Binding.KEY_LEFT, Binding.KEY_DOWN, Binding.KEY_RIGHT),
-    )
-    rows.forEach { rowBindings ->
-        BindingKeyRow(bindings = rowBindings, current = current, ctx = ctx, onClick = applyBinding)
-    }
-}
-
-@Composable
-private fun MouseBindingContent(
-    element: ControlElement,
-    index: Int,
-    applyBinding: (Binding) -> Unit,
-) {
-    val current = element.getBindingAt(index)
-
-    // ---- Ряд 1: кнопки мыши и колесо ----
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        MouseImageKey(
-            iconRes = R.drawable.mouse_left_click,
-            accent = current == Binding.MOUSE_LEFT_BUTTON,
-            onClick = { applyBinding(Binding.MOUSE_LEFT_BUTTON) },
-            modifier = Modifier.weight(1f),
-        )
-        MouseImageKey(
-            iconRes = R.drawable.mouse_right_click,
-            accent = current == Binding.MOUSE_RIGHT_BUTTON,
-            onClick = { applyBinding(Binding.MOUSE_RIGHT_BUTTON) },
-            modifier = Modifier.weight(1f),
-        )
-        MouseImageKey(
-            iconRes = R.drawable.mouse_wheel_click,
-            accent = current == Binding.MOUSE_MIDDLE_BUTTON,
-            onClick = { applyBinding(Binding.MOUSE_MIDDLE_BUTTON) },
-            modifier = Modifier.weight(1f),
-        )
-        MouseImageKey(
-            iconRes = R.drawable.mouse_wheel_click,
-            accent = current == Binding.MOUSE_SCROLL_UP,
-            onClick = { applyBinding(Binding.MOUSE_SCROLL_UP) },
-            modifier = Modifier.weight(1f),
-            arrowIcon = Icons.Filled.KeyboardArrowUp,
-        )
-        MouseImageKey(
-            iconRes = R.drawable.mouse_wheel_click,
-            accent = current == Binding.MOUSE_SCROLL_DOWN,
-            onClick = { applyBinding(Binding.MOUSE_SCROLL_DOWN) },
-            modifier = Modifier.weight(1f),
-            arrowIcon = Icons.Filled.KeyboardArrowDown,
-        )
-    }
-
-    Spacer(Modifier.height(10.dp))
-
-    // ---- Ряд 2: вверх (по центру) ----
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-        DirectionKey(
-            accent = current == Binding.MOUSE_MOVE_UP,
-            icon = Icons.Filled.ArrowUpward,
-            onClick = { applyBinding(Binding.MOUSE_MOVE_UP) },
-        )
-    }
-
-    Spacer(Modifier.height(8.dp))
-
-    // ---- Ряд 3: влево / вниз / вправо ----
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
-    ) {
-        DirectionKey(
-            accent = current == Binding.MOUSE_MOVE_LEFT,
-            icon = Icons.Filled.ArrowBack,
-            onClick = { applyBinding(Binding.MOUSE_MOVE_LEFT) },
-        )
-        DirectionKey(
-            accent = current == Binding.MOUSE_MOVE_DOWN,
-            icon = Icons.Filled.ArrowDownward,
-            onClick = { applyBinding(Binding.MOUSE_MOVE_DOWN) },
-        )
-        DirectionKey(
-            accent = current == Binding.MOUSE_MOVE_RIGHT,
-            icon = Icons.Filled.ArrowForward,
-            onClick = { applyBinding(Binding.MOUSE_MOVE_RIGHT) },
-        )
-    }
-}
-
-// ---- Кнопка-мышь с картинкой ----
-@Composable
-private fun MouseImageKey(
-    iconRes: Int,
-    accent: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    arrowIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-) {
-    val bodyColor = if (accent) Color(0xff11a9ef) else Color(0xff353535)
-    val borderColor = if (accent) Color(0xff5bdcff) else Color(0xff444444)
-
-    Box(
-        modifier = modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(bodyColor)
-            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(36.dp),
-        )
-        if (arrowIcon != null) {
-            Icon(
-                imageVector = arrowIcon,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(3.dp)
-                    .size(16.dp)
-                    .background(Color(0x99000000), CircleShape),
-            )
-        }
-    }
-}
-
-// ---- Круглая кнопка-стрелка перемещения ----
-@Composable
-private fun DirectionKey(
-    accent: Boolean,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .size(52.dp)
-            .clip(CircleShape)
-            .background(if (accent) Color(0xff11a9ef) else Color(0xff353535))
-            .border(1.dp, if (accent) Color(0xff5bdcff) else Color(0xff444444), CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(28.dp))
-    }
-}
-
-@Composable
-private fun BindingKeyRow(
-    bindings: List<Binding>,
-    current: Binding,
-    ctx: Context,
-    onClick: (Binding) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        bindings.forEach { binding ->
-            val accent = binding == current
-            Box(
-                modifier = Modifier
-                    .weight(keyWeight(binding))
-                    .height(29.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(if (accent) Color(0xff11a9ef) else Color(0xff353535))
-                    .border(1.dp, if (accent) Color(0xff5bdcff) else Color(0xff444444), RoundedCornerShape(5.dp))
-                    .clickable { onClick(binding) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = bindingLabel(ctx, binding),
-                    color = Color.White,
-                    fontSize = 10.sp,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun GamepadBindingContent(
-    element: ControlElement,
-    index: Int,
-    ctx: Context,
-    applyBinding: (Binding) -> Unit,
-) {
-    val current = element.getBindingAt(index)
-    data class PadPos(val binding: Binding, val leftPercent: Float, val topDp: Float, val widthPercent: Float, val heightPercent: Float)
-
-    val padButtons = listOf(
-        PadPos(Binding.GAMEPAD_BUTTON_L2, 11f, 7f, 7f, 4f),
-        PadPos(Binding.GAMEPAD_BUTTON_L1, 20f, 7f, 7f, 4f),
-        PadPos(Binding.GAMEPAD_BUTTON_R1, 73f, 7f, 7f, 4f),
-        PadPos(Binding.GAMEPAD_BUTTON_R2, 82f, 7f, 7f, 4f),
-        PadPos(Binding.GAMEPAD_DPAD_UP, 19f, 72f, 7f, 7f),
-        PadPos(Binding.GAMEPAD_DPAD_LEFT, 15f, 116f, 7f, 7f),
-        PadPos(Binding.GAMEPAD_DPAD_RIGHT, 23f, 116f, 7f, 7f),
-        PadPos(Binding.GAMEPAD_DPAD_DOWN, 19f, 160f, 7f, 7f),
-        PadPos(Binding.GAMEPAD_BUTTON_SELECT, 42f, 94f, 8f, 4f),
-        PadPos(Binding.GAMEPAD_BUTTON_START, 51f, 94f, 8f, 4f),
-        PadPos(Binding.GAMEPAD_BUTTON_L3, 43f, 150f, 6f, 6f),
-        PadPos(Binding.GAMEPAD_BUTTON_R3, 53f, 150f, 6f, 6f),
-        PadPos(Binding.GAMEPAD_BUTTON_Y, 78f, 62f, 7f, 7f),
-        PadPos(Binding.GAMEPAD_BUTTON_X, 72f, 116f, 7f, 7f),
-        PadPos(Binding.GAMEPAD_BUTTON_B, 84f, 116f, 7f, 7f),
-        PadPos(Binding.GAMEPAD_BUTTON_A, 78f, 170f, 7f, 7f),
-    )
-
-    BoxWithConstraints(
-        modifier = Modifier.fillMaxWidth().fillMaxHeight().padding(top = 4.dp),
-    ) {
-        val w = maxWidth
-        val h = maxHeight
-        padButtons.forEach { pos ->
-            val binding = pos.binding
-            val accent = binding == current
-            val radius = gamepadCornerRadius(binding)
-            Box(
-                modifier = Modifier
-                    .offset(x = w * pos.leftPercent / 100, y = h * pos.topDp / 250f)
-                    .size(
-                        width = maxOf(52.dp, w * pos.widthPercent / 100),
-                        height = maxOf(34.dp, h * pos.heightPercent / 100),
-                    )
-                    .clip(RoundedCornerShape(radius))
-                    .background(gamepadColor(binding))
-                    .border(1.dp, if (accent) Color(0xff5bdcff) else Color(0xff444444), RoundedCornerShape(radius))
-                    .clickable { applyBinding(binding) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = bindingLabel(ctx, binding),
-                    color = if (isAbxy(binding)) Color.Black else Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = if (isAbxy(binding)) FontWeight.Bold else FontWeight.Normal,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-private fun isAbxy(binding: Binding): Boolean =
-    binding == Binding.GAMEPAD_BUTTON_A || binding == Binding.GAMEPAD_BUTTON_B ||
-        binding == Binding.GAMEPAD_BUTTON_X || binding == Binding.GAMEPAD_BUTTON_Y
-
-private fun gamepadColor(binding: Binding): Color = when (binding) {
-    Binding.GAMEPAD_BUTTON_A, Binding.GAMEPAD_BUTTON_Y -> Color(0xffffe000)
-    Binding.GAMEPAD_BUTTON_B -> Color(0xffff2b2b)
-    Binding.GAMEPAD_BUTTON_X -> Color(0xff03a9f4)
-    Binding.GAMEPAD_BUTTON_SELECT, Binding.GAMEPAD_BUTTON_START -> Color(0xff4a4a4a)
-    else -> Color(0xff353535)
-}
-
-private fun gamepadCornerRadius(binding: Binding): Int =
-    if (isAbxy(binding)) 18 else 6
-
-private fun keyWeight(binding: Binding): Float = when (binding) {
-    Binding.KEY_SPACE -> 4.0f
-    Binding.KEY_SHIFT_L, Binding.KEY_SHIFT_R -> 1.8f
-    Binding.KEY_ENTER, Binding.KEY_BKSP, Binding.KEY_CAPS_LOCK, Binding.KEY_TAB -> 1.55f
-    else -> if (binding.isMouse()) 2.3f else if (binding.isGamepad()) 1.2f else 1.0f
-}
-
-private fun bindingLabel(ctx: Context, binding: Binding): String = when (binding) {
-    Binding.MOUSE_LEFT_BUTTON -> "(L)\n" + ctx.getString(R.string.mouse_left_button_short)
-    Binding.MOUSE_RIGHT_BUTTON -> "(R)\n" + ctx.getString(R.string.mouse_right_button_short)
-    Binding.MOUSE_MIDDLE_BUTTON -> "(M)\n" + ctx.getString(R.string.mouse_middle_button_short)
-    Binding.MOUSE_SCROLL_UP -> "^\n" + ctx.getString(R.string.mouse_scroll_up_short)
-    Binding.MOUSE_SCROLL_DOWN -> "v\n" + ctx.getString(R.string.mouse_scroll_down_short)
-    Binding.MOUSE_MOVE_UP -> "^\n" + ctx.getString(R.string.move_up_short)
-    Binding.MOUSE_MOVE_DOWN -> "v\n" + ctx.getString(R.string.move_down_short)
-    Binding.MOUSE_MOVE_LEFT -> "<\n" + ctx.getString(R.string.move_left_short)
-    Binding.MOUSE_MOVE_RIGHT -> ">\n" + ctx.getString(R.string.move_right_short)
-    Binding.KEY_BKSP -> "Bksp"
-    Binding.KEY_TAB -> "Tab"
-    Binding.KEY_CAPS_LOCK -> "Caps"
-    Binding.KEY_ENTER -> "Enter"
-    Binding.KEY_SHIFT_L -> "L Shift"
-    Binding.KEY_SHIFT_R -> "R Shift"
-    Binding.KEY_CTRL_L -> "L Ctrl"
-    Binding.KEY_CTRL_R -> "R Ctrl"
-    Binding.KEY_ALT_L -> "L Alt"
-    Binding.KEY_ALT_R -> "R Alt"
-    Binding.KEY_SPACE -> "Space"
-    Binding.KEY_INSERT -> "Ins"
-    Binding.KEY_PG_UP -> "PgUp"
-    Binding.KEY_PG_DOWN -> "PgDn"
-    Binding.KEY_DEL -> "Del"
-    Binding.KEY_UP -> "^"
-    Binding.KEY_LEFT -> "<"
-    Binding.KEY_DOWN -> "v"
-    Binding.KEY_RIGHT -> ">"
-    Binding.GAMEPAD_BUTTON_L2 -> "LT"
-    Binding.GAMEPAD_BUTTON_L1 -> "LB"
-    Binding.GAMEPAD_BUTTON_R1 -> "RB"
-    Binding.GAMEPAD_BUTTON_R2 -> "RT"
-    Binding.GAMEPAD_BUTTON_SELECT -> "SELECT"
-    Binding.GAMEPAD_BUTTON_START -> "START"
-    Binding.GAMEPAD_BUTTON_A -> "A"
-    Binding.GAMEPAD_BUTTON_B -> "B"
-    Binding.GAMEPAD_BUTTON_X -> "X"
-    Binding.GAMEPAD_BUTTON_Y -> "Y"
-    Binding.GAMEPAD_BUTTON_L3 -> "L3"
-    Binding.GAMEPAD_BUTTON_R3 -> "R3"
-    Binding.GAMEPAD_DPAD_UP -> "D^"
-    Binding.GAMEPAD_DPAD_LEFT -> "D<"
-    Binding.GAMEPAD_DPAD_RIGHT -> "D>"
-    Binding.GAMEPAD_DPAD_DOWN -> "Dv"
-    Binding.GAMEPAD_LEFT_THUMB_UP -> "L^"
-    Binding.GAMEPAD_LEFT_THUMB_RIGHT -> "L>"
-    Binding.GAMEPAD_LEFT_THUMB_DOWN -> "Lv"
-    Binding.GAMEPAD_LEFT_THUMB_LEFT -> "L<"
-    Binding.GAMEPAD_RIGHT_THUMB_UP -> "R^"
-    Binding.GAMEPAD_RIGHT_THUMB_RIGHT -> "R>"
-    Binding.GAMEPAD_RIGHT_THUMB_DOWN -> "Rv"
-    Binding.GAMEPAD_RIGHT_THUMB_LEFT -> "R<"
-    else -> binding.toString()
 }
