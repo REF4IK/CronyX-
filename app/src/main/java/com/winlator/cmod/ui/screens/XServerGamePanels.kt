@@ -19,6 +19,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.widget.TextView
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -676,6 +677,7 @@ fun XPanelFps(onDismiss: () -> Unit, onConfigChanged: () -> Unit) {
 fun XPanelTaskManager(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     var processes by remember { mutableStateOf<List<ProcessInfo>>(emptyList()) }
+    var processIcons by remember { mutableStateOf<Map<Int, Bitmap>>(emptyMap()) }
     var cpuUsage by remember { mutableIntStateOf(0) }
     var coreSpeeds by remember { mutableStateOf<List<Float>>(emptyList()) }
     var usedMem by remember { mutableLongStateOf(0L) }
@@ -684,6 +686,28 @@ fun XPanelTaskManager(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
     var batteryLevel by remember { mutableIntStateOf(-1) }
     var batteryTemp by remember { mutableFloatStateOf(-1f) }
     val sensorReader = remember { SensorReader() }
+
+    LaunchedEffect(activity, processes) {
+        processIcons = withContext(Dispatchers.Default) {
+            val xServer = activity.xServer ?: return@withContext emptyMap()
+            xServer.lock(
+                XServer.Lockable.WINDOW_MANAGER,
+                XServer.Lockable.PIXMAP_MANAGER,
+                XServer.Lockable.DRAWABLE_MANAGER,
+            ).use {
+                processes.mapNotNull { process ->
+                    val icon = try {
+                        xServer.windowManager.findWindowWithProcessId(process.pid)?.let { window ->
+                            xServer.pixmapManager.getWindowIcon(window)
+                        }
+                    } catch (_: Exception) {
+                        null
+                    }
+                    icon?.let { process.pid to it }
+                }.toMap()
+            }
+        }
+    }
 
     DisposableEffect(Unit) {
         val lock = Any()
@@ -802,10 +826,20 @@ fun XPanelTaskManager(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
                                 .padding(horizontal = 10.dp, vertical = 8.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                        .background(Color(0xFF4CAF50))
-                                )
+                                val icon = processIcons[p.pid]
+                                if (icon != null) {
+                                    Image(
+                                        bitmap = icon.asImageBitmap(),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                } else {
+                                    Image(
+                                        painter = painterResource(R.drawable.taskmgr_process),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
                                 Spacer(Modifier.width(8.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(
