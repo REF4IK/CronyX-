@@ -709,8 +709,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
 
-        final PreloaderDialog preloaderDialog = new PreloaderDialog(this);
-
         preferences = new com.winlator.cmod.core.MmkvPreferences();
 
         fpsCounterConfig = new FpsCounterConfig(this);
