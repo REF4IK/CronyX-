@@ -36,6 +36,9 @@ add_subdirectory(adrenotools)
 add_subdirectory(asurfacerenderer)
 add_subdirectory(thirdparty/dxbc)
 
+# Embedded Wayland compositor for winewayland.drv sessions.
+add_subdirectory(waylandcomp)
+
 # MMKV: high-performance key-value storage (built from Tencent/MMKV source)
 add_subdirectory(mmkv)
 

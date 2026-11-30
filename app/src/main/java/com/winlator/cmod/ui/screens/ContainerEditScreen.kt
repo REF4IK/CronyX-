@@ -50,12 +50,14 @@ import com.winlator.cmod.container.ContainerManager
 import com.winlator.cmod.contents.ContentProfile
 import com.winlator.cmod.contents.ContentsManager
 import com.winlator.cmod.core.DefaultVersion
+import com.winlator.cmod.core.GPUInformation
 import com.winlator.cmod.core.WineInfo
 import com.winlator.cmod.core.WineRegistryEditor
 import com.winlator.cmod.core.WineThemeManager
 import com.winlator.cmod.fexcore.FEXCorePreset
 import com.winlator.cmod.fexcore.FEXCorePresetManager
 import com.winlator.cmod.winhandler.WinHandler
+import com.winlator.cmod.runtime.display.wayland.WineWaylandSupport
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -130,6 +132,7 @@ fun ContainerEditScreen(
     val displayRendererEntries = remember { ctx.resources.getStringArray(R.array.displayrenderers_entries).map { it.lowercase(Locale.ENGLISH) } }
     var displayRenderer by remember { mutableStateOf(container?.displayRenderer ?: Container.DEFAULT_DISPLAY_RENDERER) }
     var x11Server by remember { mutableStateOf(container?.x11Server ?: Container.X11_SERVER_JAVA) }
+    var displayBackend by remember { mutableStateOf(container?.displayBackend ?: Container.DISPLAY_BACKEND_X11) }
     var sfCompatMode by remember { mutableStateOf(container?.sfCompatMode ?: true) }
     var dxwrapper by remember { mutableStateOf(container?.dxWrapper ?: Container.DEFAULT_DXWRAPPER) }
     var dxwrapperConfig by remember { mutableStateOf(container?.getDXWrapperConfig() ?: Container.DEFAULT_DXWRAPPERCONFIG) }
@@ -144,6 +147,24 @@ fun ContainerEditScreen(
 
     val wineInfo = remember(wineVersion) { WineInfo.fromIdentifier(ctx, contentsManager, wineVersion) }
     val isArm64EC = remember(wineInfo) { wineInfo.isArm64EC() }
+    val waylandAvailability by produceState(
+        initialValue = WaylandAvailability(false, R.string.container_display_server_checking),
+        key1 = wineVersion,
+    ) {
+        value = withContext(Dispatchers.IO) {
+            when {
+                !GPUInformation.isAdrenoGPU(ctx) -> WaylandAvailability(
+                    false,
+                    R.string.container_display_server_wayland_requirements,
+                )
+                !WineWaylandSupport.isWaylandCapable(ctx, contentsManager, wineVersion) -> WaylandAvailability(
+                    false,
+                    R.string.container_display_server_needs_wayland_proton,
+                )
+                else -> WaylandAvailability(true, R.string.container_display_server_help)
+            }
+        }
+    }
 
     LaunchedEffect(isArm64EC) {
         if (!isArm64EC) {
@@ -479,7 +500,7 @@ fun ContainerEditScreen(
                                             screenSize = if (isCustomScreen) "${customScreenWidth}x${customScreenHeight}" else (screenSize.split(" ").firstOrNull() ?: screenSize),
                                             envVars = envVars, graphicsDriver = graphicsDriver, graphicsDriverConfig = graphicsDriverConfig,
                                             displayRenderer = displayRenderer, sfCompatMode = sfCompatMode,
-                                            x11Server = x11Server,
+                                            x11Server = x11Server, displayBackend = displayBackend,
                                             dxwrapper = dxwrapper, ddrawrapper = ddrawrapper, dxwrapperConfig = dxwrapperConfig,
                                             openglDriver = openglDriver, freedrenoVersion = freedrenoVersion,
                                             videoDecoder = videoDecoder, videoSoftwareDecoding = videoSoftwareDecoding,
@@ -642,12 +663,38 @@ fun ContainerEditScreen(
                         displayRenderer = it.lowercase(Locale.ENGLISH)
                     },
                 )
+                val x11Label = stringResource(R.string.display_server_x11)
+                val waylandLabel = stringResource(R.string.display_server_wayland)
                 ContainerSpinnerRow(
-                    label = stringResource(R.string.x11_server),
-                    entries = listOf("X11 (Java)", "X11 (Rust)"),
-                    selected = if (x11Server == "rust") "X11 (Rust)" else "X11 (Java)",
-                    onSelected = { x11Server = if (it == "X11 (Rust)") "rust" else "java" },
+                    label = stringResource(R.string.container_display_server),
+                    entries = listOf(x11Label, waylandLabel),
+                    selected = if (displayBackend == Container.DISPLAY_BACKEND_WAYLAND) waylandLabel else x11Label,
+                    onSelected = { selected ->
+                        if (selected == waylandLabel && !waylandAvailability.available) {
+                            AppUtils.showToast(ctx, waylandAvailability.messageRes)
+                        } else {
+                            displayBackend = if (selected == waylandLabel) {
+                                Container.DISPLAY_BACKEND_WAYLAND
+                            } else {
+                                Container.DISPLAY_BACKEND_X11
+                            }
+                        }
+                    },
                 )
+                Text(
+                    text = stringResource(waylandAvailability.messageRes),
+                    color = glassDescColor(),
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+                if (displayBackend == Container.DISPLAY_BACKEND_X11) {
+                    ContainerSpinnerRow(
+                        label = stringResource(R.string.x11_server),
+                        entries = listOf("X11 (Java)", "X11 (Rust)"),
+                        selected = if (x11Server == "rust") "X11 (Rust)" else "X11 (Java)",
+                        onSelected = { x11Server = if (it == "X11 (Rust)") "rust" else "java" },
+                    )
+                }
                 if (displayRenderer == "surfaceflinger") {
                     SwitchRow(
                         stringResource(R.string.sf_compat_mode),
@@ -1402,12 +1449,14 @@ private val SDL2_ENV_VARS = listOf(
     "SDL_HINT_FORCE_RAISEWINDOW=0", "SDL_ALLOW_TOPMOST=0", "SDL_MOUSE_FOCUS_CLICKTHROUGH=1"
 )
 
+private data class WaylandAvailability(val available: Boolean, val messageRes: Int)
+
 private fun saveContainer(
     ctx: Context, isEditMode: Boolean, container: Container?,
     containerManager: ContainerManager, contentsManager: ContentsManager,
     name: String, screenSize: String, envVars: String,
     graphicsDriver: String, graphicsDriverConfig: String,
-    displayRenderer: String, sfCompatMode: Boolean, x11Server: String,
+    displayRenderer: String, sfCompatMode: Boolean, x11Server: String, displayBackend: String,
     dxwrapper: String, ddrawrapper: String, dxwrapperConfig: String,
     openglDriver: String, freedrenoVersion: String, videoDecoder: String, videoSoftwareDecoding: Boolean,
     audioDriver: String, audioDriverConfig: String, emulator: String,
@@ -1456,6 +1505,7 @@ private fun saveContainer(
         container.graphicsDriverConfig = graphicsDriverConfig
         container.displayRenderer = displayRenderer
         container.x11Server = x11Server
+        container.displayBackend = displayBackend
         container.sfCompatMode = sfCompatMode
         container.dxWrapper = dxwrapper
         container.dDrawWrapper = ddrawrapper
@@ -1526,6 +1576,7 @@ private fun saveContainer(
             data.put("controllerMapping", controllerMapping)
             data.put("extraData", JSONObject()
                 .put("x11Server", x11Server)
+                .put("displayBackend", if (displayBackend == Container.DISPLAY_BACKEND_WAYLAND) displayBackend else null)
                 .put("openglDriver", if (openglDriver == "system") "" else openglDriver)
                 .put("freedrenoVersion", freedrenoVersion)
                 .put("builtinDecoder", videoDecoder)

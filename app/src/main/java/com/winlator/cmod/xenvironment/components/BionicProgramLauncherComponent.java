@@ -44,6 +44,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
     private String[] bindingPaths;
     private EnvVars envVars;
     private WineInfo wineInfo;
+    private boolean waylandMode;
     private String box64Preset = Box86_64Preset.COMPATIBILITY;
     private Callback<Integer> terminationCallback;
     private static final Object lock = new Object();
@@ -58,6 +59,72 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
     }
     public WineInfo getWineInfo() {
         return this.wineInfo;
+    }
+
+    public void setWaylandMode(boolean waylandMode) {
+        this.waylandMode = waylandMode;
+    }
+
+    public boolean isWaylandMode() {
+        return waylandMode;
+    }
+
+    public static File getWaylandRuntimeDir(Context context) {
+        return new File(context.getFilesDir(), ".wayland-rt");
+    }
+
+    private boolean prepareWaylandRuntime() {
+        Context context = environment.getContext();
+        File runtimeDir = getWaylandRuntimeDir(context);
+        if (!runtimeDir.isDirectory() && !runtimeDir.mkdirs()) {
+            Log.e("BionicProgramLauncherComponent", "wayland: cannot create " + runtimeDir);
+            return false;
+        }
+        File keymap = new File(runtimeDir, "keymap.xkb");
+        if (!keymap.isFile()) {
+            File tmp = new File(runtimeDir, "keymap.xkb.part");
+            try {
+                com.winlator.cmod.core.FileUtils.copy(context, "wayland/keymap.xkb", tmp);
+                if (!tmp.renameTo(keymap)) tmp.delete();
+            } catch (Exception e) {
+                Log.e("BionicProgramLauncherComponent", "wayland: keymap extract failed", e);
+                tmp.delete();
+            }
+        }
+        if (!keymap.isFile()) {
+            Log.e("BionicProgramLauncherComponent", "wayland: keymap extraction failed");
+            return false;
+        }
+        File wineRoot = new File(environment.getImageFs().getWinePath());
+        if (!com.winlator.cmod.runtime.display.wayland.WineWaylandSupport.writeManifests(wineRoot)) {
+            Log.e("BionicProgramLauncherComponent", "wayland: no Turnip manifests written under " + wineRoot);
+            return false;
+        }
+        File socket = new File(runtimeDir, "wayland-0");
+        long deadline = System.currentTimeMillis() + 8000;
+        while (!socket.exists() && System.currentTimeMillis() < deadline) {
+            try { Thread.sleep(25); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+        }
+        if (!socket.exists()) {
+            Log.e("BionicProgramLauncherComponent", "wayland: socket not present after 8 s; guest launch cancelled");
+            return false;
+        }
+        return true;
+    }
+
+    private static void applyWaylandEnv(Context context, ImageFs imageFs, EnvVars envVars, String imageLibPath) {
+        envVars.remove("DISPLAY");
+        envVars.put("WAYLAND_DISPLAY", "wayland-0");
+        envVars.put("XDG_RUNTIME_DIR", getWaylandRuntimeDir(context).getPath());
+        String wineLibPath = imageFs.getWinePath() + "/lib";
+        String currentLibPath = envVars.get("LD_LIBRARY_PATH");
+        envVars.put("LD_LIBRARY_PATH", wineLibPath + ":" + (currentLibPath.isEmpty() ? imageLibPath : currentLibPath));
+
+        File guestDeps = new File(wineLibPath, "wayland-x86_64");
+        if (guestDeps.isDirectory()) {
+            String current = envVars.get("BOX64_LD_LIBRARY_PATH");
+            envVars.put("BOX64_LD_LIBRARY_PATH", current.isEmpty() ? guestDeps.getPath() : guestDeps.getPath() + ":" + current);
+        }
     }
 
     public Container getContainer() { return this.container; }
@@ -236,6 +303,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             else
                 extractBox86_64Files();
             checkDependencies();
+            if (waylandMode && !prepareWaylandRuntime()) return;
             pid = execGuestProgram();
             GuestProgramLauncherComponent.setActivePid(pid);
         }
@@ -452,6 +520,9 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         if (this.envVars != null) {
             envVars.putAll(this.envVars);
         }
+        if (waylandMode) {
+            applyWaylandEnv(context, imageFs, envVars, rootDir.getPath() + "/usr/lib:/system/lib64");
+        }
 
         // Native LSFG runs host-side: no guest Vulkan layer needed. Remove any
         // stale lsfg-vk layer files from older versions so no zombie implicit
@@ -536,6 +607,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         ImageFs imageFs = environment.getImageFs();
 
         envVars.put("PATH", imageFs.getRootDir().getPath() + "/usr/bin:/usr/local/bin:" + imageFs.getWinePath() + "/bin");
+        if (waylandMode) applyWaylandEnv(environment.getContext(), imageFs, envVars, imageFs.getRootDir().getPath() + "/usr/lib");
 
         // Execute the command and capture its output
         try {

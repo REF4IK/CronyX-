@@ -56,6 +56,24 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private static final int UPDATE_FORM_DELAYED_TIME = 50;
     private boolean capturePointerOnExternalMouse = true;
 
+    public interface TouchscreenSink {
+        boolean onTouch(int action, float rawX, float rawY);
+    }
+
+    private TouchscreenSink touchscreenSink;
+    private boolean sinkTouchActive;
+    private float sinkTouchX;
+    private float sinkTouchY;
+
+    public void setTouchscreenSink(TouchscreenSink sink) {
+        TouchscreenSink previous = touchscreenSink;
+        touchscreenSink = sink;
+        if (sink == null && sinkTouchActive) {
+            if (previous != null) previous.onTouch(2, sinkTouchX, sinkTouchY);
+            sinkTouchActive = false;
+        }
+    }
+
     private Handler timeoutHandler; // Reference to the activity's timeout handler
     private Runnable hideControlsRunnable; // Runnable to hide the controls
 
@@ -379,11 +397,20 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
         switch (action) {
             case MotionEvent.ACTION_DOWN:
+                if (event.getPointerCount() == 1 && sinkTouch(0, event)) {
+                    sinkTouchActive = true;
+                    return true;
+                }
+                handleTouchDown(event);
+                break;
             case MotionEvent.ACTION_POINTER_DOWN:
+                releaseSinkTouch();
                 handleTouchDown(event);
                 break;
             case MotionEvent.ACTION_MOVE:
-                if (event.getPointerCount() == 2) {
+                if (sinkTouchActive && event.getPointerCount() == 1) {
+                    sinkTouch(1, event);
+                } else if (event.getPointerCount() == 2) {
                     handleTwoFingerScroll(event);
                 } else {
                     handleTouchMove(event);
@@ -391,13 +418,16 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                 break;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP:
-                if (event.getPointerCount() == 2) {
+                if (sinkTouchActive) {
+                    releaseSinkTouch();
+                } else if (event.getPointerCount() == 2) {
                     handleTwoFingerTap(event);
                 } else {
                     handleTouchUp(event);
                 }
                 break;
             case MotionEvent.ACTION_CANCEL:
+                releaseSinkTouch();
                 if (xServer.isRelativeMouseMovement()) {
                     xServer.getWinHandler().mouseEvent(MouseEventFlags.LEFTUP, 0, 0, 0);
                     xServer.getWinHandler().mouseEvent(MouseEventFlags.RIGHTUP, 0, 0, 0);
@@ -409,6 +439,22 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
                 break;
         }
         return true;
+    }
+
+    private boolean sinkTouch(int action, MotionEvent event) {
+        TouchscreenSink sink = touchscreenSink;
+        if (sink == null) return false;
+        int index = Math.min(event.getActionIndex(), event.getPointerCount() - 1);
+        sinkTouchX = event.getX(index) + event.getRawX() - event.getX();
+        sinkTouchY = event.getY(index) + event.getRawY() - event.getY();
+        return sink.onTouch(action, sinkTouchX, sinkTouchY);
+    }
+
+    private void releaseSinkTouch() {
+        if (!sinkTouchActive) return;
+        TouchscreenSink sink = touchscreenSink;
+        if (sink != null) sink.onTouch(2, sinkTouchX, sinkTouchY);
+        sinkTouchActive = false;
     }
 
     private void handleTouchDown(MotionEvent event) {

@@ -59,6 +59,28 @@ public class AdrenotoolsManager {
         return libraryName;
     }
     
+    public boolean isTurnipDriver(String driverId) {
+        if (driverId == null || driverId.isEmpty() || "System".equalsIgnoreCase(driverId)) return false;
+        File directory = new File(adrenotoolsContentDir, driverId);
+        byte[] rawMetadata = FileUtils.read(new File(directory, "meta.json"));
+        if (rawMetadata == null) return false;
+        String metadata = new String(rawMetadata, java.nio.charset.StandardCharsets.UTF_8);
+        try {
+            JSONObject json = new JSONObject(metadata);
+            String library = json.optString("libraryName");
+            if (library.isEmpty() || !new File(directory, library).isFile()) return false;
+            String identity = (library + " " + json.optString("name") + " " + json.optString("driverName"))
+                    .toLowerCase(java.util.Locale.ROOT);
+            return identity.contains("turnip") || identity.contains("freedreno");
+        } catch (JSONException e) {
+            return false;
+        }
+    }
+
+    public String getDriverPath(String adrenoToolsDriverId) {
+        return new File(adrenotoolsContentDir, adrenoToolsDriverId).getAbsolutePath() + "/";
+    }
+
     public String getDriverName(String adrenoToolsDriverId) {
         String driverName = "";
         File driverPath = new File(adrenotoolsContentDir, adrenoToolsDriverId);

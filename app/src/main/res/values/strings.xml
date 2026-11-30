@@ -536,6 +536,15 @@
     <string name="graphics_driver_version">Graphics Driver Version</string>
     <string name="display_renderer">Display Renderer</string>
     <string name="x11_server">X11 server</string>
+    <string name="container_display_server">Display Server</string>
+    <string name="display_server_x11" translatable="false">X11</string>
+    <string name="display_server_wayland" translatable="false">Wayland</string>
+    <string name="container_display_server_checking">Checking Wayland compatibility…</string>
+    <string name="container_display_server_help">Experimental. The session draws through the embedded Wayland compositor instead of the X server.</string>
+    <string name="container_display_server_wayland_requirements">Wayland needs an Adreno GPU and a Wayland-capable Proton with winewayland and the Wayland Turnip driver. Install one from Contents.</string>
+    <string name="container_display_server_needs_wayland_proton">This Proton has no winewayland or Wayland Turnip driver, so X11 is used. Install a Wayland Proton layer from Contents and select it as the container\'s Proton.</string>
+    <string name="wayland_unavailable_fallback">Wayland is not available for this game. Launching on X11.</string>
+    <string name="wayland_needs_turnip_driver">Wayland needs a Turnip graphics driver to show the game. Install one under Contents and select it as the graphics driver.</string>
     <string name="sf_compat_mode">Compatibility Mode</string>
     <string name="sf_compat_mode_description">Convert BGRA to RGBA format. Some drivers already support BGRA natively; disabling may reduce glitches.</string>
     <string name="group">Group</string>
@@ -2095,4 +2104,5 @@
     <string name="software_decoding">Software Decoding</string>
     <string name="wine_download_title">Wine Downloads</string>
     <string name="import_driver">Import Driver</string>
+    <string name="wayland_x11_only_feature">This feature is available only with the X11 display server.</string>
 </resources>

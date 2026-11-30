@@ -36,6 +36,9 @@ public class Container {
     public static final String DEFAULT_DISPLAY_RENDERER = "vulkan";
     public static final String X11_SERVER_JAVA = "java";
     public static final String X11_SERVER_RUST = "rust";
+    public static final String EXTRA_DISPLAY_BACKEND = "displayBackend";
+    public static final String DISPLAY_BACKEND_X11 = "x11";
+    public static final String DISPLAY_BACKEND_WAYLAND = "wayland";
     public static final String DEFAULT_DXWRAPPERCONFIG = "version=" + DefaultVersion.DXVK + ",framerate=0,maxDeviceMemory=0,async=0,asyncCache=0" + ",vkd3dVersion=" + DefaultVersion.VKD3D + ",vkd3dLevel=12_1";
     public static final String DEFAULT_GRAPHICSDRIVERCONFIG = "version=" + DefaultVersion.WRAPPER + ";blacklistedExtensions=" + ";maxDeviceMemory=0" + ";adrenotoolsTurnip=1" + ";frameSync=Normal" + ";presentMode=mailbox" + ";resourceType=auto" + ";bcnEnabled=1" + ";bcnEmulation=auto" + ";bcnEmulationType=compute" + ";bcnEmulationCache=1" + ";bcnVersion=current" + ";bcnTranscode=astc" + ";bcnQuality=auto" + ";bcnKeepRaw=0" + ";bcnNativeDirect=1" + ";blit=0" + ";vulkanVersion=1.3" + ";gpuName=Device";
     public static final String DEFAULT_DDRAWRAPPER = "wined3d";
@@ -167,6 +170,19 @@ public class Container {
     public String getDisplayRenderer() { return displayRenderer; }
 
     public void setDisplayRenderer(String displayRenderer) { this.displayRenderer = displayRenderer != null ? displayRenderer : DEFAULT_DISPLAY_RENDERER; }
+
+    public String getDisplayBackend() {
+        String value = getExtra(EXTRA_DISPLAY_BACKEND, DISPLAY_BACKEND_X11);
+        return DISPLAY_BACKEND_WAYLAND.equals(value) ? DISPLAY_BACKEND_WAYLAND : DISPLAY_BACKEND_X11;
+    }
+
+    public void setDisplayBackend(String value) {
+        putExtra(EXTRA_DISPLAY_BACKEND, DISPLAY_BACKEND_WAYLAND.equals(value) ? DISPLAY_BACKEND_WAYLAND : null);
+    }
+
+    public boolean isWaylandBackend() {
+        return DISPLAY_BACKEND_WAYLAND.equals(getDisplayBackend());
+    }
 
     public String getX11Server() {
         return X11_SERVER_RUST.equals(getExtra("x11Server", X11_SERVER_JAVA)) ? X11_SERVER_RUST : X11_SERVER_JAVA;

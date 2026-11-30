@@ -254,6 +254,7 @@ public class ContentsManager {
             // Просто продолжаем выполнение
         }
 
+        com.winlator.cmod.runtime.display.wayland.WineWaylandSupport.invalidate();
         callback.onSucceed(profile);
     }
 
@@ -439,6 +440,7 @@ public class ContentsManager {
             FileUtils.delete(getInstallDir(context, profile));
             profiles.remove(profile);
             syncContents();
+            com.winlator.cmod.runtime.display.wayland.WineWaylandSupport.invalidate();
         }
     }
 

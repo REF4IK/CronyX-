@@ -199,6 +199,10 @@ import com.winlator.cmod.renderer.GLRenderer;
 import com.winlator.cmod.renderer.HostRenderer;
 import com.winlator.cmod.renderer.VulkanRenderer;
 import com.winlator.cmod.renderer.XServerRenderer;
+import com.winlator.cmod.runtime.display.wayland.WaylandCompositor;
+import com.winlator.cmod.runtime.display.wayland.WaylandGameDriver;
+import com.winlator.cmod.runtime.display.wayland.WaylandSession;
+import com.winlator.cmod.runtime.display.wayland.WineWaylandSupport;
 import com.winlator.cmod.renderer.ASurfaceRenderer;
 import com.winlator.cmod.xserver.Drawable;
 import com.winlator.cmod.widget.XServerView;
@@ -338,6 +342,12 @@ import cn.sherlock.com.sun.media.sound.SF2Soundbank;
 public class XServerDisplayActivity extends AppCompatActivity implements NavigationView.OnNavigationItemSelectedListener {
 
     private XServerView xServerView;
+    private WaylandSession waylandSession;
+    private boolean waylandMode;
+    private String waylandDriverPath;
+    private String waylandLibraryName;
+    private volatile boolean waylandStartupFailed;
+    private boolean waylandFallbackAttempted;
 
     private InputControlsView inputControlsView;
 
@@ -1295,6 +1305,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
             this.graphicsDriverConfigRaw = graphicsDriverConfig;
             this.graphicsDriverConfig = GraphicsDriverConfigDialog.parseGraphicsDriverConfig(graphicsDriverConfig);
+            resolveDisplayBackend();
 
 
 
@@ -1435,10 +1446,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         xServer.setWinHandler(winHandler);
 
-        if (container != null && Container.X11_SERVER_RUST.equals(container.getX11Server())
-                && com.winlator.cmod.xserver.rust.RustXServer.isAvailable()) {
-            xServer.setRustBackend(new com.winlator.cmod.xserver.rust.RustXServerController(xServer, container.getDXWrapper()));
-        }
+        if (!waylandMode) initX11Backend();
 
 
 
@@ -1665,6 +1673,16 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                     preloaderDialog.setStageOnUiThread(getString(R.string.stage_extracting_driver));
 
                     extractGraphicsDriverFiles();
+                    if (waylandMode && !resolveCompositorDriver()) {
+                        fallbackBeforeWaylandGuest("no Turnip driver");
+                    }
+                    boolean registryReady = applyWaylandRegistry();
+                    if (waylandMode) {
+                        runOnUiThread(this::startWaylandSession);
+                        if (waylandStartupFailed || !WaylandSession.awaitReady(30_000) || !registryReady) {
+                            fallbackBeforeWaylandGuest(registryReady ? "compositor startup failed" : "registry update failed");
+                        }
+                    }
 
 //                    container.setGraphicsDriverVersion(originalContainerDriverVersion);
 
@@ -1862,6 +1880,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             environment.onResume();
 
         }
+        if (waylandSession != null) waylandSession.onResume();
 
         // Возврат из PiP/фона: рендерер мог остаться на размере PiP-окна.
         if (xServerView != null) xServerView.post(xServerView::reassertSurfaceSize);
@@ -2039,6 +2058,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 if (sensorManager != null) sensorManager.unregisterListener(gyroListener);
 
                 if (environment != null) environment.stopEnvironmentComponents();
+                endWaylandSession();
 
                 if (winHandler != null) winHandler.stop();
 
@@ -2076,6 +2096,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     protected void onDestroy() {
 
+        detachWaylandSession();
         // Save per-game runtime settings before destroy
 
         saveRuntimeSettingsToShortcut();
@@ -2395,6 +2416,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             ((ASurfaceRenderer) r).setStretchAmount(v);
         }
         if (touchpadView != null) touchpadView.toggleFullscreen();
+        syncWaylandScaleMode();
     }
 
     public void handleXServerMenuAction(int itemId) {
@@ -2403,6 +2425,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         switch (itemId) {
             case R.id.main_menu_keyboard:
                 AppUtils.showKeyboard(this);
+                if (waylandSession != null) waylandSession.onUserToggledKeyboard();
                 closeXServerMenu();
                 break;
 
@@ -2424,6 +2447,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 }
                 closeXServerMenu();
                 touchpadView.toggleFullscreen();
+                syncWaylandScaleMode();
                 // Авто-включение резкости при полноэкранном режиме убрано:
                 // эффекты управляются только из меню эффектов.
                 break;
@@ -2449,6 +2473,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 break;
 
             case R.id.main_menu_screen_effects:
+                if (waylandMode) {
+                    Toast.makeText(this, R.string.wayland_x11_only_feature, Toast.LENGTH_SHORT).show();
+                    closeXServerMenu();
+                    break;
+                }
                 ScreenEffectDialog screenEffectDialog = new ScreenEffectDialog(this);
                 screenEffectDialog.setOnConfirmCallback(() -> {});
                 screenEffectDialog.show();
@@ -2470,6 +2499,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 break;
 
             case R.id.main_menu_frame_generation:
+                if (waylandMode) {
+                    Toast.makeText(this, R.string.wayland_x11_only_feature, Toast.LENGTH_SHORT).show();
+                    closeXServerMenu();
+                    break;
+                }
                 showFrameGenerationDialog();
                 closeXServerMenu();
                 break;
@@ -2984,6 +3018,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             if (rustBackend != null) rustBackend.setFpsLimit(fpsLimit);
             android.util.Log.d("FpsCounter", "FPS limit applied to renderer: " + fpsLimit);
         }
+        if (waylandSession != null) waylandSession.setFpsLimit(fpsCounterConfig.getFpsLimit());
     }
 
 
@@ -3049,6 +3084,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     public void onWindowFocusChanged(boolean hasFocus) {
 
         super.onWindowFocusChanged(hasFocus);
+        if (waylandSession != null) waylandSession.onWindowFocusChanged(hasFocus);
 
         if (hasFocus) {
             if (preferences.getBoolean("cursor_lock", true)) requestPointerCaptureForCurrentView();
@@ -3341,6 +3377,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             bionicLauncher.setContainer(this.container);
 
             bionicLauncher.setWineInfo(this.wineInfo);
+            bionicLauncher.setWaylandMode(waylandMode);
 
             boolean wow64Mode = container.isWoW64Mode();
 
@@ -3628,7 +3665,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         SteamLaunch.apply(this, shortcut, envVars);
 
         // Pass final envVars to the launcher
-
+        if (waylandMode) applyWaylandLaunchEnv(envVars);
         guestProgramLauncherComponent.setEnvVars(envVars);
 
         guestProgramLauncherComponent.setTerminationCallback((status) -> exit());
@@ -4417,6 +4454,238 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
 
+
+    private void initX11Backend() {
+        if (container != null && Container.X11_SERVER_RUST.equals(container.getX11Server())
+                && com.winlator.cmod.xserver.rust.RustXServer.isAvailable()) {
+            xServer.setRustBackend(new com.winlator.cmod.xserver.rust.RustXServerController(xServer, container.getDXWrapper()));
+        }
+    }
+
+    private void fallbackBeforeWaylandGuest(String reason) {
+        if (!waylandMode) return;
+        Log.e("XServerDisplayActivity", "wayland: falling back to X11 before guest launch: " + reason);
+        endWaylandSession();
+        waylandMode = false;
+        runOnUiThread(() -> {
+            if (xServerView != null) xServerView.setVisibility(View.VISIBLE);
+            initX11Backend();
+            Toast.makeText(this, R.string.wayland_unavailable_fallback, Toast.LENGTH_LONG).show();
+        });
+        applyWaylandRegistry();
+    }
+
+    private void fallbackToX11AfterWaylandFailure() {
+        if (!waylandMode || waylandFallbackAttempted) return;
+        waylandFallbackAttempted = true;
+        Log.e("XServerDisplayActivity", "wayland: runtime startup failed; relaunching on X11");
+        new Thread(() -> {
+            if (bionicLauncher != null) bionicLauncher.setTerminationCallback(null);
+            try {
+                ProcessHelper.terminateAllWineProcesses();
+                if (environment != null) environment.stopEnvironmentComponents();
+                endWaylandSession();
+                waylandMode = false;
+                envVars.clear();
+                applyWaylandRegistry();
+                runOnUiThread(() -> {
+                    if (xServerView != null) xServerView.setVisibility(View.VISIBLE);
+                    initX11Backend();
+                    Toast.makeText(this, R.string.wayland_unavailable_fallback, Toast.LENGTH_LONG).show();
+                });
+                setupXEnvironment();
+            } catch (Exception e) {
+                Log.e("XServerDisplayActivity", "wayland: X11 fallback relaunch failed", e);
+                runOnUiThread(this::exit);
+            }
+        }, "WaylandX11Fallback").start();
+    }
+
+    private void resolveDisplayBackend() {
+        String backend = container.getDisplayBackend();
+        if (shortcut != null) backend = shortcut.getExtra(Container.EXTRA_DISPLAY_BACKEND, backend);
+        boolean wanted = Container.DISPLAY_BACKEND_WAYLAND.equals(backend) && !isGenerateWineprefix();
+        if (wanted && !(WineWaylandSupport.isAdrenoDevice(this) && WineWaylandSupport.isWaylandCapable(wineInfo))) {
+            Log.w("XServerDisplayActivity", "wayland: unsupported GPU or Wine layer; launching on X11");
+            runOnUiThread(() -> Toast.makeText(this, R.string.wayland_unavailable_fallback, Toast.LENGTH_LONG).show());
+            wanted = false;
+        }
+        waylandMode = wanted;
+        Log.i("XServerDisplayActivity", "display server: " + (waylandMode ? "Wayland" : "X11"));
+    }
+
+    private static boolean envFlag(EnvVars env, String name, boolean fallback) {
+        String value = env != null ? env.get(name) : null;
+        if (value == null || value.isEmpty()) return fallback;
+        return value.equals("1") || value.equalsIgnoreCase("true") || value.equalsIgnoreCase("on");
+    }
+
+    private boolean resolveCompositorDriver() {
+        AdrenotoolsManager manager = new AdrenotoolsManager(this);
+        ArrayList<String> installed = manager.enumarateInstalledDrivers();
+        ArrayList<String> candidates = new ArrayList<>();
+        if (graphicsDriverConfig != null) candidates.add(graphicsDriverConfig.get("version"));
+        candidates.add(GraphicsDriverConfigDialog.parseGraphicsDriverConfig(container.getGraphicsDriverConfig()).get("version"));
+        candidates.addAll(installed);
+        for (String driverId : candidates) {
+            if (!manager.isTurnipDriver(driverId)) continue;
+            String libraryName = manager.getLibraryName(driverId);
+            if (libraryName == null || libraryName.isEmpty()) continue;
+            waylandDriverPath = manager.getDriverPath(driverId);
+            waylandLibraryName = libraryName;
+            Log.i("XServerDisplayActivity", "wayland: compositor driver '" + driverId + "'");
+            return true;
+        }
+        Log.w("XServerDisplayActivity", "wayland: no Turnip installed; falling back to X11");
+        runOnUiThread(() -> Toast.makeText(this, R.string.wayland_needs_turnip_driver, Toast.LENGTH_LONG).show());
+        return false;
+    }
+
+    private void startWaylandSession() {
+        if (!waylandMode || waylandSession != null || xServerView == null) return;
+        FrameLayout rootView = findViewById(R.id.FLXServerDisplay);
+        WaylandSession.Config cfg = new WaylandSession.Config();
+        cfg.driverPath = waylandDriverPath;
+        cfg.libraryName = waylandLibraryName;
+        cfg.hideShell = shortcut != null;
+        cfg.refreshHz = currentDisplayRefreshHz();
+        cfg.outputWidth = xServer.screenInfo.width;
+        cfg.outputHeight = xServer.screenInfo.height;
+        cfg.fpsLimit = fpsCounterConfig.getFpsLimit();
+        EnvVars userEnv = new EnvVars(container.getEnvVars());
+        if (shortcut != null) userEnv.putAll(shortcut.getExtra("envVars"));
+        cfg.zeroCopy = envFlag(userEnv, "BANNER_WAYLAND_ZERO_COPY", false);
+        cfg.ubwc = envFlag(userEnv, "BANNER_WAYLAND_UBWC", true);
+        cfg.noRenderNode = envFlag(userEnv, "BANNER_WAYLAND_NO_RENDER_NODE", false);
+        HostRenderer renderer = xServerView.getRenderer();
+        cfg.scaleMode = renderer instanceof VulkanRenderer && ((VulkanRenderer) renderer).isFullscreen()
+                ? WaylandCompositor.SCALE_STRETCH : WaylandCompositor.SCALE_FIT;
+        cfg.logDir = new File(getFilesDir(), "wayland-logs");
+        if (!cfg.logDir.isDirectory() && !cfg.logDir.mkdirs()) {
+            Log.w("XServerDisplayActivity", "wayland: cannot create log directory " + cfg.logDir);
+        }
+
+        xServerView.setVisibility(View.GONE);
+        try {
+            waylandSession = new WaylandSession(this, new WaylandSession.Host() {
+                @Override
+                public void onPointerLockChanged(boolean locked) {
+                    if (locked) requestPointerCaptureForCurrentView();
+                }
+
+                @Override
+                public void onGameSurface(boolean present, String gpuName) {
+                    appWindowStarted = present;
+                    updateFpsCounterVisibility();
+                }
+
+                @Override
+                public void onGameFrame() {
+                    if (frameRating != null) frameRating.post(frameRating::update);
+                }
+
+                @Override
+                public void onFirstFrame() {
+                    onWaylandFirstFrame();
+                }
+
+                @Override
+                public void onFirstFrameTimeout() {
+                    fallbackToX11AfterWaylandFailure();
+                }
+            }, xServer, winHandler);
+            waylandSession.attach(rootView, rootView.indexOfChild(xServerView) + 1, cfg, false);
+            if (touchpadView != null) {
+                touchpadView.setTouchscreenSink((action, rawX, rawY) ->
+                        waylandSession != null && waylandSession.sendTouch(action, rawX, rawY));
+            }
+        } catch (Throwable t) {
+            waylandStartupFailed = true;
+            waylandSession = null;
+            Log.e("XServerDisplayActivity", "wayland: session attach failed", t);
+        }
+    }
+
+    private void onWaylandFirstFrame() {
+        preloaderDialog.closeOnUiThread();
+        appWindowStarted = true;
+        updateFpsCounterVisibility();
+    }
+
+    private void syncWaylandScaleMode() {
+        if (waylandSession == null || xServerView == null) return;
+        HostRenderer renderer = xServerView.getRenderer();
+        boolean fullscreen = renderer instanceof VulkanRenderer && ((VulkanRenderer) renderer).isFullscreen();
+        waylandSession.setScaleMode(fullscreen ? WaylandCompositor.SCALE_STRETCH : WaylandCompositor.SCALE_FIT);
+    }
+
+    private void detachWaylandSession() {
+        WaylandSession session = waylandSession;
+        if (session != null) session.detach();
+        if (touchpadView != null) touchpadView.setTouchscreenSink(null);
+    }
+
+    private void endWaylandSession() {
+        WaylandSession session = waylandSession;
+        waylandSession = null;
+        if (touchpadView != null) touchpadView.setTouchscreenSink(null);
+        if (session != null) {
+            session.end();
+        } else if (waylandMode && WaylandSession.hasActiveSession()) {
+            WaylandCompositor.nativeEndSession();
+        }
+    }
+
+    private void applyWaylandLaunchEnv(EnvVars envVars) {
+        WaylandGameDriver.applyToLaunchEnv(this, envVars, new File(wineInfo.path));
+        if (!envVars.has("GALLIUM_THREAD")) envVars.put("GALLIUM_THREAD", "0");
+        if (envFlag(envVars, "BANNER_WAYLAND_ZERO_COPY", false) && !envVars.has("BANNER_WSI_AHB")) {
+            envVars.put("BANNER_WSI_AHB", "1");
+        }
+        String overrides = envVars.has("WINEDLLOVERRIDES") ? envVars.get("WINEDLLOVERRIDES") : "";
+        ArrayList<String> kept = new ArrayList<>();
+        for (String entry : overrides.split(";")) {
+            String trimmed = entry.trim();
+            if (trimmed.isEmpty()) continue;
+            int eq = trimmed.indexOf('=');
+            String name = eq >= 0 ? trimmed.substring(0, eq).trim() : trimmed;
+            if (!name.equalsIgnoreCase("winex11.drv")) kept.add(trimmed);
+        }
+        kept.add("winex11.drv=d");
+        envVars.put("WINEDLLOVERRIDES", String.join(";", kept));
+    }
+
+    private boolean applyWaylandRegistry() {
+        File userRegFile = new File(container.getRootDir(), ".wine/user.reg");
+        final String size = xServer.screenInfo.width + "x" + xServer.screenInfo.height;
+        try (WineRegistryEditor registry = new WineRegistryEditor(userRegFile)) {
+            if (waylandMode) {
+                registry.setStringValue("Software\\Wine\\Drivers", "Graphics", "wayland");
+                registry.setStringValue("Software\\Wine\\Explorer\\Desktops", "shell", size);
+                registry.setStringValue("Software\\Wine\\Explorer", "Desktop", "shell");
+            } else {
+                if ("wayland".equals(registry.getStringValue("Software\\Wine\\Drivers", "Graphics"))) {
+                    registry.setStringValue("Software\\Wine\\Drivers", "Graphics", "x11");
+                }
+                if ("shell".equals(registry.getStringValue("Software\\Wine\\Explorer", "Desktop"))) {
+                    registry.removeValue("Software\\Wine\\Explorer", "Desktop");
+                    registry.removeValue("Software\\Wine\\Explorer\\Desktops", "shell");
+                }
+            }
+        } catch (Exception e) {
+            Log.w("XServerDisplayActivity", "wayland: registry update failed", e);
+            return false;
+        }
+        if (!waylandMode) return true;
+        try (WineRegistryEditor verify = new WineRegistryEditor(userRegFile)) {
+            return "wayland".equals(verify.getStringValue("Software\\Wine\\Drivers", "Graphics"))
+                    && "shell".equals(verify.getStringValue("Software\\Wine\\Explorer", "Desktop"))
+                    && size.equals(verify.getStringValue("Software\\Wine\\Explorer\\Desktops", "shell"));
+        } catch (Exception e) {
+            Log.w("XServerDisplayActivity", "wayland: registry verification failed", e);
+            return false;
+        }
+    }
 
     private void setupUI() {
 

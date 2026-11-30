@@ -55,6 +55,7 @@ public class XServer {
     private WinHandler winHandler;
     private final EnumMap<Lockable, ReentrantLock> locks = new EnumMap<>(Lockable.class);
     private boolean relativeMouseMovement = false;
+    private volatile boolean externalRelativeMode;
     private boolean simulateTouchScreen = false;
     private boolean isGrabbed = false;
     private XClient grabbingClient = null;
@@ -78,7 +79,45 @@ public class XServer {
     }
 
     public boolean isRelativeMouseMovement() {
-        return relativeMouseMovement;
+        return relativeMouseMovement || externalRelativeMode;
+    }
+
+    /** Wayland pointer lock: host input must be delivered as relative motion. */
+    public void setExternalRelativeMode(boolean on) {
+        externalRelativeMode = on;
+        cursorLocker.setEnabled(!isRelativeMouseMovement());
+    }
+
+    /** Input mirror used by the embedded Wayland compositor while no X client is drawing. */
+    public interface InputSink {
+        void onPointerMove(int x, int y);
+        void onPointerButton(Pointer.Button button, boolean pressed);
+        void onKey(int evdev, boolean pressed);
+    }
+
+    private volatile InputSink inputSink;
+
+    public void setInputSink(InputSink sink) {
+        inputSink = sink;
+    }
+
+    public boolean hasInputSink() {
+        return inputSink != null;
+    }
+
+    private void sinkPointerMove() {
+        InputSink sink = inputSink;
+        if (sink != null) sink.onPointerMove(pointer.getX(), pointer.getY());
+    }
+
+    private void sinkPointerButton(Pointer.Button button, boolean pressed) {
+        InputSink sink = inputSink;
+        if (sink != null) sink.onPointerButton(button, pressed);
+    }
+
+    private void sinkKey(XKeycode xKeycode, boolean pressed) {
+        InputSink sink = inputSink;
+        if (sink != null) sink.onKey((xKeycode.id & 0xff) - 8, pressed);
     }
 
     public RustInputBackend getRustBackend() {
@@ -90,8 +129,8 @@ public class XServer {
     }
 
     public void setRelativeMouseMovement(boolean relativeMouseMovement) {
-        cursorLocker.setEnabled(!relativeMouseMovement);
         this.relativeMouseMovement = relativeMouseMovement;
+        cursorLocker.setEnabled(!isRelativeMouseMovement());
         RustInputBackend backend = rustBackend;
         if (backend != null) backend.setRelativeMouse(relativeMouseMovement);
     }
@@ -197,6 +236,7 @@ public class XServer {
             pointer.setPosition(Mathf.clamp(x, 0, screenInfo.width - 1), Mathf.clamp(y, 0, screenInfo.height - 1));
         }
         if (backend != null) backend.pointerMove(x, y);
+        sinkPointerMove();
     }
 
     public void injectPointerMoveDelta(int dx, int dy) {
@@ -208,6 +248,7 @@ public class XServer {
             if (cursorLocker == null) pointer.clampPosition();
         }
         if (backend != null) backend.pointerMoveDelta(dx, dy);
+        sinkPointerMove();
     }
 
     public void injectPointerButtonPress(Pointer.Button buttonCode) {
@@ -221,6 +262,7 @@ public class XServer {
             if (!relativeMouseMovement) backend.pointerMove(pointer.getClampedX(), pointer.getClampedY());
             backend.pointerButton(buttonCode.code(), true);
         }
+        sinkPointerButton(buttonCode, true);
     }
 
     public void injectPointerButtonRelease(Pointer.Button buttonCode) {
@@ -232,6 +274,7 @@ public class XServer {
             if (!relativeMouseMovement) backend.pointerMove(pointer.getClampedX(), pointer.getClampedY());
             backend.pointerButton(buttonCode.code(), false);
         }
+        sinkPointerButton(buttonCode, false);
     }
 
     public void injectKeyPress(XKeycode xKeycode) {
@@ -244,6 +287,7 @@ public class XServer {
             keyboard.setKeyPress(xKeycode.id, keysym);
         }
         if (backend != null) backend.key(xKeycode.id, keysym, true);
+        sinkKey(xKeycode, true);
     }
 
     public void injectKeyRelease(XKeycode xKeycode) {
@@ -252,6 +296,7 @@ public class XServer {
             keyboard.setKeyRelease(xKeycode.id);
         }
         if (backend != null) backend.key(xKeycode.id, 0, false);
+        sinkKey(xKeycode, false);
     }
 
     private void setupExtensions() {

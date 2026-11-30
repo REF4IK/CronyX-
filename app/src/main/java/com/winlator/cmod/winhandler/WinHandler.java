@@ -16,6 +16,7 @@ import com.winlator.cmod.inputcontrols.ExternalController;
 import com.winlator.cmod.inputcontrols.GamepadState;
 import com.winlator.cmod.math.Mathf;
 import com.winlator.cmod.xserver.XServer;
+import com.winlator.cmod.runtime.display.wayland.WaylandCompositor;
 
 import java.io.IOException;
 import java.net.DatagramPacket;
@@ -302,7 +303,31 @@ public class WinHandler {
         });
     }
 
+    private volatile boolean waylandMouseRouting;
+
+    public void setWaylandMouseRouting(boolean on) {
+        waylandMouseRouting = on;
+    }
+
+    private static void waylandMouseEvent(int flags, int dx, int dy, int wheelDelta) {
+        if ((flags & MouseEventFlags.MOVE) != 0) WaylandCompositor.sendPointerDelta(dx, dy);
+        if ((flags & MouseEventFlags.LEFTDOWN) != 0) WaylandCompositor.nativeSendSceneInput(3, 0x110, 1);
+        if ((flags & MouseEventFlags.LEFTUP) != 0) WaylandCompositor.nativeSendSceneInput(3, 0x110, 0);
+        if ((flags & MouseEventFlags.RIGHTDOWN) != 0) WaylandCompositor.nativeSendSceneInput(3, 0x111, 1);
+        if ((flags & MouseEventFlags.RIGHTUP) != 0) WaylandCompositor.nativeSendSceneInput(3, 0x111, 0);
+        if ((flags & MouseEventFlags.MIDDLEDOWN) != 0) WaylandCompositor.nativeSendSceneInput(3, 0x112, 1);
+        if ((flags & MouseEventFlags.MIDDLEUP) != 0) WaylandCompositor.nativeSendSceneInput(3, 0x112, 0);
+        if ((flags & MouseEventFlags.WHEEL) != 0 && wheelDelta != 0) {
+            int steps = wheelDelta > 0 ? -Math.max(1, wheelDelta / 120) : Math.max(1, -wheelDelta / 120);
+            WaylandCompositor.nativeSendSceneInput(4, steps, 0);
+        }
+    }
+
     public void mouseEvent(int flags, int dx, int dy, int wheelDelta) {
+        if (waylandMouseRouting) {
+            waylandMouseEvent(flags, dx, dy, wheelDelta);
+            return;
+        }
         if (!initReceived) return;
         addAction(() -> {
             sendData.rewind();
