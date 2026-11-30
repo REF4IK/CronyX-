@@ -32,6 +32,7 @@ import com.winlator.cmod.R
 import com.winlator.cmod.steam.ImmersiveSteamActivity
 import com.winlator.cmod.steam.SteamSocial
 import com.winlator.cmod.steam.SteamFriendAvatar
+import com.winlator.cmod.ui.components.GlassBackdropHost
 import com.winlator.cmod.ui.components.glassFieldColors
 import com.winlator.cmod.ui.theme.WinZTheme
 import com.winlator.cmod.ui.uiStr
@@ -54,8 +55,7 @@ fun SteamFriendsScreen(modifier: Modifier = Modifier, onBack: (() -> Unit)? = nu
     var draft by remember(selected) { mutableStateOf("") }
     LaunchedEffect(Unit) { SteamSocial.appEvent(context) }
     LaunchedEffect(selected) { if (selected != 0L) SteamSocial.history(context, selected) }
-    Box(modifier.fillMaxSize()) {
-        BpBackdrop()
+    GlassBackdropHost(modifier = modifier.fillMaxSize(), backdrop = { BpBackdrop() }) {
         Column(Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (selected != 0L || onBack != null) {

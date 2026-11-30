@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,16 +35,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import com.winlator.cmod.ui.components.GlassDialog as Dialog
 import androidx.compose.ui.window.DialogProperties
 
 /**
- * Стеклянная система в стиле GameHub: полупрозрачные панели со светящейся
- * гранью, сгруппированные строки с разделителями, синий акцент.
- *
- * Стекло строится из альфы поверх фона/обоев, поэтому настоящеё размытия
- * не требуется: под обоями (ThemePrefs.UI_WALLPAPER + UI_WALLPAPER_BLUR)
- * панели просвечивают сами.
+ * Общие стеклянные компоненты: Vitro размывает и преломляет подложку,
+ * а содержимое панели остаётся чётким. Без доступной подложки используется
+ * непрозрачная поверхность, сохраняющая читаемость.
  */
 object GlassTokens {
     /** Радиус большой карточки. 26dp по референсу. */
@@ -79,6 +78,17 @@ fun glassIsDark(): Boolean = MaterialTheme.colorScheme.background.luminance() < 
  * совпадают с границами карточки, поэтому последняя уходит под её рамку.
  */
 val LocalGlassGrouped = compositionLocalOf { false }
+
+/** Включается только у панелей пилота: внутренние контролы используют её материал. */
+internal val LocalGlassControlOverlay = staticCompositionLocalOf { false }
+
+@Composable
+private fun Modifier.glassControlPanel(shape: Shape, tint: Color? = null): Modifier {
+    if (!LocalGlassControlOverlay.current) return glassPanel(shape, tint = tint)
+    val fill = tint?.copy(alpha = tint.alpha * 0.82f)
+        ?: if (glassIsDark()) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.03f)
+    return clip(shape).background(fill).border(glassBorder(), shape)
+}
 
 /**
  * Стеклянная заливка: вертикальный градиент от более светлой грани к телу.
@@ -135,30 +145,69 @@ fun GlassSurface(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(GlassTokens.CardRadius),
     padded: Boolean = false,
+    lightweightControls: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     CompositionLocalProvider(
         LocalGlassGrouped provides true,
+        LocalGlassControlOverlay provides lightweightControls,
         // Card сам подставлял contentColor, а голый background — нет, поэтому
         // Text без явного цвета наследовал неопределённый цвет и был почти чёрным.
         LocalContentColor provides glassTitleColor(),
     ) {
         Column(
             modifier = modifier
-                // clip = false обязателен: при клипе HWUI обрезает подъёмность
-                // границами слоя, и тень рисуется ВНУТРИ карточки квадратной полосой.
-                .shadow(10.dp, shape, clip = false)
-                .clip(shape)
-                // Непрозрачная база под стекло. Без неё полупрозрачная заливка
-                // пропускает наружную тень насквозь, и прямоугольник тени
-                // проступает внутри карточки — это и был «квадрат».
-                .background(glassSheetFill())
-                .background(glassFillBrush())
-                .border(glassBorder(), shape)
+                .glassPanel(shape, elevation = 10.dp)
                 .then(if (padded) Modifier.padding(vertical = GlassTokens.GroupPaddingV) else Modifier),
             content = content,
         )
     }
+}
+
+/** Material Card с той же раскладкой и стеклянной подложкой. */
+@Composable
+fun GlassCard(
+    modifier: Modifier = Modifier,
+    shape: Shape = CardDefaults.shape,
+    colors: CardColors = CardDefaults.cardColors(containerColor = Color.Transparent),
+    elevation: CardElevation = CardDefaults.cardElevation(),
+    border: BorderStroke? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(
+        modifier = modifier.glassPanel(shape),
+        shape = shape,
+        colors = colors,
+        elevation = elevation,
+        border = border,
+        content = content,
+    )
+}
+
+/** Кликабельный вариант сохраняет семантику и обработку нажатий M3 Card. */
+@Composable
+fun GlassCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: Shape = CardDefaults.shape,
+    colors: CardColors = CardDefaults.cardColors(containerColor = Color.Transparent),
+    elevation: CardElevation = CardDefaults.cardElevation(),
+    border: BorderStroke? = null,
+    interactionSource: MutableInteractionSource? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(
+        onClick = onClick,
+        modifier = modifier.glassPanel(shape),
+        enabled = enabled,
+        shape = shape,
+        colors = colors,
+        elevation = elevation,
+        border = border,
+        interactionSource = interactionSource,
+        content = content,
+    )
 }
 
 /**
@@ -466,9 +515,7 @@ fun GlassGlowButton(
     val shape = CircleShape
     Box(
         modifier = modifier
-            .shadow(elevation = 0.dp, shape = shape)
-            .clip(shape)
-            .background(if (enabled) accent else accent.copy(alpha = 0.38f))
+            .glassPanel(shape, tint = if (enabled) accent else accent.copy(alpha = 0.38f))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 10.dp),
     ) {
@@ -498,6 +545,7 @@ fun GlassSheetContent(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+    GlassWindowBackdrop {
     CompositionLocalProvider(
         LocalGlassGrouped provides true,
         LocalContentColor provides glassTitleColor(),
@@ -505,10 +553,7 @@ fun GlassSheetContent(
         Column(
             modifier = modifier
                 .fillMaxWidth()
-                .clip(shape)
-                .background(glassSheetFill())
-                .background(glassFillBrush())
-                .border(glassBorder(), shape)
+                .glassPanel(shape, prominent = true, useScene = true)
                 // Лист без скролла и без нижнего инсета обрезается и уезжает
                 // под системную навигацию, когда пунктов много.
                 .windowInsetsPadding(WindowInsets.navigationBars)
@@ -517,6 +562,7 @@ fun GlassSheetContent(
                 .verticalScroll(rememberScrollState()),
             content = content,
         )
+    }
     }
 }
 
@@ -539,10 +585,7 @@ fun GlassPill(
     ) {
         Row(
             modifier = modifier
-                .shadow(0.dp, shape)
-                .clip(shape)
-                .background(glassFillBrush())
-                .border(glassBorder(), shape)
+                .glassControlPanel(shape)
                 .clickable(enabled = enabled, onClick = onClick)
                 .padding(contentPadding),
             verticalAlignment = Alignment.CenterVertically,
@@ -570,9 +613,7 @@ fun GlassSolidPill(
     ) {
         Row(
             modifier = modifier
-                .shadow(0.dp, shape)
-                .clip(shape)
-                .background(if (enabled) accent else accent.copy(alpha = 0.38f))
+                .glassControlPanel(shape, tint = if (enabled) accent else accent.copy(alpha = 0.38f))
                 .clickable(enabled = enabled, onClick = onClick)
                 .padding(contentPadding),
             verticalAlignment = Alignment.CenterVertically,
@@ -671,10 +712,7 @@ fun GlassPillButton(
     Row(
         modifier
             .fillMaxWidth()
-            .shadow(0.dp, shape)
-            .clip(shape)
-            .background(glassFillBrush())
-            .border(glassBorder(), shape)
+            .glassPanel(shape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 16.dp, horizontal = GlassTokens.RowPaddingH),
         verticalAlignment = Alignment.CenterVertically,
@@ -864,16 +902,19 @@ fun GlassAlertDialog(
     modifier: Modifier = Modifier,
     confirmEnabled: Boolean = true,
     dismissEnabled: Boolean = true,
+    captureUnderlay: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false),
+        captureUnderlay = captureUnderlay,
     ) {
         Surface(
-            modifier = modifier.fillMaxWidth().padding(16.dp),
+            modifier = modifier.fillMaxWidth().padding(16.dp)
+                .glassPanel(RoundedCornerShape(GlassTokens.CardRadius), prominent = true, useScene = true),
             shape = RoundedCornerShape(GlassTokens.CardRadius),
-            color = glassSheetFill(),
+            color = Color.Transparent,
             contentColor = glassTitleColor(),
             border = glassCardBorder(),
         ) {

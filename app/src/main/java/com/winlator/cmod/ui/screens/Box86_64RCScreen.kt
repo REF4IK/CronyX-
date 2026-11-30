@@ -3,6 +3,7 @@ package com.winlator.cmod.ui.screens
 import com.winlator.cmod.ui.components.GlassSectionHeader
 import com.winlator.cmod.ui.components.GlassSwitch
 import com.winlator.cmod.ui.components.GlassSolidPill
+import com.winlator.cmod.ui.components.GlassCard
 import com.winlator.cmod.ui.components.glassCardFill
 import com.winlator.cmod.ui.components.glassCardBorder
 import com.winlator.cmod.ui.components.glassTitleColor
@@ -251,7 +252,7 @@ private fun RCScreenMain(
     ) {
         // ---- Profile Selector Card ----
         GlassSectionHeader(title = stringResource(R.string.profile))
-        Card(
+        GlassCard(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
             shape = RoundedCornerShape(GlassTokens.CardRadius),
@@ -562,7 +563,7 @@ private fun GroupListItemCard(
     onDelete: () -> Unit,
     onDuplicate: () -> Unit,
 ) {
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
         shape = RoundedCornerShape(GlassTokens.CardRadius),
@@ -799,7 +800,7 @@ private fun ProcessItemCard(
     var refreshVarsKey by remember { mutableStateOf(0) }
     val varList = remember(refreshVarsKey) { item.varMap.entries.toList() }
 
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
         shape = RoundedCornerShape(GlassTokens.CardRadius),

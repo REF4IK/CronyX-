@@ -41,8 +41,11 @@ import com.winlator.cmod.core.AppUtils
 import com.winlator.cmod.core.FileUtils
 import com.winlator.cmod.ui.navigation.Screen
 import com.winlator.cmod.ui.components.GlassSheetContent
+import com.winlator.cmod.ui.components.GlassBackdropHost
+import com.winlator.cmod.ui.components.GlassSceneContent
 import com.winlator.cmod.ui.components.UpdateCheckDialog
 import com.winlator.cmod.ui.components.glassIsDark
+import com.winlator.cmod.ui.components.glassPanel
 import com.winlator.cmod.ui.components.glassFillBrush
 import com.winlator.cmod.ui.components.glassSheetFill
 import com.winlator.cmod.ui.components.glassTitleColor
@@ -51,6 +54,7 @@ import com.winlator.cmod.ui.components.glassAccent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -336,6 +340,12 @@ fun WinlatorApp(
         Box(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
+                // Preserve navigation/form state, but do not record a fully covered screen.
+                modifier = Modifier.drawWithContent {
+                    if (!showGPUPerformance && !showDriverStore && !showInstalledComponents &&
+                        !showContainerEdit && !showImportGame && !showShortcutSettings
+                    ) drawContent()
+                },
                 containerColor = Color.Transparent,
                 topBar = {
                     if (!hideTopBarBySteamInfo && currentScreen != Screen.BigPicture) {
@@ -407,7 +417,7 @@ fun WinlatorApp(
                 },
             ) { padding ->
                 val layoutDirection = LocalLayoutDirection.current
-                Box(
+                GlassSceneContent(
                     modifier = Modifier
                         .fillMaxSize()
                         // Плавающая панель не резервирует полосу под собой:
@@ -693,7 +703,7 @@ private fun OverlayBackdrop(
     val wpOffX by preferences.observeFloat(com.winlator.cmod.ui.screens.wallpaperOffsetXKey(wpLandscape), 0f)
     val wpOffY by preferences.observeFloat(com.winlator.cmod.ui.screens.wallpaperOffsetYKey(wpLandscape), 0f)
 
-    Box(Modifier.fillMaxSize()) {
+    GlassBackdropHost(backdrop = {
         if (wpPath.isNotEmpty()) {
             com.winlator.cmod.ui.screens.WallpaperLayer(
                 path = wpPath,
@@ -708,8 +718,7 @@ private fun OverlayBackdrop(
         } else {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = 1f)))
         }
-        content()
-    }
+    }, content = content)
 }
 
 
@@ -737,11 +746,7 @@ private fun GlassBottomNavBar(
             .windowInsetsPadding(WindowInsets.navigationBars)
             // Плавающая капсула: отступы от краёв экрана и системного нав-бара.
             .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)
-            .clip(CircleShape)
-            // Непрозрачная база: просвечивать под панелью не должно.
-            .background(glassSheetFill())
-            .background(glassFillBrush())
-            .border(glassBorder(), CircleShape),
+            .glassPanel(CircleShape, prominent = true, useScene = true),
     ) {
         Row(
             modifier = Modifier

@@ -51,7 +51,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import com.winlator.cmod.ui.components.GlassDialog as Dialog
 import androidx.core.content.FileProvider
 import com.winlator.cmod.MainActivity
 import com.winlator.cmod.R

@@ -79,10 +79,10 @@ import com.winlator.cmod.steam.rememberSteamUserSnapshot
 import com.winlator.cmod.steam.sortSteamLibrary
 import com.winlator.cmod.steam.steamSortLabel
 import com.winlator.cmod.steam.steamStatusText
+import com.winlator.cmod.ui.components.GlassBackdropHost
+import com.winlator.cmod.ui.components.GlassSceneContent
 import com.winlator.cmod.ui.library.LibraryItem
 import com.winlator.cmod.ui.uiStr
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -133,15 +133,14 @@ fun SteamMainScreen(
     val clock = rememberClockText()
     val backdropId = remember(apps) { apps.firstOrNull()?.let { SteamLibrary.appId(it.shortcutPath) } ?: 0 }
     val backdrop = rememberSteamArtBitmap(backdropId, "hero")
-    val hazeState = remember { HazeState() }
 
     BackHandler(enabled = overlay != 0 || tab != 0) {
         if (overlay != 0) overlay = 0 else tab = 0
     }
 
-    Box(Modifier.fillMaxSize()) {
-        SteamBackdrop(backdrop)
-        Column(Modifier.fillMaxSize().hazeSource(hazeState)) {
+    GlassBackdropHost(captureContent = false, backdrop = { SteamBackdrop(backdrop) }) {
+        GlassSceneContent(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
             val hasHeader = searchOpen || state.restoring || (!state.signedIn && state.savedAccount) ||
                 (state.signedIn && state.libraryLoading) || state.libraryError.isNotEmpty()
             if (hasHeader) Column(Modifier.padding(top = 56.dp)) {
@@ -225,6 +224,8 @@ fun SteamMainScreen(
                 }
             }
         }
+        }
+        Box(Modifier.fillMaxSize()) {
         BpTopControls(
             clock = clock,
             avatarHash = avatarHash,
@@ -246,8 +247,8 @@ fun SteamMainScreen(
                 if (index == 4) overlay = 2 else { tab = index; overlay = 0 }
             },
             modifier = Modifier.align(Alignment.BottomCenter),
-            hazeState = hazeState,
         )
+        }
     }
 }
 

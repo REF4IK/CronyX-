@@ -348,6 +348,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private String waylandLibraryName;
     private volatile boolean waylandStartupFailed;
     private boolean waylandFallbackAttempted;
+    private boolean waylandGameSurfacePresent;
+    private String waylandGameGpuName;
 
     private InputControlsView inputControlsView;
 
@@ -369,7 +371,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     private ImageFs imageFs;
 
-    private FrameRating frameRating = null;
+    private volatile FrameRating frameRating = null;
 
     private FpsCounterConfig fpsCounterConfig;
 
@@ -3053,11 +3055,15 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
             if (frameRating == null) return;
 
-            syncFrameRatingWithExistingWindows();
-
-
-
-            boolean shouldShow = frameRatingWindowId != -1;
+            boolean shouldShow;
+            if (waylandMode) {
+                shouldShow = waylandGameSurfacePresent;
+                frameRating.setRenderer("Wayland");
+                frameRating.setGpuName(waylandGameGpuName);
+            } else {
+                syncFrameRatingWithExistingWindows();
+                shouldShow = frameRatingWindowId != -1;
+            }
 
             if (shouldShow) {
 
@@ -4575,13 +4581,19 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
                 @Override
                 public void onGameSurface(boolean present, String gpuName) {
+                    waylandGameSurfacePresent = present;
+                    waylandGameGpuName = present ? gpuName : null;
                     appWindowStarted = present;
+                    if (frameRating != null) frameRating.reset();
                     updateFpsCounterVisibility();
                 }
 
                 @Override
                 public void onGameFrame() {
-                    if (frameRating != null) frameRating.post(frameRating::update);
+                    final FrameRating rating = frameRating;
+                    if (rating != null) rating.post(() -> {
+                        if (waylandMode && waylandGameSurfacePresent && frameRating == rating) rating.update();
+                    });
                 }
 
                 @Override

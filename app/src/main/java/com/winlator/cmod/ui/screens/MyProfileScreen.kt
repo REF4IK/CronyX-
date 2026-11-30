@@ -9,6 +9,7 @@ import com.winlator.cmod.ui.components.glassAccent
 import androidx.compose.ui.graphics.Color
 import com.winlator.cmod.ui.components.GlassPill
 import com.winlator.cmod.ui.components.GlassSolidPill
+import com.winlator.cmod.ui.components.GlassCard
 import com.winlator.cmod.ui.components.glassCardFill
 import com.winlator.cmod.ui.components.glassCardBorder
 import com.winlator.cmod.ui.components.glassTitleColor
@@ -429,7 +430,7 @@ fun MyProfileScreen() {
 private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     // Референс: название секции стоит НАД карточкой, а не внутри неё.
     GlassSectionHeader(title = title)
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
         shape = RoundedCornerShape(GlassTokens.CardRadius),

@@ -24,7 +24,6 @@ fun SteamBigPictureApp(initialDetailId: Int, initialTab: Int, onExit: () -> Unit
     var mainAction by remember { mutableIntStateOf(0) }
     BackHandler(enabled = detailId == 0 && !account) { onExit() }
     Box(Modifier.fillMaxSize()) {
-        BpBackdrop()
         when {
             account -> SteamAccountScreen(
                 onBack = { account = false },

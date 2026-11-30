@@ -10,6 +10,7 @@ import com.winlator.cmod.ui.components.glassFieldColors
 import com.winlator.cmod.ui.components.GlassTokens
 import com.winlator.cmod.ui.components.GlassPill
 import com.winlator.cmod.ui.components.GlassSolidPill
+import com.winlator.cmod.ui.components.GlassCard
 import com.winlator.cmod.ui.components.glassCardFill
 import com.winlator.cmod.ui.components.glassSheetFill
 import com.winlator.cmod.ui.components.glassTitleColor
@@ -20,7 +21,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.ui.window.Dialog
+import com.winlator.cmod.ui.components.GlassDialog as Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -439,7 +440,7 @@ private fun CatalogPanel(
                 shape = GlassFieldShape,
                 colors = glassFieldColors(),
             )
-            Card(
+            GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
                 shape = RoundedCornerShape(GlassTokens.CardRadius),
@@ -480,7 +481,7 @@ private fun CatalogPanel(
         } else {
             LazyColumn(modifier = modifier, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(visible, key = { it.key }) { g ->
-                    Card(
+                    GlassCard(
                         onClick = { onGameClick(g) },
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
@@ -610,7 +611,7 @@ private fun DevicePanel(
                     val dateFmt = remember { SimpleDateFormat("dd.MM.yy", Locale.getDefault()) }
                     shown.forEach { entry ->
                         val match = deviceMatcher.match(entry.device, entry.soc)
-                        Card(
+                        GlassCard(
                             onClick = { onEntryClick(entry) },
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
@@ -755,7 +756,7 @@ private fun ConfigDetailDialog(
 
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     // Provenance card
-                    Card(
+                    GlassCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
                         shape = RoundedCornerShape(GlassTokens.CardRadius),
@@ -803,7 +804,7 @@ private fun ConfigDetailDialog(
                     }
 
                     // Settings card
-                    Card(
+                    GlassCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
                         shape = RoundedCornerShape(GlassTokens.CardRadius),
@@ -870,7 +871,7 @@ private fun ConfigDetailDialog(
                     }
 
                     // Social card
-                    Card(
+                    GlassCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
                         shape = RoundedCornerShape(GlassTokens.CardRadius),
@@ -1010,7 +1011,7 @@ private fun ConfigDetailDialog(
 
                     // Comments card
                     if (!entry.sha.isNullOrBlank()) {
-                        Card(
+                        GlassCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
                             shape = RoundedCornerShape(GlassTokens.CardRadius),

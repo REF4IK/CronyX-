@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import com.winlator.cmod.core.MmkvPreferences
 import com.winlator.cmod.ui.screens.FolderPickerScreen
 import com.winlator.cmod.ui.theme.WinlatorTheme
+import com.winlator.cmod.ui.components.AppGlassBackdrop
 import java.io.File
 
 /**
@@ -61,14 +62,16 @@ class CustomFilePickerActivity : ComponentActivity() {
         setContent {
             val prefs = MmkvPreferences()
             WinlatorTheme(darkTheme = prefs.getBoolean("dark_mode", false)) {
-                FolderPickerScreen(
-                    initialDir = initialDir,
-                    onBack = { finish() },
-                    onPick = { dir ->
-                        setResult(RESULT_OK, android.content.Intent().putExtra(EXTRA_SELECTED_DIRECTORY, dir.absolutePath))
-                        finish()
-                    },
-                )
+                AppGlassBackdrop {
+                    FolderPickerScreen(
+                        initialDir = initialDir,
+                        onBack = { finish() },
+                        onPick = { dir ->
+                            setResult(RESULT_OK, android.content.Intent().putExtra(EXTRA_SELECTED_DIRECTORY, dir.absolutePath))
+                            finish()
+                        },
+                    )
+                }
             }
         }
     }

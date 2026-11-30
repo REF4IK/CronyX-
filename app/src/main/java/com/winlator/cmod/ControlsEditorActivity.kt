@@ -9,6 +9,7 @@ import com.winlator.cmod.core.MmkvPreferences
 import com.winlator.cmod.ui.screens.ControlsEditorScreen
 import com.winlator.cmod.ui.theme.ThemePrefs
 import com.winlator.cmod.ui.theme.WinlatorTheme
+import com.winlator.cmod.ui.components.AppGlassBackdrop
 
 class ControlsEditorActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -24,10 +25,12 @@ class ControlsEditorActivity : AppCompatActivity() {
                 isSystemInDarkTheme(),
             )
             WinlatorTheme(darkTheme = darkMode) {
-                ControlsEditorScreen(
-                    profileId = profileId,
-                    onExit = { finish() },
-                )
+                AppGlassBackdrop {
+                    ControlsEditorScreen(
+                        profileId = profileId,
+                        onExit = { finish() },
+                    )
+                }
             }
         }
     }

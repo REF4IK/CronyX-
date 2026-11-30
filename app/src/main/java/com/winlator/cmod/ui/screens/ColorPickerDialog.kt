@@ -1,6 +1,7 @@
 package com.winlator.cmod.ui.screens
 
 import com.winlator.cmod.ui.components.GlassSolidPill
+import com.winlator.cmod.ui.components.GlassCard
 import com.winlator.cmod.ui.components.glassCardFill
 import com.winlator.cmod.ui.components.glassCardBorder
 import com.winlator.cmod.ui.components.GlassTokens
@@ -24,7 +25,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import com.winlator.cmod.ui.components.GlassDialog as Dialog
 
 /**
  * Свободный выбор цвета (HSV): полосы Hue / Saturation / Brightness + hex-поле.
@@ -55,7 +56,7 @@ fun ColorPickerDialog(
     }
 
     Dialog(onDismissRequest = onDismiss) {
-        Card(
+        GlassCard(
             shape = RoundedCornerShape(GlassTokens.CardRadius),
             colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = MaterialTheme.colorScheme.onSurface),
             border = glassCardBorder(),

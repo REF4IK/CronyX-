@@ -2,9 +2,9 @@ package com.winlator.cmod.ui.screens
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -16,7 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import com.winlator.cmod.ui.components.GlassDialog as Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.winlator.cmod.R
 import com.winlator.cmod.core.EnvVars
@@ -25,6 +25,7 @@ import com.winlator.cmod.ui.components.GlassSolidPill
 import com.winlator.cmod.ui.components.GlassFieldShape
 import com.winlator.cmod.ui.components.GlassTokens
 import com.winlator.cmod.ui.components.glassCardBorder
+import com.winlator.cmod.ui.components.GlassCard
 import com.winlator.cmod.ui.components.glassCardFill
 import com.winlator.cmod.ui.components.glassFieldColors
 import com.winlator.cmod.ui.components.glassSheetFill
@@ -107,14 +108,13 @@ fun UserEnvVarsDialog(prefix: String, onDismiss: () -> Unit) {
                             modifier = Modifier.padding(16.dp)
                         )
                     } else {
-                        Column(
+                        LazyColumn(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState()),
+                                .fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            vars.forEachIndexed { index, (name, value) ->
-                                Card(
+                            itemsIndexed(vars) { index, (name, value) ->
+                                GlassCard(
                                     Modifier
                                         .fillMaxWidth()
                                         .clickable {

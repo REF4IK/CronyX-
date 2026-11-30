@@ -1,0 +1,44 @@
+plugins {
+    // AGP is supplied by the existing root android.application plugin (8.1.1).
+    id 'com.android.library'
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+}
+
+android {
+    namespace 'io.github.itshedimisawi.vitro'
+    compileSdk 34
+
+    defaultConfig {
+        minSdk 26
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    buildFeatures {
+        compose true
+    }
+
+    composeOptions {
+        // Live-edit literal lookups sit in every renderer loop in debug builds.
+        useLiveLiterals = false
+    }
+}
+
+dependencies {
+    api platform("androidx.compose:compose-bom:${libs.versions.composeBom.get()}")
+    api 'androidx.compose.ui:ui'
+    api 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.animation:animation-core'
+    implementation 'androidx.annotation:annotation:1.8.1'
+    implementation libs.kotlinx.coroutines.android
+
+    testImplementation 'junit:junit:4.13.2'
+}

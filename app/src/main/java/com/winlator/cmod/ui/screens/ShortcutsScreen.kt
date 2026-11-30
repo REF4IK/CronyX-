@@ -11,6 +11,8 @@ import com.winlator.cmod.ui.components.GlassChip
 import com.winlator.cmod.ui.components.GlassSurface
 import com.winlator.cmod.ui.components.GlassTokens
 import com.winlator.cmod.ui.components.glassCardBorder
+import com.winlator.cmod.ui.components.GlassCard
+import com.winlator.cmod.ui.components.GlassBackdropHost
 import com.winlator.cmod.ui.components.glassCardFill
 import com.winlator.cmod.ui.components.glassDescColor
 import com.winlator.cmod.ui.components.glassTitleColor
@@ -33,7 +35,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
+import com.winlator.cmod.ui.components.GlassDialog as Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.pager.HorizontalPager
@@ -638,7 +640,7 @@ private fun ShortcutCard(
     }
     val gameInfo = rememberGameInfo(shortcut)
     var showGameInfo by remember(shortcut) { mutableStateOf(false) }
-    Card(
+    GlassCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 4.dp)
@@ -1530,6 +1532,13 @@ fun SteamInfoDialog(
         }
     }
 
+    // Отдельный источник стекла скрывает карточки списка ярлыков под этим экраном.
+    GlassBackdropHost(
+        captureContent = false,
+        backdrop = {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = 1f)))
+        },
+    ) {
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
@@ -2156,6 +2165,8 @@ fun SteamInfoDialog(
                 }
             }
         }
+
+    } // Локальная подложка не захватывает меню ярлыков под экраном игры.
 
     activeFullScreenScreenshotIndex?.let { startIndex ->
         val pagerState = rememberPagerState(

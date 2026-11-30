@@ -20,14 +20,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -37,6 +36,7 @@ import androidx.preference.PreferenceManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.border
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.winlator.cmod.ui.components.UpdateCheckDialog
 
@@ -59,7 +59,7 @@ fun SettingsScreen(
     onReinstallImageFs: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
-    val prefs = preferences ?: MmkvPreferences()
+    val prefs = remember(preferences) { preferences ?: MmkvPreferences() }
 
     fun saveBool(key: String, value: Boolean) { prefs.edit().putBoolean(key, value).apply() }
     fun saveInt(key: String, value: Int) { prefs.edit().putInt(key, value).apply() }
@@ -221,15 +221,14 @@ fun SettingsScreen(
     fun gyroButtonLabel(v: Int) = gyroButtonOptions.firstOrNull { it.first == v }?.second ?: "L1"
 
     // ---- UI ----
-    Box(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
+    Box(Modifier.fillMaxSize().drawWithContent { if (!showCustomization) drawContent() }) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // 2. Общие
-            SectionHeader(stringResource(com.winlator.cmod.R.string.general), Icons.Filled.Palette)
-            SettingsCard {
+            settingsSection("general", { SectionHeader(stringResource(com.winlator.cmod.R.string.general), Icons.Filled.Palette) }) {
                 SettingsClickRow(
                     icon = Icons.Filled.Language,
                     title = stringResource(com.winlator.cmod.R.string.language),
@@ -246,8 +245,7 @@ fun SettingsScreen(
             }
 
             // 3. Shortcuts
-            SectionHeader(stringResource(com.winlator.cmod.R.string.shortcut_settings), Icons.Filled.Shortcut)
-            SettingsCard {
+            settingsSection("shortcuts", { SectionHeader(stringResource(com.winlator.cmod.R.string.shortcut_settings), Icons.Filled.Shortcut) }) {
                 SettingsClickRow(
                     icon = Icons.Filled.Folder,
                     title = stringResource(com.winlator.cmod.R.string.frontend_export_path),
@@ -257,8 +255,7 @@ fun SettingsScreen(
             }
 
             // 4. Frame Generation
-            SectionHeader(stringResource(com.winlator.cmod.R.string.frame_generation), Icons.Filled.Speed)
-            SettingsCard {
+            settingsSection("frame-generation", { SectionHeader(stringResource(com.winlator.cmod.R.string.frame_generation), Icons.Filled.Speed) }) {
                 SettingsClickRow(
                     icon = Icons.Filled.Memory,
                     title = stringResource(com.winlator.cmod.R.string.lossless_scaling_dll),
@@ -274,8 +271,7 @@ fun SettingsScreen(
             }
 
             // 5. XServer
-            SectionHeader(stringResource(com.winlator.cmod.R.string.xserver_section), Icons.Filled.DesktopWindows)
-            SettingsCard {
+            settingsSection("xserver", { SectionHeader(stringResource(com.winlator.cmod.R.string.xserver_section), Icons.Filled.DesktopWindows) }) {
                 SettingsClickRow(
                     icon = Icons.Filled.Mouse,
                     title = stringResource(com.winlator.cmod.R.string.cursor_speed),
@@ -316,8 +312,7 @@ fun SettingsScreen(
             }
 
             // 6. GPU Performance
-            SectionHeader(stringResource(com.winlator.cmod.R.string.gpu_performance_section), Icons.Filled.Memory)
-            SettingsCard {
+            settingsSection("gpu-performance", { SectionHeader(stringResource(com.winlator.cmod.R.string.gpu_performance_section), Icons.Filled.Memory) }) {
                 SettingsButtonRow(
                     icon = Icons.Filled.Speed,
                     title = stringResource(com.winlator.cmod.R.string.configure_gpu_performance),
@@ -326,8 +321,7 @@ fun SettingsScreen(
             }
 
             // 7. Adreno Turbo
-            SectionHeader(stringResource(com.winlator.cmod.R.string.adreno_turbo), Icons.Filled.FlashOn)
-            SettingsCard {
+            settingsSection("adreno-turbo", { SectionHeader(stringResource(com.winlator.cmod.R.string.adreno_turbo), Icons.Filled.FlashOn) }) {
                 SettingsCheckRow(
                     icon = Icons.Filled.FlashOn,
                     title = stringResource(com.winlator.cmod.R.string.max_gpu_frequency),
@@ -350,8 +344,7 @@ fun SettingsScreen(
             }
 
             // 8. Gyro
-            SectionHeader(stringResource(com.winlator.cmod.R.string.gyro_settings), Icons.Filled.RotateRight)
-            SettingsCard {
+            settingsSection("gyro", { SectionHeader(stringResource(com.winlator.cmod.R.string.gyro_settings), Icons.Filled.RotateRight) }) {
                 SettingsCheckRow(
                     icon = Icons.Filled.GpsFixed,
                     title = stringResource(com.winlator.cmod.R.string.enable_gyroscope),
@@ -381,8 +374,7 @@ fun SettingsScreen(
             }
 
             // 9. Логи
-            SectionHeader(stringResource(com.winlator.cmod.R.string.logs), Icons.Filled.BugReport)
-            SettingsCard {
+            settingsSection("logs", { SectionHeader(stringResource(com.winlator.cmod.R.string.logs), Icons.Filled.BugReport) }) {
                 SettingsCheckRow(
                     icon = Icons.Filled.Code,
                     title = stringResource(com.winlator.cmod.R.string.wine_debug),
@@ -399,8 +391,7 @@ fun SettingsScreen(
             }
 
             // 10. Game Controller
-            SectionHeader(stringResource(com.winlator.cmod.R.string.game_controller), Icons.Filled.Gamepad)
-            SettingsCard {
+            settingsSection("controller", { SectionHeader(stringResource(com.winlator.cmod.R.string.game_controller), Icons.Filled.Gamepad) }) {
                 SettingsClickRow(
                     icon = Icons.Filled.Tune,
                     title = stringResource(com.winlator.cmod.R.string.trigger_type),
@@ -423,8 +414,7 @@ fun SettingsScreen(
             }
 
             // Звук (после Game Controller)
-            SectionHeader(stringResource(com.winlator.cmod.R.string.sound_audio), Icons.Filled.MusicNote)
-            SettingsCard {
+            settingsSection("audio", { SectionHeader(stringResource(com.winlator.cmod.R.string.sound_audio), Icons.Filled.MusicNote) }) {
                 SettingsClickRow(
                     icon = Icons.Filled.LibraryMusic,
                     title = stringResource(com.winlator.cmod.R.string.midi_soundfont),
@@ -450,8 +440,7 @@ fun SettingsScreen(
             }
 
             // 10.5. Box64 / FEX пользовательские переменные
-            SectionHeader("Box64 / FEX " + stringResource(com.winlator.cmod.R.string.environment_variables).lowercase(), Icons.Filled.Tune)
-            SettingsCard {
+            settingsSection("environment", { SectionHeader("Box64 / FEX " + stringResource(com.winlator.cmod.R.string.environment_variables).lowercase(), Icons.Filled.Tune) }) {
                 SettingsClickRow(
                     icon = Icons.Filled.Code,
                     title = "Box64 " + stringResource(com.winlator.cmod.R.string.environment_variables).lowercase(),
@@ -468,8 +457,7 @@ fun SettingsScreen(
             }
 
             // 11. Experimental
-            SectionHeader(stringResource(com.winlator.cmod.R.string.experimental), Icons.Filled.Science)
-            SettingsCard {
+            settingsSection("experimental", { SectionHeader(stringResource(com.winlator.cmod.R.string.experimental), Icons.Filled.Science) }) {
                 SettingsCheckRow(
                     icon = Icons.Filled.FolderShared,
                     title = stringResource(com.winlator.cmod.R.string.file_provider),
@@ -497,8 +485,7 @@ fun SettingsScreen(
             }
 
             // 12. ImageFs
-            SectionHeader(stringResource(com.winlator.cmod.R.string.imagefs), Icons.Filled.Storage)
-            SettingsCard {
+            settingsSection("imagefs", { SectionHeader(stringResource(com.winlator.cmod.R.string.imagefs), Icons.Filled.Storage) }) {
                 SettingsButtonRow(
                     icon = Icons.Filled.Build,
                     title = stringResource(com.winlator.cmod.R.string.reinstall_imagefs),
@@ -519,8 +506,7 @@ fun SettingsScreen(
             }
 
             // 13. Updates
-            SectionHeader(stringResource(com.winlator.cmod.R.string.update_section), Icons.Filled.SystemUpdate)
-            SettingsCard {
+            settingsSection("updates", { SectionHeader(stringResource(com.winlator.cmod.R.string.update_section), Icons.Filled.SystemUpdate) }) {
                 SettingsButtonRow(
                     icon = Icons.Filled.SystemUpdate,
                     title = stringResource(com.winlator.cmod.R.string.update_check),
@@ -556,7 +542,7 @@ fun SettingsScreen(
                 )
             }
 
-            Spacer(Modifier.height(88.dp))
+            item(key = "bottom-space", contentType = "spacer") { Spacer(Modifier.height(88.dp)) }
         }
 
         // FAB - подтверждение сохранения (как BTConfirm в оригинале)
@@ -756,6 +742,20 @@ fun SettingsScreen(
 
 // ---- Вспомогательные Composable ----
 
+private fun LazyListScope.settingsSection(
+    key: String,
+    header: @Composable () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    // Prefetch the card together with its header, before either enters the viewport.
+    item(key = key, contentType = "settings-section") {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            header()
+            SettingsCard(content)
+        }
+    }
+}
+
 @Composable
 private fun SectionHeader(title: String, icon: ImageVector) {
     Row(
@@ -770,9 +770,11 @@ private fun SectionHeader(title: String, icon: ImageVector) {
 
 @Composable
 private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    GlassSurface(modifier = Modifier.fillMaxWidth()) {
-        Column(content = content)
-    }
+    GlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        lightweightControls = true,
+        content = content,
+    )
 }
 
 @Composable

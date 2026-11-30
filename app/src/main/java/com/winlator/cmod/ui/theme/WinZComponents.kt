@@ -12,7 +12,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import com.winlator.cmod.ui.components.GlassDialog as Dialog
+import com.winlator.cmod.ui.components.glassPanel
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 
@@ -46,8 +47,8 @@ val DialogScrimColor = Color.Black.copy(alpha = 0.5f)
     LaunchedEffect(Unit) { entered = true }
     val alpha by animateFloatAsState(if (entered) 1f else 0f, WinZMotion.enter(160), label = "dialogAlpha")
     val scale by animateFloatAsState(if (entered) 1f else .96f, WinZMotion.enter(160), label = "dialogScale")
-    Surface(modifier.widthIn(max = if (isCompactDialogHeight()) 560.dp else 420.dp).graphicsLayer { this.alpha = alpha; scaleX = scale; scaleY = scale },
-        shape = WinZShapes.Large, color = MaterialTheme.colorScheme.surface,
+    Surface(modifier.widthIn(max = if (isCompactDialogHeight()) 560.dp else 420.dp).graphicsLayer { this.alpha = alpha; scaleX = scale; scaleY = scale }.glassPanel(WinZShapes.Large, prominent = true),
+        shape = WinZShapes.Large, color = Color.Transparent,
         border = BorderStroke(1.dp, hairlineColor())) {
         Column(Modifier.padding(20.dp), content = content)
     }

@@ -44,14 +44,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.winlator.cmod.R
 import com.winlator.cmod.ui.components.glassBorder
 import com.winlator.cmod.ui.components.glassFillBrush
+import com.winlator.cmod.ui.components.glassPanel
 import com.winlator.cmod.ui.components.glassSheetFill
 import com.winlator.cmod.ui.uiStr
 import kotlinx.coroutines.delay
@@ -118,8 +116,8 @@ fun BpBackdrop(modifier: Modifier = Modifier) {
 }
 
 /**
- * Стеклянная карточка CronyX: тёмная полупрозрачная база, градиентная грань,
- * тонкая рамка и тень. Всё содержимое — обычный Column.
+ * Стеклянная карточка CronyX: Vitro поверх фона текущего экрана.
+ * hazeState оставлен для совместимости вызовов; размытие выполняет glassPanel.
  */
 @Composable
 fun BpGlassPanel(
@@ -127,28 +125,13 @@ fun BpGlassPanel(
     shape: Shape = RoundedCornerShape(26.dp),
     tint: Color = Color.Transparent,
     hazeState: HazeState? = null,
+    useScene: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val border = glassBorder()
-    val blur = if (hazeState != null) {
-        Modifier.hazeEffect(
-            hazeState,
-            HazeStyle(
-                backgroundColor = Color(0xD90B0D12),
-                tints = listOf(HazeTint(Color.White.copy(alpha = 0.03f))),
-                blurRadius = 24.dp,
-                noiseFactor = 0f,
-            ),
-        )
-    } else Modifier
     Column(
         modifier
-            .shadow(14.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.35f), spotColor = Color.Black.copy(alpha = 0.35f))
-            .clip(shape)
-            .then(blur)
-            .then(if (hazeState == null) Modifier.background(Color(0xCC13151C)).background(glassFillBrush()) else Modifier)
-            .then(if (tint != Color.Transparent) Modifier.background(tint) else Modifier)
-            .border(border, shape),
+            .glassPanel(shape, elevation = 14.dp, useScene = useScene)
+            .then(if (tint != Color.Transparent) Modifier.background(tint) else Modifier),
         content = content,
     )
 }
@@ -365,25 +348,9 @@ fun BpBottomNav(
         modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val blur = if (hazeState != null) {
-            Modifier.hazeEffect(
-                hazeState,
-                HazeStyle(
-                    backgroundColor = Color(0x990B0B0D),
-                    tints = listOf(HazeTint(Color.White.copy(alpha = 0.05f))),
-                    blurRadius = 24.dp,
-                    noiseFactor = 0f,
-                ),
-            )
-        } else Modifier
         Row(
             Modifier.widthIn(max = 560.dp).fillMaxWidth()
-                .shadow(18.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.35f), spotColor = Color.Black.copy(alpha = 0.35f))
-                .clip(shape)
-                .then(blur)
-                .background(if (hazeState != null) SolidColor(Color.Transparent) else glassFillBrush())
-                .background(Color.Black.copy(alpha = if (hazeState != null) 0.05f else 0.16f))
-                .border(1.dp, Color.White.copy(alpha = 0.09f), shape)
+                .glassPanel(shape, elevation = 18.dp, prominent = true, useScene = true)
                 .padding(5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -462,10 +429,8 @@ fun BpTopBar(
     val shape = RoundedCornerShape(22.dp)
     Row(
         modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
-            .clip(shape)
-            .background(glassFillBrush())
+            .glassPanel(shape)
             .background(Color.Black.copy(alpha = 0.12f))
-            .border(1.dp, Color.White.copy(alpha = 0.09f), shape)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

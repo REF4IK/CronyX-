@@ -16,7 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.winlator.cmod.R
@@ -24,6 +23,7 @@ import com.winlator.cmod.container.Container
 import com.winlator.cmod.steam.SteamDialogFullscreen
 import com.winlator.cmod.steam.SteamNativeCloud
 import com.winlator.cmod.ui.components.GlassTokens
+import com.winlator.cmod.ui.components.GlassDialog as Dialog
 import com.winlator.cmod.ui.components.GlassPill
 import com.winlator.cmod.ui.components.glassCardBorder
 import com.winlator.cmod.ui.components.glassDescColor

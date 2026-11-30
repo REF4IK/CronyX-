@@ -3,6 +3,7 @@ package com.winlator.cmod.ui.screens
 import com.winlator.cmod.ui.components.GlassSectionHeader
 import com.winlator.cmod.ui.components.GlassSolidPill
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.winlator.cmod.ui.components.GlassCard
 import com.winlator.cmod.ui.components.glassCardFill
 import com.winlator.cmod.ui.components.glassCardBorder
 import com.winlator.cmod.ui.components.glassTitleColor
@@ -269,7 +270,7 @@ fun GamepadTestScreen(onBack: () -> Unit) {
     ) {
         // Device Info Card
         GlassSectionHeader(title = "Gamepad Info")
-        Card(
+        GlassCard(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
             shape = RoundedCornerShape(GlassTokens.CardRadius),
@@ -316,7 +317,7 @@ fun GamepadTestScreen(onBack: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Card(
+            GlassCard(
                 modifier = Modifier.weight(1f).padding(end = 8.dp),
                 colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
                 shape = RoundedCornerShape(GlassTokens.CardRadius),
@@ -332,7 +333,7 @@ fun GamepadTestScreen(onBack: () -> Unit) {
                     )
                 }
             }
-            Card(
+            GlassCard(
                 modifier = Modifier.weight(1f).padding(start = 8.dp),
                 colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
                 shape = RoundedCornerShape(GlassTokens.CardRadius),
@@ -352,7 +353,7 @@ fun GamepadTestScreen(onBack: () -> Unit) {
 
         // Pressed Buttons Display
         GlassSectionHeader(title = "Pressed Buttons")
-        Card(
+        GlassCard(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
             shape = RoundedCornerShape(GlassTokens.CardRadius),
@@ -369,7 +370,7 @@ fun GamepadTestScreen(onBack: () -> Unit) {
         }
 
         // Vibration Testing Card
-        Card(
+        GlassCard(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
             shape = RoundedCornerShape(GlassTokens.CardRadius),

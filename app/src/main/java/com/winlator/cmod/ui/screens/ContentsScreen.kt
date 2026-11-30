@@ -1,6 +1,7 @@
 package com.winlator.cmod.ui.screens
 
 import com.winlator.cmod.ui.components.GlassPill
+import com.winlator.cmod.ui.components.GlassCard
 import com.winlator.cmod.ui.components.glassCardFill
 import com.winlator.cmod.ui.components.glassCardBorder
 import com.winlator.cmod.ui.components.glassTitleColor
@@ -552,7 +553,7 @@ private fun ContentItemCard(
     val ctx = LocalContext.current
     val iconRes = if (profile.type == ContentProfile.ContentType.CONTENT_TYPE_WINE) R.drawable.icon_wine else R.drawable.icon_settings
     val isRemote = profile.remoteUrl != null
-    Card(
+    GlassCard(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
         shape = RoundedCornerShape(GlassTokens.CardRadius),

@@ -40,6 +40,7 @@ import com.winlator.cmod.steam.SteamCredentials
 import com.winlator.cmod.steam.SteamGames
 import com.winlator.cmod.steam.SteamLaunch
 import com.winlator.cmod.steam.SteamSettings
+import com.winlator.cmod.ui.components.GlassBackdropHost
 import com.winlator.cmod.ui.screens.ShortcutSettingsScreen
 import com.winlator.cmod.ui.uiStr
 import dev.chrisbanes.haze.HazeState
@@ -153,8 +154,7 @@ fun SteamPlaySetupDialog(id: Int, play: Boolean, hazeState: HazeState? = null, d
     ) {
         if (showShortcutSettings && existing != null) {
             BackHandler { showShortcutSettings = false }
-            Box(Modifier.fillMaxSize()) {
-                BpBackdrop()
+            GlassBackdropHost(backdrop = { BpBackdrop() }) {
                 val current = existing!!
                 ShortcutSettingsScreen(
                     shortcut = current,
@@ -171,6 +171,7 @@ fun SteamPlaySetupDialog(id: Int, play: Boolean, hazeState: HazeState? = null, d
                 shape = RoundedCornerShape(0.dp),
                 tint = BpColors.Accent.copy(alpha = 0.02f),
                 hazeState = hazeState,
+                useScene = true,
             ) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Box(Modifier.fillMaxWidth().height(132.dp)) {

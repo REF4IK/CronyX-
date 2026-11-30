@@ -24,6 +24,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "Winlator"
 include ':app'
+include ':vitro'
 if (file('novaemu').isDirectory()) {
     include ':novaemu'
 }

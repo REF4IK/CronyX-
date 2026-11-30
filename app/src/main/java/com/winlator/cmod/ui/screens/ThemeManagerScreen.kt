@@ -3,6 +3,7 @@ package com.winlator.cmod.ui.screens
 import com.winlator.cmod.ui.components.GlassSwitch
 import com.winlator.cmod.ui.components.GlassChevron
 import com.winlator.cmod.ui.components.GlassSurface
+import com.winlator.cmod.ui.components.GlassBackdropHost
 import com.winlator.cmod.ui.components.GlassTokens
 import com.winlator.cmod.ui.components.glassGroupDivider
 import android.content.SharedPreferences
@@ -79,19 +80,23 @@ fun ThemeManagerScreen(
 
     BackHandler(onBack = onBack)
 
-    // Непрозрачная подложка из обоев: вложенный экран скрывает предыдущее меню
+    // Свой источник стекла исключает панели предыдущего меню из преломления.
     val wpLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    Box(modifier = Modifier.fillMaxSize()) {
-    com.winlator.cmod.ui.screens.WallpaperLayer(
-        path = prefs.getString(com.winlator.cmod.ui.theme.ThemePrefs.UI_WALLPAPER, "") ?: "",
-        blur = prefs.getInt(com.winlator.cmod.ui.theme.ThemePrefs.UI_WALLPAPER_BLUR, 20),
-        darken = prefs.getInt(com.winlator.cmod.ui.theme.ThemePrefs.UI_WALLPAPER_DARKEN, 40),
-        scale = prefs.getFloat(com.winlator.cmod.ui.screens.wallpaperScaleKey(wpLandscape), 1f),
-        offsetRatioX = prefs.getFloat(com.winlator.cmod.ui.screens.wallpaperOffsetXKey(wpLandscape), 0f),
-        offsetRatioY = prefs.getFloat(com.winlator.cmod.ui.screens.wallpaperOffsetYKey(wpLandscape), 0f),
-        modifier = Modifier.fillMaxSize(),
-        allowVideo = false,
-    )
+    GlassBackdropHost(
+        captureContent = false,
+        backdrop = {
+            com.winlator.cmod.ui.screens.WallpaperLayer(
+                path = prefs.getString(com.winlator.cmod.ui.theme.ThemePrefs.UI_WALLPAPER, "") ?: "",
+                blur = prefs.getInt(com.winlator.cmod.ui.theme.ThemePrefs.UI_WALLPAPER_BLUR, 20),
+                darken = prefs.getInt(com.winlator.cmod.ui.theme.ThemePrefs.UI_WALLPAPER_DARKEN, 40),
+                scale = prefs.getFloat(com.winlator.cmod.ui.screens.wallpaperScaleKey(wpLandscape), 1f),
+                offsetRatioX = prefs.getFloat(com.winlator.cmod.ui.screens.wallpaperOffsetXKey(wpLandscape), 0f),
+                offsetRatioY = prefs.getFloat(com.winlator.cmod.ui.screens.wallpaperOffsetYKey(wpLandscape), 0f),
+                modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = 1f)),
+                allowVideo = false,
+            )
+        },
+    ) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -207,7 +212,7 @@ fun ThemeManagerScreen(
             }
         )
     }
-    } // Box с непрозрачной подложкой
+    } // Локальная подложка стекла
 }
 
 @Composable

@@ -52,7 +52,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
+import com.winlator.cmod.ui.components.GlassDialog as Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.winlator.cmod.R
 import com.winlator.cmod.core.AppUtils
@@ -1380,4 +1380,3 @@ private fun bindingLabel(ctx: Context, binding: Binding): String = when (binding
     Binding.GAMEPAD_RIGHT_THUMB_LEFT -> "R<"
     else -> binding.toString()
 }
-

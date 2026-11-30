@@ -745,7 +745,10 @@ fun WinlatorTheme(
         )
     }
 
-    CompositionLocalProvider(LocalDensity provides scaledDensity) {
+    CompositionLocalProvider(
+        LocalDensity provides scaledDensity,
+        io.github.itshedimisawi.vitro.LocalGlassDarkTheme provides effectiveDark,
+    ) {
         MaterialTheme(
             colorScheme = effectiveColorScheme,
             shapes = shapes,

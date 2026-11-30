@@ -4,6 +4,7 @@ import com.winlator.cmod.ui.components.GlassSolidPill
 import com.winlator.cmod.ui.components.GlassSurface
 import com.winlator.cmod.ui.components.GlassSheetContent
 import com.winlator.cmod.ui.components.glassBadgeFill
+import com.winlator.cmod.ui.components.GlassCard
 import com.winlator.cmod.ui.components.glassCardFill
 import com.winlator.cmod.ui.components.glassCardBorder
 import com.winlator.cmod.ui.components.glassTitleColor
@@ -964,7 +965,7 @@ private fun ImportConfirmUI(
 
             // Путь к exe
             Text(stringResource(R.string.path_to_launch_file), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Card(
+            GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
                 shape = RoundedCornerShape(GlassTokens.CardRadius),
@@ -988,7 +989,7 @@ private fun ImportConfirmUI(
 
             // Контейнер
             Text(stringResource(R.string.container), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Card(
+            GlassCard(
                 modifier = Modifier.fillMaxWidth().clickable(onClick = onChangeContainer),
                 colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
                 shape = RoundedCornerShape(GlassTokens.CardRadius),

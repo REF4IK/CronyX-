@@ -3,6 +3,7 @@ package com.winlator.cmod.ui.screens
 import com.winlator.cmod.ui.components.GlassSwitch
 import com.winlator.cmod.ui.components.GlassPill
 import com.winlator.cmod.ui.components.GlassSolidPill
+import com.winlator.cmod.ui.components.GlassCard
 import com.winlator.cmod.ui.components.glassCardFill
 import com.winlator.cmod.ui.components.glassSheetFill
 import com.winlator.cmod.ui.components.glassCardBorder
@@ -13,9 +14,9 @@ import com.winlator.cmod.ui.components.glassFieldColors
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material3.*
@@ -27,7 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import com.winlator.cmod.ui.components.GlassDialog as Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.winlator.cmod.R
 import com.winlator.cmod.box86_64.Box86_64PresetManager
@@ -146,7 +147,8 @@ fun EditPresetDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        captureUnderlay = false,
     ) {
         Surface(
             shape = RoundedCornerShape(GlassTokens.CardRadius),
@@ -207,21 +209,29 @@ fun EditPresetDialog(
                         .weight(1f)
                         .fillMaxWidth()
                 ) {
-                    val scrollState = rememberScrollState()
-                    Column(
+                    LazyColumn(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(scrollState),
+                            .fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        vars.forEach { variable ->
+                        items(
+                            vars,
+                            key = { it.name },
+                            contentType = {
+                                when {
+                                    it.toggleSwitch -> "toggle"
+                                    it.editText -> "text"
+                                    else -> "choice"
+                                }
+                            },
+                        ) { variable ->
                             val currentValue = currentValues[variable.name] ?: variable.defaultValue
                             val helpText = remember(variable.name) {
                                 val suffix = variable.name.replace(prefix.uppercase(Locale.ENGLISH) + "_", "").lowercase(Locale.ENGLISH)
                                 StringUtils.getString(context, "box86_64_env_var_help__$suffix")
                             }
 
-                            Card(
+                            GlassCard(
                                 colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
                                 shape = RoundedCornerShape(GlassTokens.CardRadius),
                                 modifier = Modifier.fillMaxWidth(),

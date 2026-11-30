@@ -65,6 +65,7 @@ import com.winlator.cmod.xenvironment.ImageFs
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.winlator.cmod.ui.calculateDirectorySize
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -295,29 +296,6 @@ private fun computeContainerChips(
             container.box64Version?.ifBlank { "-" } ?: "-"
         },
     )
-}
-
-/** Рекурсивный размер каталога (обход стеком). */
-private fun calculateDirectorySize(dir: File): Long {
-    if (!dir.exists()) return 0L
-    if (dir.isFile) return dir.length()
-    var size = 0L
-    val stack = java.util.Stack<File>()
-    stack.push(dir)
-    while (!stack.isEmpty()) {
-        val current = stack.pop()
-        val files = current.listFiles()
-        if (files != null) {
-            for (f in files) {
-                if (f.isDirectory) {
-                    stack.push(f)
-                } else {
-                    size += f.length()
-                }
-            }
-        }
-    }
-    return size
 }
 
 @Composable

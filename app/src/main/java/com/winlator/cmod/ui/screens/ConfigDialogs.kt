@@ -15,10 +15,16 @@ import com.winlator.cmod.ui.components.GlassSurface
 import com.winlator.cmod.ui.components.GlassFieldShape
 import com.winlator.cmod.ui.components.glassFieldColors
 import com.winlator.cmod.ui.components.GlassSwitch
+import com.winlator.cmod.ui.components.LocalGlassControlOverlay
+import com.winlator.cmod.ui.components.glassIsDark
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,13 +40,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import com.winlator.cmod.ui.components.GlassDialog as Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.winlator.cmod.R
 import com.winlator.cmod.core.AppUtils
@@ -96,6 +104,7 @@ fun AudioDriverConfigDialogCompose(
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
+        captureUnderlay = false,
     ) {
         GlassSurface(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -310,6 +319,7 @@ fun GraphicsDriverConfigDialogCompose(
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
+        captureUnderlay = false,
     ) {
         GlassSurface(
             modifier = Modifier.fillMaxWidth().fillMaxHeight(0.9f).padding(8.dp),
@@ -479,6 +489,7 @@ fun GraphicsDriverConfigDialogCompose(
                 // Dialog list of downloadable graphics drivers
                 if (showDownloadListDialog) {
                     val grouped = remember(downloadableDrivers) { downloadableDrivers.groupBy { it.repoName } }
+                    val repositories = remember(grouped) { grouped.toList() }
                     val resolver = remember(context) { DriverResolver(context) }
                     Dialog(
                         onDismissRequest = {
@@ -515,10 +526,9 @@ fun GraphicsDriverConfigDialogCompose(
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             Box(modifier = Modifier.fillMaxWidth().heightIn(max = 550.dp)) {
-                                val scrollState = rememberScrollState()
-                                Column(modifier = Modifier.verticalScroll(scrollState)) {
+                                LazyColumn(modifier = Modifier.fillMaxWidth()) {
                                     if (selectedRepo == null) {
-                                        grouped.forEach { (repoName, drivers) ->
+                                        items(repositories, key = { it.first }) { (repoName, drivers) ->
                                             val displayName = resolver.getRepoDisplayName(repoName)
                                             Row(
                                                 modifier = Modifier
@@ -549,7 +559,7 @@ fun GraphicsDriverConfigDialogCompose(
                                         }
                                     } else {
                                         val drivers = grouped[selectedRepo] ?: emptyList()
-                                        drivers.forEach { driver ->
+                                        items(drivers) { driver ->
                                             val isInstalled = installedDriverUrls.contains(driver.downloadUrl) || installedDriverNames.any { inst ->
                                                 isDriverMatching(inst, driver.name)
                                             }
@@ -1056,9 +1066,8 @@ fun VKD3DConfigDialogCompose(
                         title = { Text(context.getString(R.string.download_vkd3d_title, downloadableProfiles.size)) },
                         text = {
                             Box(modifier = Modifier.fillMaxWidth().heightIn(max = 550.dp)) {
-                                val scrollState = rememberScrollState()
-                                Column(modifier = Modifier.verticalScroll(scrollState)) {
-                                    downloadableProfiles.forEach { profile ->
+                                LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                                    items(downloadableProfiles) { profile ->
                                         val versionKey = profile.verName + "_v" + profile.verCode
                                         val isInstalled = installedVersions.contains(versionKey)
                                         Row(
@@ -1302,8 +1311,12 @@ fun DXVKConfigDialogCompose(
     val contentsManager = remember { ContentsManager(context) }
     val coroutineScope = rememberCoroutineScope()
 
-    var versions by remember(initialConfig) {
-        mutableStateOf(run {
+    // Текущее значение доступно сразу; обход установленных компонентов — вне UI-потока.
+    var versions by remember(initialConfig, availableVersions) {
+        mutableStateOf((availableVersions + version).distinct())
+    }
+    LaunchedEffect(context, initialConfig, availableVersions) {
+        versions = withContext(Dispatchers.IO) {
             val cm = ContentsManager(context)
             cm.syncContents()
             val originalItems = context.resources.getStringArray(R.array.dxvk_version_entries).toList()
@@ -1315,9 +1328,9 @@ fun DXVKConfigDialogCompose(
                     if (firstDashIndex >= 0) entryName.substring(firstDashIndex + 1) else entryName
                 }
             val all = (originalItems + installedProfilesList).distinct()
-            val cfgVersion = parseKeyValueSet(initialConfig)["version"] ?: ""
+            val cfgVersion = initial["version"] ?: "1.10.1"
             if (cfgVersion.isNotEmpty() && !all.contains(cfgVersion)) all + cfgVersion else all
-        })
+        }
     }
 
     var showDownloadListDialog by remember { mutableStateOf(false) }
@@ -1328,37 +1341,43 @@ fun DXVKConfigDialogCompose(
     var showProgressDialog by remember { mutableStateOf(false) }
     var progressMessage by remember { mutableStateOf("") }
 
-    val autoOnOff = listOf("Auto", "True", "False")
-    val numOptions = (0..8).map { it.toString() }
-    val syncIntervalOptions = listOf("-1", "0", "1", "2", "3", "4")
-    val featureLevelOptions = listOf("12_1", "12_0", "11_1", "11_0", "10_0")
-    val refreshRateOptions = listOf("0", "30", "60", "75", "90", "120", "144", "165")
+    val autoOnOff = remember { listOf("Auto", "True", "False") }
+    val numOptions = remember { (0..8).map { it.toString() } }
+    val syncIntervalOptions = remember { listOf("-1", "0", "1", "2", "3", "4") }
+    val featureLevelOptions = remember { listOf("12_1", "12_0", "11_1", "11_0", "10_0") }
+    val refreshRateOptions = remember { listOf("0", "30", "60", "75", "90", "120", "144", "165") }
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
+        captureUnderlay = false,
     ) {
         GlassSurface(
             modifier = Modifier.fillMaxWidth().fillMaxHeight(0.95f).padding(16.dp),
+            lightweightControls = true,
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                Column(
-                    modifier = Modifier.weight(1f).fillMaxWidth().padding(12.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                val headerItems: LazyListScope.() -> Unit = {
+                    item(key = "heading", contentType = "heading") {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Filled.Settings, null, tint = MaterialTheme.colorScheme.primary)
                         Text("DXVK " + stringResource(R.string.configuration), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     }
-                HorizontalDivider()
+                    }
+                item(key = "divider", contentType = "divider") { HorizontalDivider() }
 
                 // Version
+                item(key = "version-label", contentType = "label") {
                 Text(stringResource(R.string.version), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                }
+                item(key = "version", contentType = "spinner") {
                 ConfigSpinnerRow(
                     items = versions,
                     selectedIndex = versions.indexOfFirst { it.equals(version, ignoreCase = true) || it.startsWith(version) }.coerceAtLeast(0),
                     onSelected = { version = versions[it] },
                 )
+                }
+                item(key = "download", contentType = "action") {
                 GlassSolidPill(
                     onClick = {
                         isLoadingRemote = true
@@ -1411,17 +1430,18 @@ fun DXVKConfigDialogCompose(
                         Text(stringResource(R.string.download_dxvk))
                     }
                 }
+                }
 
                 // Dialog list of downloadable DXVK versions
+                }
                 if (showDownloadListDialog) {
                     AlertDialog(
                         onDismissRequest = { showDownloadListDialog = false },
                         title = { Text(context.getString(R.string.download_dxvk_title, downloadableProfiles.size)) },
                         text = {
                             Box(modifier = Modifier.fillMaxWidth().heightIn(max = 550.dp)) {
-                                val scrollState = rememberScrollState()
-                                Column(modifier = Modifier.verticalScroll(scrollState)) {
-                                    downloadableProfiles.forEach { profile ->
+                                LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                                    items(downloadableProfiles) { profile ->
                                         val versionKey = profile.verName + "_v" + profile.verCode
                                         val isInstalled = installedVersions.contains(versionKey)
                                         Row(
@@ -1564,8 +1584,10 @@ fun DXVKConfigDialogCompose(
                     }
                 }
 
+                val optionItems: LazyListScope.() -> Unit = {
                 // Framerate
-                val framerateOptions = context.resources.getStringArray(R.array.dxvk_framerate_entries).toList()
+                item(key = "framerate", contentType = "option") {
+                val framerateOptions = remember(context) { context.resources.getStringArray(R.array.dxvk_framerate_entries).toList() }
                 DxvkRowWithHelp(
                     title = stringResource(R.string.frame_rate),
                     helpResId = 0,
@@ -1573,8 +1595,10 @@ fun DXVKConfigDialogCompose(
                     selectedIndex = framerateOptions.indexOfFirst { StringUtils.parseNumber(it) == framerate }.coerceAtLeast(0),
                     onSelected = { framerate = StringUtils.parseNumber(framerateOptions[it]) },
                 )
+                }
                 // Max Device Memory
-                val memoryOptions = context.resources.getStringArray(R.array.dxvk_max_device_memory_entries).toList()
+                item(key = "memory", contentType = "option") {
+                val memoryOptions = remember(context) { context.resources.getStringArray(R.array.dxvk_max_device_memory_entries).toList() }
                 DxvkRowWithHelp(
                     title = stringResource(R.string.max_device_memory),
                     helpResId = 0,
@@ -1582,14 +1606,20 @@ fun DXVKConfigDialogCompose(
                     selectedIndex = memoryOptions.indexOfFirst { StringUtils.parseNumber(it) == maxDeviceMemory }.coerceAtLeast(0),
                     onSelected = { maxDeviceMemory = StringUtils.parseNumber(memoryOptions[it]) },
                 )
+                }
                 // Async
                 if (showAsync) {
+                    item(key = "async", contentType = "switch") {
                     ConfigSwitchRow("Async Pipeline", async) { async = it }
+                    }
                 }
                 if (showAsyncCache) {
+                    item(key = "async-cache", contentType = "switch") {
                     ConfigSwitchRow("Async Cache", asyncCache) { asyncCache = it }
+                    }
                 }
                 // Tear Free
+                item(key = "tear-free", contentType = "option") {
                 DxvkRowWithHelp(
                     title = stringResource(R.string.tear_free),
                     helpResId = R.string.dxvk_tear_free_help,
@@ -1597,7 +1627,9 @@ fun DXVKConfigDialogCompose(
                     selectedIndex = autoOnOff.indexOf(tearFree).coerceAtLeast(0),
                     onSelected = { tearFree = autoOnOff[it] },
                 )
+                }
                 // Max Frame Latency
+                item(key = "latency", contentType = "option") {
                 DxvkRowWithHelp(
                     title = "Max Frame Latency",
                     helpResId = R.string.dxvk_max_frame_latency_help,
@@ -1605,7 +1637,9 @@ fun DXVKConfigDialogCompose(
                     selectedIndex = numOptions.indexOf(maxFrameLatency).coerceAtLeast(0),
                     onSelected = { maxFrameLatency = numOptions[it] },
                 )
+                }
                 // Tiler Mode
+                item(key = "tiler", contentType = "option") {
                 DxvkRowWithHelp(
                     title = "Tiler Mode",
                     helpResId = R.string.dxvk_tiler_mode_help,
@@ -1613,7 +1647,9 @@ fun DXVKConfigDialogCompose(
                     selectedIndex = autoOnOff.indexOf(tilerMode).coerceAtLeast(0),
                     onSelected = { tilerMode = autoOnOff[it] },
                 )
+                }
                 // Max Tess Factor
+                item(key = "tessellation", contentType = "option") {
                 DxvkRowWithHelp(
                     title = "Max Tess Factor",
                     helpResId = R.string.dxvk_max_tess_factor_help,
@@ -1621,7 +1657,9 @@ fun DXVKConfigDialogCompose(
                     selectedIndex = numOptions.indexOf(maxTessFactor).coerceAtLeast(0),
                     onSelected = { maxTessFactor = numOptions[it] },
                 )
+                }
                 // Sync Interval
+                item(key = "sync", contentType = "option") {
                 DxvkRowWithHelp(
                     title = "Sync Interval",
                     helpResId = R.string.dxvk_sync_interval_help,
@@ -1629,7 +1667,9 @@ fun DXVKConfigDialogCompose(
                     selectedIndex = syncIntervalOptions.indexOf(syncInterval).coerceAtLeast(0),
                     onSelected = { syncInterval = syncIntervalOptions[it] },
                 )
+                }
                 // Max Feature Level
+                item(key = "feature-level", contentType = "option") {
                 DxvkRowWithHelp(
                     title = "Max Feature Level",
                     helpResId = R.string.dxvk_max_feature_level_help,
@@ -1637,7 +1677,9 @@ fun DXVKConfigDialogCompose(
                     selectedIndex = featureLevelOptions.indexOf(maxFeatureLevel).coerceAtLeast(0),
                     onSelected = { maxFeatureLevel = featureLevelOptions[it] },
                 )
+                }
                 // Force Refresh Rate
+                item(key = "refresh", contentType = "option") {
                 DxvkRowWithHelp(
                     title = "Force Refresh Rate",
                     helpResId = R.string.dxvk_force_refresh_rate_help,
@@ -1645,7 +1687,9 @@ fun DXVKConfigDialogCompose(
                     selectedIndex = refreshRateOptions.indexOf(forceRefreshRate).coerceAtLeast(0),
                     onSelected = { forceRefreshRate = refreshRateOptions[it] },
                 )
+                }
                 // Shader Model
+                item(key = "shader-model", contentType = "option") {
                 DxvkRowWithHelp(
                     title = "Shader Model",
                     helpResId = R.string.dxvk_shader_model_help,
@@ -1653,7 +1697,9 @@ fun DXVKConfigDialogCompose(
                     selectedIndex = listOf("1", "2", "3").indexOf(shaderModel).coerceAtLeast(0),
                     onSelected = { shaderModel = listOf("1", "2", "3")[it] },
                 )
+                }
                 // Float Emulation
+                item(key = "float-emulation", contentType = "option") {
                 DxvkRowWithHelp(
                     title = "Float Emulation",
                     helpResId = R.string.dxvk_float_emulation_help,
@@ -1661,7 +1707,9 @@ fun DXVKConfigDialogCompose(
                     selectedIndex = autoOnOff.indexOf(floatEmulation).coerceAtLeast(0),
                     onSelected = { floatEmulation = autoOnOff[it] },
                 )
+                }
                 // Sampler Anisotropy
+                item(key = "anisotropy", contentType = "option") {
                 DxvkRowWithHelp(
                     title = "Sampler Anisotropy",
                     helpResId = R.string.dxvk_sampler_anisotropy_help,
@@ -1669,7 +1717,9 @@ fun DXVKConfigDialogCompose(
                     selectedIndex = listOf("-1", "1", "2", "4", "8", "16").indexOf(samplerAnisotropy).coerceAtLeast(0),
                     onSelected = { samplerAnisotropy = listOf("-1", "1", "2", "4", "8", "16")[it] },
                 )
+                }
                 // Enable Memory Defrag
+                item(key = "defrag", contentType = "option") {
                 DxvkRowWithHelp(
                     title = "Enable Memory Defrag",
                     helpResId = R.string.dxvk_enable_memory_defrag_help,
@@ -1677,7 +1727,9 @@ fun DXVKConfigDialogCompose(
                     selectedIndex = autoOnOff.indexOf(enableMemoryDefrag).coerceAtLeast(0),
                     onSelected = { enableMemoryDefrag = autoOnOff[it] },
                 )
+                }
                 // Lower Sin Cos
+                item(key = "sin-cos", contentType = "option") {
                 DxvkRowWithHelp(
                     title = "Lower Sin Cos",
                     helpResId = R.string.dxvk_lower_sin_cos_help,
@@ -1685,7 +1737,9 @@ fun DXVKConfigDialogCompose(
                     selectedIndex = autoOnOff.indexOf(lowerSinCos).coerceAtLeast(0),
                     onSelected = { lowerSinCos = autoOnOff[it] },
                 )
+                }
                 // Clamp Negative LOD Bias
+                item(key = "clamp-lod", contentType = "option") {
                 DxvkRowWithHelp(
                     title = "Clamp Negative LOD Bias",
                     helpResId = R.string.dxvk_clamp_negative_lod_bias_help,
@@ -1693,7 +1747,9 @@ fun DXVKConfigDialogCompose(
                     selectedIndex = autoOnOff.indexOf(clampNegativeLodBias).coerceAtLeast(0),
                     onSelected = { clampNegativeLodBias = autoOnOff[it] },
                 )
+                }
                 // Sampler LOD Bias
+                item(key = "lod-bias", contentType = "option") {
                 DxvkRowWithHelp(
                     title = "Sampler LOD Bias",
                     helpResId = R.string.dxvk_sampler_lod_bias_help,
@@ -1701,7 +1757,9 @@ fun DXVKConfigDialogCompose(
                     selectedIndex = listOf("0.0", "0.5", "1.0", "1.5", "2.0", "-0.5", "-1.0").indexOf(samplerLodBias).coerceAtLeast(0),
                     onSelected = { samplerLodBias = listOf("0.0", "0.5", "1.0", "1.5", "2.0", "-0.5", "-1.0")[it] },
                 )
+                }
                 // Num Compiler Threads
+                item(key = "threads", contentType = "option") {
                 DxvkRowWithHelp(
                     title = "Num Compiler Threads",
                     helpResId = R.string.dxvk_num_compiler_threads_help,
@@ -1709,7 +1767,9 @@ fun DXVKConfigDialogCompose(
                     selectedIndex = numOptions.indexOf(numCompilerThreads).coerceAtLeast(0),
                     onSelected = { numCompilerThreads = numOptions[it] },
                 )
+                }
                 // Enable Graphics Pipeline Library
+                item(key = "gpl", contentType = "option") {
                 DxvkRowWithHelp(
                     title = "Enable Graphics Pipeline Library",
                     helpResId = R.string.dxvk_enable_graphics_pipeline_library_help,
@@ -1717,7 +1777,9 @@ fun DXVKConfigDialogCompose(
                     selectedIndex = autoOnOff.indexOf(enableGraphicsPipelineLibrary).coerceAtLeast(0),
                     onSelected = { enableGraphicsPipelineLibrary = autoOnOff[it] },
                 )
+                }
                 // Relaxed Barriers
+                item(key = "barriers", contentType = "option") {
                 DxvkRowWithHelp(
                     title = "Relaxed Barriers",
                     helpResId = R.string.dxvk_relaxed_barriers_help,
@@ -1725,10 +1787,22 @@ fun DXVKConfigDialogCompose(
                     selectedIndex = autoOnOff.indexOf(relaxedBarriers).coerceAtLeast(0),
                     onSelected = { relaxedBarriers = autoOnOff[it] },
                 )
+                }
                 // Switches
+                item(key = "defer-surface", contentType = "switch") {
                 ConfigSwitchRow("Defer Surface Creation", deferSurfaceCreation) { deferSurfaceCreation = it }
+                }
+                item(key = "disable-msaa", contentType = "switch") {
                 ConfigSwitchRow("Disable MSAA", disableMsaa) { disableMsaa = it }
-            }
+                }
+                }
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    headerItems()
+                    optionItems()
+                }
             // Bottom fixed buttons
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onDismiss) {
@@ -1787,6 +1861,24 @@ fun ConfigSpinnerRow(
     var expanded by remember { mutableStateOf(false) }
     val display = items.getOrElse(selectedIndex) { items.firstOrNull() ?: "" }
     Box {
+        if (LocalGlassControlOverlay.current) {
+            // Это выбор значения, а не редактор: не создаём text input/selection/IME.
+            val dark = glassIsDark()
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    .clip(GlassFieldShape)
+                    .background(if (dark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.03f))
+                    .border(1.dp, if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.16f), GlassFieldShape)
+                    .clickable(enabled = items.isNotEmpty(), role = Role.Button) { expanded = true }
+                    .padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(display, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                Box(Modifier.width(48.dp).height(24.dp), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.ArrowDropDown, null, tint = glassChevronColor())
+                }
+            }
+        } else {
         OutlinedTextField(
             value = display,
             onValueChange = {},
@@ -1799,8 +1891,9 @@ fun ConfigSpinnerRow(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .clickable { expanded = true },
+                 .clickable { expanded = true },
         )
+        }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             items.forEachIndexed { idx, label ->
                 DropdownMenuItem(
@@ -2087,9 +2180,8 @@ fun ContentDownloadDialogCompose(
             title = { Text(context.getString(R.string.download_component_title, displayName, downloadableProfiles.size)) },
             text = {
                 Box(modifier = Modifier.fillMaxWidth().heightIn(max = 550.dp)) {
-                    val scrollState = rememberScrollState()
-                    Column(modifier = Modifier.verticalScroll(scrollState)) {
-                        downloadableProfiles.forEach { profile ->
+                    LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                        items(downloadableProfiles) { profile ->
                             val versionKey = profile.verName + "_v" + profile.verCode
                             val isInstalled = installedVersions.contains(versionKey)
                             Row(

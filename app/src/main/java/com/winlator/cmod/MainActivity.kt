@@ -35,6 +35,7 @@ import com.winlator.cmod.saves.Save
 import com.winlator.cmod.saves.SaveManager
 import com.winlator.cmod.steam.SteamActivity
 import com.winlator.cmod.ui.WinlatorApp
+import com.winlator.cmod.ui.components.GlassBackdropHost
 import com.winlator.cmod.ui.theme.ThemePrefs
 import com.winlator.cmod.ui.theme.WinlatorTheme
 import com.winlator.cmod.ui.theme.observeFloat
@@ -193,16 +194,20 @@ class MainActivity : AppCompatActivity() {
                 val wallpaperOffsetY by prefsRef.observeFloat(com.winlator.cmod.ui.screens.wallpaperOffsetYKey(isLandscape), 0f)
 
                 WinlatorTheme(darkTheme = darkMode) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        com.winlator.cmod.ui.screens.WallpaperLayer(
-                            path = wallpaperPath,
-                            blur = wallpaperBlur,
-                            darken = wallpaperDarken,
-                            scale = wallpaperScale,
-                            offsetRatioX = wallpaperOffsetX,
-                            offsetRatioY = wallpaperOffsetY,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                    GlassBackdropHost(
+                        captureContent = false,
+                        backdrop = {
+                            com.winlator.cmod.ui.screens.WallpaperLayer(
+                                path = wallpaperPath,
+                                blur = wallpaperBlur,
+                                darken = wallpaperDarken,
+                                scale = wallpaperScale,
+                                offsetRatioX = wallpaperOffsetX,
+                                offsetRatioY = wallpaperOffsetY,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        },
+                    ) {
                         Surface(
                             modifier = Modifier.fillMaxSize(),
                             color = Color.Transparent,

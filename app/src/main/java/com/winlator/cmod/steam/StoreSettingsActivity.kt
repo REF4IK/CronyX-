@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.winlator.cmod.steam.ui.SteamFallbackGradient
 import com.winlator.cmod.steam.ui.SteamSettingsScreen
 import com.winlator.cmod.steam.ui.performSteamSignOut
+import com.winlator.cmod.ui.components.GlassBackdropHost
 import com.winlator.cmod.ui.theme.WinZTheme
 
 /** Legacy-шелл настроек (манифест): хостит тот же стеклянный экран настроек Steam. */
@@ -22,7 +23,8 @@ class StoreSettingsActivity : ImmersiveSteamActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             WinZTheme(forceDark = true) {
-                Box(Modifier.fillMaxSize().background(SteamFallbackGradient()).padding(16.dp)) {
+                GlassBackdropHost(backdrop = { Box(Modifier.fillMaxSize().background(SteamFallbackGradient())) }) {
+                Box(Modifier.fillMaxSize().padding(16.dp)) {
                     SteamSettingsScreen(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                         openSection = { tab ->
@@ -30,6 +32,7 @@ class StoreSettingsActivity : ImmersiveSteamActivity() {
                         },
                         signOut = { performSteamSignOut(this@StoreSettingsActivity) { finish() } },
                     )
+                }
                 }
             }
         }

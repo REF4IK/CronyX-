@@ -36,6 +36,7 @@ import com.winlator.cmod.steam.SteamUiSnapshot
 import com.winlator.cmod.steam.steamStatusText
 import com.winlator.cmod.steam.SteamQrCode
 import com.winlator.cmod.ui.components.GlassChip
+import com.winlator.cmod.ui.components.GlassBackdropHost
 import com.winlator.cmod.ui.components.GlassFieldShape
 import com.winlator.cmod.ui.components.GlassPill
 import com.winlator.cmod.ui.components.GlassSolidPill
@@ -59,8 +60,9 @@ fun SteamLoginScreen(state: SteamUiSnapshot, onBack: () -> Unit) {
     LaunchedEffect(qr, state.ready) {
         if (qr && state.ready && !SteamSession.signingIn) SteamSession.loginQr()
     }
+    GlassBackdropHost(backdrop = { Box(Modifier.fillMaxSize().background(SteamFallbackGradient())) }) {
     Box(
-        Modifier.fillMaxSize().background(SteamFallbackGradient()),
+        Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -188,5 +190,6 @@ fun SteamLoginScreen(state: SteamUiSnapshot, onBack: () -> Unit) {
                 }
             }
         }
+    }
     }
 }
