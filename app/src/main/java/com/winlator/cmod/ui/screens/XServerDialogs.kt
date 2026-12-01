@@ -7,7 +7,6 @@ import com.winlator.cmod.ui.components.glassSliderColors
 import com.winlator.cmod.ui.components.GlassPill
 import com.winlator.cmod.ui.components.GlassSolidPill
 import com.winlator.cmod.ui.components.glassTitleColor
-import com.winlator.cmod.ui.components.GlassCard
 import com.winlator.cmod.ui.components.glassCardFill
 import com.winlator.cmod.ui.components.glassSheetFill
 import com.winlator.cmod.ui.components.glassCardBorder
@@ -23,7 +22,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,7 +42,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.winlator.cmod.ui.components.GlassDialog as Dialog
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.winlator.cmod.core.MmkvPreferences
 import com.winlator.cmod.R
@@ -221,7 +219,7 @@ fun ActiveWindowsDialogCompose(
                     ) {
                         items(activeWindows) { window ->
                             val title = window.name.ifEmpty { window.parent?.name ?: "" }
-                            GlassCard(
+                            Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
@@ -570,14 +568,11 @@ fun ScreenEffectDialogCompose(
                     Box(Modifier.fillMaxHeight().width(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
 
                     // Right column: profile + effects
-                    LazyColumn(
-                        modifier = Modifier.weight(1.8f).fillMaxHeight(),
-                        contentPadding = PaddingValues(10.dp),
+                    Column(
+                        Modifier.weight(1.8f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        item(key = "effect-profile") {
                         Text(stringResource(R.string.profile), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(6.dp))
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             var dropdownExpanded by remember { mutableStateOf(false) }
                             Box(modifier = Modifier.weight(1f)) {
@@ -617,22 +612,21 @@ fun ScreenEffectDialogCompose(
                                 Icon(Icons.Filled.Delete, "Remove profile", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                             }
                         }
-                        Spacer(Modifier.height(6.dp))
-                        HorizontalDivider(Modifier.padding(vertical = 2.dp))
-                        }
 
-                        item(key = "fxaa") { CheckBoxRow(label = stringResource(R.string.enable_fxaa), checked = enableFXAA, onCheckedChange = { enableFXAA = it }) }
-                        item(key = "crt") { CheckBoxRow(label = stringResource(R.string.enable_crt_shader), checked = enableCRT, onCheckedChange = { enableCRT = it }) }
-                        item(key = "toon") { CheckBoxRow(label = stringResource(R.string.enable_toon_shader), checked = enableToon, onCheckedChange = { enableToon = it }) }
-                        item(key = "ntsc") { CheckBoxRow(label = stringResource(R.string.enable_ntsc_effect), checked = enableNTSC, onCheckedChange = { enableNTSC = it }) }
-                        item(key = "vignette") { CheckBoxRow(label = stringResource(R.string.enable_vignette_effect), checked = enableVignette, onCheckedChange = { enableVignette = it }) }
-                        item(key = "sepia") { CheckBoxRow(label = stringResource(R.string.enable_sepia_effect), checked = enableSepia, onCheckedChange = { enableSepia = it }) }
-                        item(key = "blur") { CheckBoxRow(label = stringResource(R.string.enable_blur_effect), checked = enableBlur, onCheckedChange = { enableBlur = it }) }
-                        item(key = "pixelate") { CheckBoxRow(label = stringResource(R.string.enable_pixelate_effect), checked = enablePixelate, onCheckedChange = { enablePixelate = it }) }
-                        item(key = "grayscale") { CheckBoxRow(label = stringResource(R.string.enable_grayscale_effect), checked = enableGrayscale, onCheckedChange = { enableGrayscale = it }) }
-                        item(key = "sharpen") { CheckBoxRow(label = stringResource(R.string.enable_sharpen_effect), checked = enableSharpen, onCheckedChange = { enableSharpen = it }) }
-                        item(key = "smooth") { CheckBoxRow(label = stringResource(R.string.enable_smooth_effect), checked = enableSmooth, onCheckedChange = { enableSmooth = it }) }
-                        item(key = "hdr") { CheckBoxRow(label = "HDR", checked = enableHDR, onCheckedChange = { enableHDR = it }) }
+                        HorizontalDivider(Modifier.padding(vertical = 2.dp))
+
+                        CheckBoxRow(label = stringResource(R.string.enable_fxaa), checked = enableFXAA, onCheckedChange = { enableFXAA = it })
+                        CheckBoxRow(label = stringResource(R.string.enable_crt_shader), checked = enableCRT, onCheckedChange = { enableCRT = it })
+                        CheckBoxRow(label = stringResource(R.string.enable_toon_shader), checked = enableToon, onCheckedChange = { enableToon = it })
+                        CheckBoxRow(label = stringResource(R.string.enable_ntsc_effect), checked = enableNTSC, onCheckedChange = { enableNTSC = it })
+                        CheckBoxRow(label = stringResource(R.string.enable_vignette_effect), checked = enableVignette, onCheckedChange = { enableVignette = it })
+                        CheckBoxRow(label = stringResource(R.string.enable_sepia_effect), checked = enableSepia, onCheckedChange = { enableSepia = it })
+                        CheckBoxRow(label = stringResource(R.string.enable_blur_effect), checked = enableBlur, onCheckedChange = { enableBlur = it })
+                        CheckBoxRow(label = stringResource(R.string.enable_pixelate_effect), checked = enablePixelate, onCheckedChange = { enablePixelate = it })
+                        CheckBoxRow(label = stringResource(R.string.enable_grayscale_effect), checked = enableGrayscale, onCheckedChange = { enableGrayscale = it })
+                        CheckBoxRow(label = stringResource(R.string.enable_sharpen_effect), checked = enableSharpen, onCheckedChange = { enableSharpen = it })
+                        CheckBoxRow(label = stringResource(R.string.enable_smooth_effect), checked = enableSmooth, onCheckedChange = { enableSmooth = it })
+                        CheckBoxRow(label = "HDR", checked = enableHDR, onCheckedChange = { enableHDR = it })
                     }
                 }
 
@@ -684,7 +678,7 @@ fun FrameGenerationDialogCompose(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = true),
     ) {
-        GlassCard(
+        Card(
             modifier = Modifier
                 .widthIn(max = 560.dp)
                 .fillMaxWidth(0.95f)

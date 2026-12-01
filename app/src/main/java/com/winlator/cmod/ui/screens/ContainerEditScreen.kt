@@ -8,7 +8,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.sp
 import com.winlator.cmod.ui.components.glassAccent
 import com.winlator.cmod.ui.components.glassDescColor
-import com.winlator.cmod.ui.components.GlassCard
 import com.winlator.cmod.ui.components.glassCardFill
 import com.winlator.cmod.ui.components.glassCardBorder
 import com.winlator.cmod.ui.components.glassTitleColor
@@ -1206,7 +1205,7 @@ private fun WrapperDownloadDialog(
                         val isDownloading = downloadingId == e.id
                         val installed = e.id in installedIds
                         val updateAvailable = installed && e.version > (installedVersions[e.id] ?: 0)
-                        GlassCard(
+                        Card(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
                             shape = RoundedCornerShape(GlassTokens.CardRadius),

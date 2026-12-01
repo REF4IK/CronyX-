@@ -15,11 +15,8 @@ import com.winlator.cmod.ui.components.GlassSurface
 import com.winlator.cmod.ui.components.GlassFieldShape
 import com.winlator.cmod.ui.components.glassFieldColors
 import com.winlator.cmod.ui.components.GlassSwitch
-import com.winlator.cmod.ui.components.LocalGlassControlOverlay
-import com.winlator.cmod.ui.components.glassIsDark
 import android.content.Context
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -40,15 +37,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.winlator.cmod.ui.components.GlassDialog as Dialog
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.winlator.cmod.R
 import com.winlator.cmod.core.AppUtils
@@ -104,7 +99,6 @@ fun AudioDriverConfigDialogCompose(
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        captureUnderlay = false,
     ) {
         GlassSurface(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -319,7 +313,6 @@ fun GraphicsDriverConfigDialogCompose(
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        captureUnderlay = false,
     ) {
         GlassSurface(
             modifier = Modifier.fillMaxWidth().fillMaxHeight(0.9f).padding(8.dp),
@@ -1350,11 +1343,9 @@ fun DXVKConfigDialogCompose(
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        captureUnderlay = false,
     ) {
         GlassSurface(
             modifier = Modifier.fillMaxWidth().fillMaxHeight(0.95f).padding(16.dp),
-            lightweightControls = true,
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 val headerItems: LazyListScope.() -> Unit = {
@@ -1861,24 +1852,6 @@ fun ConfigSpinnerRow(
     var expanded by remember { mutableStateOf(false) }
     val display = items.getOrElse(selectedIndex) { items.firstOrNull() ?: "" }
     Box {
-        if (LocalGlassControlOverlay.current) {
-            // Это выбор значения, а не редактор: не создаём text input/selection/IME.
-            val dark = glassIsDark()
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                    .clip(GlassFieldShape)
-                    .background(if (dark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.03f))
-                    .border(1.dp, if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.16f), GlassFieldShape)
-                    .clickable(enabled = items.isNotEmpty(), role = Role.Button) { expanded = true }
-                    .padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(display, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                Box(Modifier.width(48.dp).height(24.dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.ArrowDropDown, null, tint = glassChevronColor())
-                }
-            }
-        } else {
         OutlinedTextField(
             value = display,
             onValueChange = {},
@@ -1891,9 +1864,8 @@ fun ConfigSpinnerRow(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                 .clickable { expanded = true },
+                .clickable { expanded = true },
         )
-        }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             items.forEachIndexed { idx, label ->
                 DropdownMenuItem(

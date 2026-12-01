@@ -772,7 +772,6 @@ private fun SectionHeader(title: String, icon: ImageVector) {
 private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
     GlassSurface(
         modifier = Modifier.fillMaxWidth(),
-        lightweightControls = true,
         content = content,
     )
 }

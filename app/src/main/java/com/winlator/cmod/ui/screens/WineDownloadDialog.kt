@@ -50,7 +50,6 @@ import com.winlator.cmod.core.MmkvPreferences
 import com.winlator.cmod.ui.components.GlassAlertDialog
 import com.winlator.cmod.ui.components.GlassTokens
 import com.winlator.cmod.ui.components.glassCardBorder
-import com.winlator.cmod.ui.components.GlassCard
 import com.winlator.cmod.ui.components.glassCardFill
 import com.winlator.cmod.ui.components.glassTitleColor
 import kotlinx.coroutines.Dispatchers
@@ -149,7 +148,6 @@ fun WineDownloadDialog(ctx: Context, onDismiss: () -> Unit, onInstalled: () -> U
         onDismiss = { if (busyKey == null) refresh(true) },
         confirmEnabled = busyKey == null,
         dismissEnabled = busyKey == null,
-        captureUnderlay = false,
     ) {
         when {
             loading -> Box(
@@ -170,7 +168,7 @@ fun WineDownloadDialog(ctx: Context, onDismiss: () -> Unit, onInstalled: () -> U
                     val entry = ContentsManager.getEntryName(profile)
                     val installed = profile.remoteUrl == null ||
                         ContentsManager.getInstallDir(ctx, profile).exists()
-                    GlassCard(
+                    Card(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
                         colors = CardDefaults.cardColors(
                             containerColor = glassCardFill(),

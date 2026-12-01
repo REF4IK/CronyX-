@@ -3,7 +3,6 @@ package com.winlator.cmod.ui.screens
 import com.winlator.cmod.ui.components.glassSliderColors
 import com.winlator.cmod.ui.components.GlassPill
 import com.winlator.cmod.ui.components.GlassSolidPill
-import com.winlator.cmod.ui.components.GlassCard
 import com.winlator.cmod.ui.components.glassCardFill
 import com.winlator.cmod.ui.components.glassCardBorder
 import com.winlator.cmod.ui.components.GlassFieldShape
@@ -461,7 +460,7 @@ fun WineConfigTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (bitmap != null) {
-                            GlassCard(
+                            Card(
                                 shape = MaterialTheme.shapes.small,
                                 modifier = Modifier.size(80.dp),
                                 colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
@@ -475,7 +474,7 @@ fun WineConfigTab(
                                 )
                             }
                         } else {
-                            GlassCard(
+                            Card(
                                 shape = MaterialTheme.shapes.small,
                                 modifier = Modifier.size(80.dp),
                                 colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
@@ -677,7 +676,7 @@ fun EnvVarsTab(
             Text(stringResource(R.string.no_env_vars), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
         } else {
             vars.forEachIndexed { index, (name, value) ->
-                GlassCard(
+                Card(
                     Modifier.fillMaxWidth().clickable {
                     editingIndex = index
                     showAddDialog = true
@@ -894,7 +893,7 @@ fun DrivesTab(
             Text(stringResource(R.string.no_drives), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
         } else {
             driveList.forEachIndexed { index, (letter, path) ->
-                GlassCard(
+                Card(
                     Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
                     shape = RoundedCornerShape(GlassTokens.CardRadius),

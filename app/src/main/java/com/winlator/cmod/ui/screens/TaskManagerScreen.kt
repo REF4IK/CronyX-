@@ -1,6 +1,5 @@
 package com.winlator.cmod.ui.screens
 
-import com.winlator.cmod.ui.components.GlassCard
 import com.winlator.cmod.ui.components.glassCardFill
 import com.winlator.cmod.ui.components.glassCardBorder
 import com.winlator.cmod.ui.components.glassTitleColor
@@ -84,7 +83,7 @@ fun TaskManagerScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     // CPU Card
-                    GlassCard(
+                    Card(
                         modifier = Modifier.weight(1f),
                         colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
                         shape = RoundedCornerShape(GlassTokens.CardRadius),
@@ -102,7 +101,7 @@ fun TaskManagerScreen(
                         }
                     }
                     // Memory Card
-                    GlassCard(
+                    Card(
                         modifier = Modifier.weight(1f),
                         colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
                         shape = RoundedCornerShape(GlassTokens.CardRadius),
@@ -125,7 +124,7 @@ fun TaskManagerScreen(
 
             // Info rows
             item {
-                GlassCard(
+                Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
                     shape = RoundedCornerShape(GlassTokens.CardRadius),
@@ -193,7 +192,7 @@ private fun ProcessItem(
 ) {
     var showMenu by remember { mutableStateOf(false) }
 
-    GlassCard(
+    Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
         shape = RoundedCornerShape(GlassTokens.CardRadius),

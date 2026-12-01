@@ -1,13 +1,8 @@
 package com.winlator.cmod.ui.screens
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Matrix
-import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
-import android.view.Surface
-import android.view.TextureView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -19,8 +14,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -188,158 +181,103 @@ private fun AnimatedVideoWallpaper(
     offsetRatioY: Float,
     modifier: Modifier = Modifier,
 ) {
+    var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    var surfaceView by remember { mutableStateOf<android.view.SurfaceView?>(null) }
+    var videoW by remember { mutableIntStateOf(0) }
+    var videoH by remember { mutableIntStateOf(0) }
+    var viewW by remember { mutableIntStateOf(0) }
+    var viewH by remember { mutableIntStateOf(0) }
+
+    // SurfaceView рисуется аппаратно отдельным слоем (не через композицию
+    // Compose) — видео идёт плавно. Подгонка задаётся размером/позицией вью.
+    LaunchedEffect(scale, offsetRatioX, offsetRatioY, videoW, videoH, viewW, viewH) {
+        val sv = surfaceView ?: return@LaunchedEffect
+        if (videoW > 0 && videoH > 0 && viewW > 0 && viewH > 0) {
+            val fit = minOf(viewW.toFloat() / videoW, viewH.toFloat() / videoH)
+            val total = fit * scale.coerceIn(0.5f, 4f)
+            val w = (videoW * total).toInt()
+            val h = (videoH * total).toInt()
+            val left = ((viewW - w) / 2f + offsetRatioX * viewW).toInt()
+            val top = ((viewH - h) / 2f + offsetRatioY * viewH).toInt()
+            sv.layoutParams = android.widget.FrameLayout.LayoutParams(
+                w, h, android.view.Gravity.TOP or android.view.Gravity.START,
+            ).apply {
+                leftMargin = left
+                topMargin = top
+            }
+            // Первый кадр уже с правильным размером/позицией
+            try {
+                val mp = mediaPlayer
+                if (mp != null && !mp.isPlaying) mp.start()
+            } catch (_: Exception) {}
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            try { mediaPlayer?.release() } catch (_: Exception) {}
+            mediaPlayer = null
+        }
+    }
+
     val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, mediaPlayer) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                    try { mediaPlayer?.start() } catch (_: Exception) {}
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> {
+                    try { mediaPlayer?.pause() } catch (_: Exception) {}
+                }
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     AndroidView(
         modifier = modifier,
-        factory = { ctx -> VideoWallpaperTextureView(ctx) },
-        update = { view ->
-            view.update(path, scale, offsetRatioX, offsetRatioY, lifecycleOwner.lifecycle)
-        },
-        onRelease = { view -> view.release() },
+        factory = { ctx ->
+            android.view.SurfaceView(ctx).apply {
+                surfaceView = this
+                // Поверхность позади всей view-иерархии (под Compose)
+                setZOrderOnTop(false)
+                setZOrderMediaOverlay(false)
+                holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                    override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+                        val mp = MediaPlayer()
+                        try {
+                            mp.setDisplay(holder)
+                            mp.setDataSource(path)
+                            mp.isLooping = true
+                            mp.setVolume(0f, 0f)
+                            mp.setOnVideoSizeChangedListener { _, vw, vh ->
+                                videoW = vw
+                                videoH = vh
+                            }
+                            mp.setOnPreparedListener {
+                                videoW = mp.videoWidth
+                                videoH = mp.videoHeight
+                                // start вызывается после применения подгонки
+                            }
+                            mp.setOnErrorListener { _, _, _ -> true }
+                            mp.prepareAsync()
+                            mediaPlayer = mp
+                        } catch (_: Exception) {
+                            try { mp.release() } catch (_: Exception) {}
+                        }
+                    }
+                    override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) {
+                        viewW = width
+                        viewH = height
+                    }
+                    override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {}
+                })
+            }
+        }
     )
-}
-
-// TextureView остаётся частью аппаратной view-иерархии, доступной стеклянной подложке.
-private class VideoWallpaperTextureView(context: Context) :
-    TextureView(context), TextureView.SurfaceTextureListener {
-    private var mediaPlayer: MediaPlayer? = null
-    private var outputSurface: Surface? = null
-    private var prepared = false
-    private var path: String? = null
-    private var lifecycle: Lifecycle? = null
-    private val lifecycleObserver = LifecycleEventObserver { _, _ -> updatePlayback() }
-    private var videoW = 0
-    private var videoH = 0
-    private var wallpaperScale = 1f
-    private var offsetRatioX = 0f
-    private var offsetRatioY = 0f
-    private val transform = Matrix()
-
-    init {
-        isOpaque = false
-        surfaceTextureListener = this
-    }
-
-    fun update(path: String, scale: Float, offsetX: Float, offsetY: Float, lifecycle: Lifecycle) {
-        wallpaperScale = scale.coerceIn(0.5f, 4f)
-        offsetRatioX = offsetX
-        offsetRatioY = offsetY
-        if (this.lifecycle !== lifecycle) {
-            this.lifecycle?.removeObserver(lifecycleObserver)
-            this.lifecycle = lifecycle
-            lifecycle.addObserver(lifecycleObserver)
-        }
-        if (this.path != path) {
-            releasePlayer()
-            this.path = path
-            if (isAvailable) surfaceTexture?.let { preparePlayer(it) }
-        }
-        applyTransform()
-        updatePlayback()
-    }
-
-    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-        preparePlayer(surface)
-    }
-
-    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
-        applyTransform()
-        updatePlayback()
-    }
-
-    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-        releasePlayer()
-        // Сам SurfaceTexture освобождает TextureView.
-        return true
-    }
-
-    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
-
-    private fun preparePlayer(texture: SurfaceTexture) {
-        releasePlayer()
-        val videoPath = path?.takeIf { it.isNotBlank() } ?: return
-        try {
-            val surface = Surface(texture)
-            outputSurface = surface
-            val player = MediaPlayer()
-            mediaPlayer = player
-            player.setSurface(surface)
-            player.setDataSource(videoPath)
-            player.isLooping = true
-            player.setVolume(0f, 0f)
-            player.setOnVideoSizeChangedListener { mp, vw, vh ->
-                if (mediaPlayer === mp) {
-                    videoW = vw
-                    videoH = vh
-                    applyTransform()
-                    updatePlayback()
-                }
-            }
-            player.setOnPreparedListener { mp ->
-                if (mediaPlayer === mp) {
-                    videoW = mp.videoWidth
-                    videoH = mp.videoHeight
-                    prepared = true
-                    applyTransform()
-                    updatePlayback()
-                }
-            }
-            player.setOnErrorListener { mp, _, _ ->
-                if (mediaPlayer === mp) releasePlayer()
-                true
-            }
-            player.prepareAsync()
-        } catch (_: Exception) {
-            releasePlayer()
-        }
-    }
-
-    private fun applyTransform() {
-        if (videoW <= 0 || videoH <= 0 || width <= 0 || height <= 0) return
-        val fit = minOf(width.toFloat() / videoW, height.toFloat() / videoH)
-        val w = videoW * fit * wallpaperScale
-        val h = videoH * fit * wallpaperScale
-        // По умолчанию TextureView растягивает видео до размера view.
-        transform.setScale(w / width, h / height)
-        transform.postTranslate(
-            (width - w) / 2f + offsetRatioX * width,
-            (height - h) / 2f + offsetRatioY * height,
-        )
-        setTransform(transform)
-    }
-
-    private fun updatePlayback() {
-        val player = mediaPlayer ?: return
-        if (!prepared) return
-        val shouldPlay = lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true &&
-            videoW > 0 && videoH > 0 && width > 0 && height > 0
-        try {
-            if (shouldPlay) {
-                if (!player.isPlaying) player.start()
-            } else if (player.isPlaying) {
-                player.pause()
-            }
-        } catch (_: Exception) {}
-    }
-
-    private fun releasePlayer() {
-        val player = mediaPlayer
-        mediaPlayer = null
-        prepared = false
-        videoW = 0
-        videoH = 0
-        try { player?.release() } catch (_: Exception) {}
-        try { outputSurface?.release() } catch (_: Exception) {}
-        outputSurface = null
-    }
-
-    fun release() {
-        lifecycle?.removeObserver(lifecycleObserver)
-        lifecycle = null
-        path = null
-        surfaceTextureListener = null
-        releasePlayer()
-    }
 }
 
 private fun loadWallpaperBitmap(path: String, blurRadius: Int): Bitmap? {

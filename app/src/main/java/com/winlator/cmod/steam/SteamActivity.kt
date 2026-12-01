@@ -15,7 +15,6 @@ import com.winlator.cmod.steam.ui.SteamFallbackGradient
 import com.winlator.cmod.steam.ui.SteamSettingsScreen
 import com.winlator.cmod.steam.ui.performSteamSignOut
 import com.winlator.cmod.ui.applyAppFullscreen
-import com.winlator.cmod.ui.components.GlassBackdropHost
 import com.winlator.cmod.ui.theme.WinZTheme
 import java.io.File
 
@@ -35,11 +34,8 @@ class SteamActivity : ImmersiveSteamActivity() {
             WinZTheme(forceDark = true) {
                 if (!SteamSettings.enabled(this)) {
                     // Steam выключен — показываем только настройки (включение реактивно открывает Big Picture).
-                    GlassBackdropHost(backdrop = {
-                        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(SteamFallbackGradient()))
-                    }) {
                     androidx.compose.foundation.layout.Box(
-                        Modifier.fillMaxSize().padding(16.dp),
+                        Modifier.fillMaxSize().background(SteamFallbackGradient()).padding(16.dp),
                     ) {
                         SteamSettingsScreen(
                             Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
@@ -48,7 +44,6 @@ class SteamActivity : ImmersiveSteamActivity() {
                             },
                             signOut = { performSteamSignOut(this@SteamActivity) { finish() } },
                         )
-                    }
                     }
                 } else if (selectedId > 0 && isInstalled(selectedId)) {
                     SteamBigPictureApp(initialDetailId = selectedId, initialTab = 0, onExit = { finish() })

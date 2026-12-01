@@ -4,7 +4,6 @@ import com.winlator.cmod.ui.components.GlassSwitch
 import com.winlator.cmod.ui.components.glassAccent
 import com.winlator.cmod.ui.components.GlassSolidPill
 import androidx.compose.foundation.shape.RoundedCornerShape
-import com.winlator.cmod.ui.components.GlassCard
 import com.winlator.cmod.ui.components.glassCardFill
 import com.winlator.cmod.ui.components.glassCardBorder
 import com.winlator.cmod.ui.components.glassTitleColor
@@ -184,7 +183,7 @@ fun IconManagerScreen(onBack: () -> Unit) {
                             val bitmap = remember(iconId, refreshKey) {
                                 customIconManager.loadIcon(iconId)
                             }
-                            GlassCard(
+                            Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(1f)
@@ -223,7 +222,7 @@ fun IconManagerScreen(onBack: () -> Unit) {
                         contentPadding = PaddingValues(bottom = GlassBottomNavClearance),
                     ) {
                         items(iconPacks) { pack ->
-                            GlassCard(
+                            Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 4.dp)

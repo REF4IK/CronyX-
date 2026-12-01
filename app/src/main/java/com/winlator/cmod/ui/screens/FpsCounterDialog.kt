@@ -14,8 +14,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -67,22 +67,6 @@ fun FpsCounterSettingsDialog(
     var fpsLimit by remember { mutableFloatStateOf(config.getFpsLimit().toFloat()) }
     var counterStyle by remember { mutableIntStateOf(config.getCounterStyle()) }
     var whiteFonts by remember { mutableStateOf(config.isWhiteFonts()) }
-
-    val modules = listOf(
-        stringResource(R.string.fps_counter_show_fps) to showFps,
-        stringResource(R.string.fps_counter_show_ram) to showRam,
-        stringResource(R.string.fps_counter_show_gpu) to showGpu,
-        stringResource(R.string.fps_counter_show_gpu_load) to showGpuLoad,
-        stringResource(R.string.fps_counter_show_gpu_temp) to showGpuTemp,
-        stringResource(R.string.fps_counter_show_cpu_temp) to showCpuTemp,
-        stringResource(R.string.fps_counter_show_renderer) to showRenderer,
-        stringResource(R.string.fps_counter_show_frame_time_graph) to showFrameTimeGraph,
-        stringResource(R.string.fps_counter_show_battery_temp) to showBatteryTemp,
-        stringResource(R.string.fps_counter_show_battery_voltage) to showBatteryVoltage,
-        stringResource(R.string.fps_short_cpu_cores) to showCpuCores,
-        stringResource(R.string.fps_short_gpu_freq) to showGpuFreq,
-        stringResource(R.string.fps_short_battery_level) to showBatteryLevel,
-    )
 
     // Полноэкранный контейнер для оверлея
     Box(
@@ -140,13 +124,13 @@ fun FpsCounterSettingsDialog(
                 HorizontalDivider()
 
                 // ── Прокручиваемый контент ──
-                LazyColumn(
+                Column(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
-                    contentPadding = PaddingValues(vertical = 6.dp),
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 6.dp)
                 ) {
-                    item(key = "enabled-and-limit") {
+
                     // Включить счётчик
                     FpsCompactSwitchRow(
                         label = stringResource(R.string.fps_counter_enabled),
@@ -166,18 +150,32 @@ fun FpsCounterSettingsDialog(
                     )
 
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                    }
 
                     // ── Модули в 2 колонки ──
-                    item(key = "module-header") {
                     FpsSectionHeader(
                         title = stringResource(R.string.fps_counter_modules_title),
                         icon = Icons.Filled.Dashboard
                     )
-                    }
+
+                    val modules = listOf(
+                        stringResource(R.string.fps_counter_show_fps) to showFps,
+                        stringResource(R.string.fps_counter_show_ram) to showRam,
+                        stringResource(R.string.fps_counter_show_gpu) to showGpu,
+                        stringResource(R.string.fps_counter_show_gpu_load) to showGpuLoad,
+                        stringResource(R.string.fps_counter_show_gpu_temp) to showGpuTemp,
+                        stringResource(R.string.fps_counter_show_cpu_temp) to showCpuTemp,
+                        stringResource(R.string.fps_counter_show_renderer) to showRenderer,
+                        stringResource(R.string.fps_counter_show_frame_time_graph) to showFrameTimeGraph,
+                        stringResource(R.string.fps_counter_show_battery_temp) to showBatteryTemp,
+                        stringResource(R.string.fps_counter_show_battery_voltage) to showBatteryVoltage,
+                        stringResource(R.string.fps_short_cpu_cores) to showCpuCores,
+                        stringResource(R.string.fps_short_gpu_freq) to showGpuFreq,
+                        stringResource(R.string.fps_short_battery_level) to showBatteryLevel,
+                    )
 
                     // Сетка 2 колонки
-                    items(modules.chunked(2), contentType = { "module-row" }) { pair ->
+                    val chunked = modules.chunked(2)
+                    chunked.forEach { pair ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -215,7 +213,6 @@ fun FpsCounterSettingsDialog(
                         }
                     }
 
-                    item(key = "orientation") {
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
 
                     // ── Горизонтальная компоновка ──
@@ -231,10 +228,8 @@ fun FpsCounterSettingsDialog(
                     )
 
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                    }
 
                     // ── Прозрачность фона ──
-                    item(key = "opacity") {
                     FpsSectionHeader(
                         title = stringResource(R.string.fps_counter_background_opacity_title),
                         icon = Icons.Filled.Opacity
@@ -246,10 +241,8 @@ fun FpsCounterSettingsDialog(
                         valueRange = 0f..255f,
                         enabled = enabled
                     )
-                    }
 
                     // ── Масштаб ──
-                    item(key = "scale") {
                     FpsSectionHeader(
                         title = stringResource(R.string.fps_counter_scale_title),
                         icon = Icons.Filled.ZoomIn
@@ -263,10 +256,8 @@ fun FpsCounterSettingsDialog(
                     )
 
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                    }
 
                     // ── Стиль оформления ──
-                    item(key = "style") {
                     FpsSectionHeader(
                         title = stringResource(R.string.fps_counter_style_title),
                         icon = Icons.Filled.Palette
@@ -282,7 +273,6 @@ fun FpsCounterSettingsDialog(
                         enabled = enabled,
                         onCheckedChange = { whiteFonts = it }
                     )
-                    }
                 }
 
                 HorizontalDivider()

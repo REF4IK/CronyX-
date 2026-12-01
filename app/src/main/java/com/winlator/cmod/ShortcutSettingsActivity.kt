@@ -9,7 +9,6 @@ import com.winlator.cmod.container.Shortcut
 import com.winlator.cmod.ui.screens.ShortcutSettingsScreen
 import com.winlator.cmod.core.MmkvPreferences
 import com.winlator.cmod.ui.theme.WinlatorTheme
-import com.winlator.cmod.ui.components.AppGlassBackdrop
 import java.io.File
 
 class ShortcutSettingsActivity : ComponentActivity() {
@@ -42,12 +41,10 @@ class ShortcutSettingsActivity : ComponentActivity() {
             val prefs = MmkvPreferences()
             val isDarkMode = prefs.getBoolean("dark_mode", false)
             WinlatorTheme(darkTheme = isDarkMode) {
-                AppGlassBackdrop {
-                    ShortcutSettingsScreen(
-                        shortcut = shortcut,
-                        onBack = { finish() }
-                    )
-                }
+                ShortcutSettingsScreen(
+                    shortcut = shortcut,
+                    onBack = { finish() }
+                )
             }
         }
     }

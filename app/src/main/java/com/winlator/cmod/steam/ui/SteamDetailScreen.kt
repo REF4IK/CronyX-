@@ -70,6 +70,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.Fragment
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import com.winlator.cmod.FileManagerActivity
 import com.winlator.cmod.R
 import com.winlator.cmod.XServerDisplayActivity
@@ -94,8 +96,6 @@ import com.winlator.cmod.steam.rememberSteamGameSnapshot
 import com.winlator.cmod.steam.rememberSteamUserSnapshot
 import com.winlator.cmod.ui.library.GameSavesComposeDialog
 import com.winlator.cmod.ui.library.HomeShortcuts
-import com.winlator.cmod.ui.components.GlassBackdropHost
-import com.winlator.cmod.ui.components.GlassSceneContent
 import com.winlator.cmod.ui.components.glassFillBrush
 import com.winlator.cmod.ui.uiStr
 import kotlinx.coroutines.Dispatchers
@@ -219,6 +219,7 @@ fun SteamDetailScreen(
     var noteDraft by remember { mutableStateOf("") }
 
     val listState = rememberLazyListState()
+    val hazeState = remember { HazeState() }
     fun openUrl(url: String) = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     fun notice(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
 
@@ -305,8 +306,8 @@ fun SteamDetailScreen(
     }
     val playEnabled = !preparing && !modeBusy && !(state.downloading && state.id == id) && (installed || state.signedIn)
 
-    GlassBackdropHost(captureContent = false, backdrop = { SteamBackdrop(hero) }) {
-    GlassSceneContent(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
+        SteamBackdrop(hero)
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -622,8 +623,7 @@ fun SteamDetailScreen(
 
     if (preparing) SteamPreparationOverlay(id, title, hero)
 
-    // Лист читает готовую сцену B, но сам в её захват не входит.
-    if (showPlaySetup) SteamPlaySetupDialog(id, play = playSetupLaunch, done = { value ->
+    if (showPlaySetup) SteamPlaySetupDialog(id, play = playSetupLaunch, hazeState = hazeState, done = { value ->
         showPlaySetup = false
         if (playSetupLaunch) {
             SteamActivityLog.recordSelf(context, id, title)
@@ -635,7 +635,6 @@ fun SteamDetailScreen(
                 .putExtra("steam_library_app_id", id))
         } else SteamGames.changed()
     }, dismiss = { showPlaySetup = false })
-    }
     if (cancelDownload) {
         AlertDialog(
             onDismissRequest = { cancelDownload = false },
@@ -702,11 +701,9 @@ fun SteamDetailScreen(
 @Composable
 private fun SteamPreparationOverlay(id: Int, title: String, hero: ImageBitmap?) {
     val cover = rememberSteamArtBitmap(id, "cover")
-    GlassBackdropHost(backdrop = {
+    Box(Modifier.fillMaxSize()) {
         SteamBackdrop(hero)
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
-    }) {
-    Box(Modifier.fillMaxSize()) {
         BpGlassPanel(
             Modifier.align(Alignment.Center).widthIn(max = 430.dp).padding(24.dp),
             shape = RoundedCornerShape(28.dp),
@@ -727,7 +724,6 @@ private fun SteamPreparationOverlay(id: Int, title: String, hero: ImageBitmap?) 
                 Text(uiStr(R.string.steam_launch_hint), color = BpColors.Dim, fontSize = 12.sp, textAlign = TextAlign.Center)
             }
         }
-    }
     }
 }
 

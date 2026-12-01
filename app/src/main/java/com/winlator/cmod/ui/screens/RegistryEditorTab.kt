@@ -4,7 +4,6 @@ import com.winlator.cmod.ui.components.GlassChip
 
 import com.winlator.cmod.ui.components.GlassPill
 import androidx.compose.foundation.shape.RoundedCornerShape
-import com.winlator.cmod.ui.components.GlassCard
 import com.winlator.cmod.ui.components.glassCardFill
 import com.winlator.cmod.ui.components.glassCardBorder
 import com.winlator.cmod.ui.components.glassTitleColor
@@ -331,7 +330,7 @@ fun RegistryEditorTab(
                     )
                 } else {
                     results.forEach { keyPath ->
-                        GlassCard(
+                        Card(
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)
                                 .clickable {
                                     searchResults = null
@@ -366,7 +365,7 @@ fun RegistryEditorTab(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                 )
                 HIVE_ROOTS.forEach { root ->
-                    GlassCard(
+                    Card(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)
                             .clickable { enterRoot(root) },
                         colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
@@ -603,7 +602,7 @@ fun RegistryEditorTab(
                     )
                 } else {
                     values.forEach { value ->
-                        GlassCard(
+                        Card(
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)
                                 .combinedClickable(
                                     onClick = { editingValue = value },

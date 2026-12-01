@@ -7,7 +7,6 @@ import androidx.compose.ui.graphics.Color
 import com.winlator.cmod.ui.components.GlassPill
 import com.winlator.cmod.ui.components.GlassSolidPill
 import androidx.compose.foundation.shape.RoundedCornerShape
-import com.winlator.cmod.ui.components.GlassCard
 import com.winlator.cmod.ui.components.glassCardFill
 import com.winlator.cmod.ui.components.glassTitleColor
 import com.winlator.cmod.ui.components.GlassTokens
@@ -167,7 +166,7 @@ fun GPUPerformanceScreen(
                     Icon(Icons.Filled.Memory, null, tint = glassAccent())
                 },
             )
-            GlassCard(
+            Card(
                 Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
                 border = glassCardBorder(),
@@ -182,7 +181,7 @@ fun GPUPerformanceScreen(
 
             // Выбор режима производительности
             GlassSectionHeader(title = stringResource(R.string.gpu_performance_mode_label))
-            GlassCard(
+            Card(
                 Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
                 border = glassCardBorder(),

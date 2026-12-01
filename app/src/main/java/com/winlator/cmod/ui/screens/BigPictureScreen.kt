@@ -2,7 +2,6 @@ package com.winlator.cmod.ui.screens
 
 import com.winlator.cmod.ui.components.GlassPill
 import com.winlator.cmod.ui.components.GlassSolidPill
-import com.winlator.cmod.ui.components.GlassCard
 import com.winlator.cmod.ui.components.glassCardFill
 import com.winlator.cmod.ui.components.glassCardBorder
 import com.winlator.cmod.ui.components.glassTitleColor
@@ -555,7 +554,7 @@ private fun CoverCard(
     modifier: Modifier = Modifier,
     selected: Boolean,
 ) {
-    GlassCard(
+    Card(
         modifier = modifier.then(
             if (selected) Modifier.border(3.dp, Color(0xFF4FC3F7), RoundedCornerShape(12.dp))
             else Modifier

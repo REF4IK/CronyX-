@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.sp
 import com.winlator.cmod.R
 import com.winlator.cmod.steam.SteamCredentials
 import com.winlator.cmod.steam.rememberSteamUserSnapshot
-import com.winlator.cmod.ui.components.GlassBackdropHost
 import com.winlator.cmod.ui.uiStr
 
 /** Страница аккаунта Steam (photooo/4.png). */
@@ -69,7 +68,7 @@ fun SteamAccountScreen(
 
     fun open(url: String) = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 
-    GlassBackdropHost(backdrop = { BpBackdrop() }) {
+    Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             BpTopBar(
                 clock = clock,
