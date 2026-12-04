@@ -3,6 +3,7 @@ package com.winlator.cmod.ui.screens
 import com.winlator.cmod.ui.components.GlassPill
 import com.winlator.cmod.ui.components.GlassSolidPill
 import com.winlator.cmod.ui.components.GlassSwitch
+import com.winlator.cmod.ui.components.GlassTokens
 import com.winlator.cmod.ui.components.glassAccent
 import com.winlator.cmod.ui.components.glassBadgeFill
 import com.winlator.cmod.ui.components.glassDescColor
@@ -20,13 +21,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,22 +59,29 @@ val GameCardShape = RoundedCornerShape(14.dp)
 @Composable
 fun GamePanelShell(
     footer: @Composable (() -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit
+    content: @Composable ColumnScope.(Dp) -> Unit
 ) {
-    Column(
+    var footerHeightPx by remember { mutableIntStateOf(0) }
+    val bottomPadding = if (footer != null) {
+        with(LocalDensity.current) { footerHeightPx.toDp() } + 10.dp
+    } else 0.dp
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            content = content
-        )
+        // Нижний отступ применяется внутри прокрутки, чтобы список не обрывался над кнопками.
+        Column(Modifier.fillMaxSize()) {
+            content(bottomPadding)
+        }
         if (footer != null) {
-            Spacer(Modifier.height(10.dp))
-            footer()
+            Box(
+                Modifier.align(Alignment.BottomEnd)
+                    .onSizeChanged { footerHeightPx = it.height }
+            ) {
+                footer()
+            }
         }
     }
 }
@@ -252,7 +265,10 @@ fun GameFooterOkCancel(
         horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        GlassPill(onClick = onCancel) {
+        GlassPill(
+            onClick = onCancel,
+            modifier = Modifier.background(GameOverlayColors.CardBg, RoundedCornerShape(GlassTokens.CardRadius))
+        ) {
             Text(cancelText, color = glassDescColor(), fontWeight = FontWeight.Medium)
         }
         Spacer(Modifier.width(8.dp))

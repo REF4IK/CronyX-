@@ -122,8 +122,8 @@ fun XPanelInput(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
                 }
             )
         }
-    ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+    ) { bottomPadding ->
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = bottomPadding)) {
             GameSectionTitle(stringResource(R.string.profile))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
@@ -286,8 +286,8 @@ fun XPanelFrameGen(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
                 }
             )
         }
-    ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+    ) { bottomPadding ->
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = bottomPadding)) {
             if (readout.isNotEmpty()) {
                 Box(
                     Modifier.fillMaxWidth().clip(GameCardShape)
@@ -510,8 +510,8 @@ fun XPanelEffects(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
                 )
             }
         }
-    ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+    ) { bottomPadding ->
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = bottomPadding)) {
             GameSectionTitle(stringResource(R.string.color_adjustment))
             GameSliderRow(stringResource(R.string.brightness), "${brightness.toInt()}", brightness, { brightness = it }, -50f..50f)
             GameSliderRow(stringResource(R.string.contrast), "${contrast.toInt()}", contrast, { contrast = it }, -100f..100f)
@@ -663,8 +663,8 @@ fun XPanelFps(onDismiss: () -> Unit, onConfigChanged: () -> Unit) {
                 }
             )
         }
-    ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+    ) { bottomPadding ->
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = bottomPadding)) {
             GameSwitchRow(stringResource(R.string.fps_counter_enabled), enabled) { enabled = it }
             GameSliderRow(
                 label = if (fpsLimit == 0f) stringResource(R.string.fps_counter_no_limit) else "${fpsLimit.toInt()}",
@@ -1038,9 +1038,9 @@ fun XPanelWinetricks(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
                 Text("Hide Winetricks", color = glassDescColor())
             }
         }
-    ) {
+    ) { bottomPadding ->
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = bottomPadding),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Spacer(Modifier.height(4.dp))
@@ -1162,10 +1162,10 @@ fun XPanelLogs(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
                 ) { Text("OK", fontWeight = FontWeight.Bold) }
             }
         }
-    ) {
+    ) { bottomPadding ->
         Spacer(Modifier.height(4.dp))
         Box(
-            Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(10.dp))
+            Modifier.fillMaxWidth().weight(1f).padding(bottom = bottomPadding).clip(RoundedCornerShape(10.dp))
                 .background(Color.Black).padding(vertical = 4.dp)
         ) {
             if (lines.isEmpty()) {
