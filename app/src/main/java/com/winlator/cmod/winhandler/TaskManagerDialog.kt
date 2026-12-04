@@ -244,20 +244,6 @@ class TaskManagerDialog(private val activity: XServerDisplayActivity) : ContentD
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                dismiss()
-                                prompt(activity, R.string.new_task, "taskmgr.exe") { command ->
-                                    activity.winHandler.exec(command)
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        ) {
-                            Text(stringResource(R.string.new_task))
-                        }
                         IconButton(onClick = { dismiss() }) {
                             Icon(Icons.Filled.Close, "Close", tint = MaterialTheme.colorScheme.onBackground)
                         }

@@ -232,7 +232,9 @@ public class FpsCounterDialog {
 
         sliderFpsLimit.addOnChangeListener((slider, value, fromUser) -> {
             if (fromUser) {
-                updateFpsLimitLabel((int) value);
+                int fpsLimit = Math.round(value);
+                if (value != fpsLimit) slider.setValue(fpsLimit);
+                updateFpsLimitLabel(fpsLimit);
             }
         });
     }
@@ -284,7 +286,7 @@ public class FpsCounterDialog {
         }
         config.setBackgroundOpacity(seekbarBackgroundOpacity.getProgress());
         config.setCounterScale(Math.max(60, seekbarCounterScale.getProgress()));
-        config.setFpsLimit((int) sliderFpsLimit.getValue());
+        config.setFpsLimit(Math.round(sliderFpsLimit.getValue()));
     }
 
     public void setOnConfigChangedListener(OnConfigChangedListener listener) {

@@ -100,7 +100,6 @@
                             android:layout_height="wrap_content"
                             android:valueFrom="0"
                             android:valueTo="240"
-                            android:stepSize="10"
                             android:value="0" />
                     </LinearLayout>
 

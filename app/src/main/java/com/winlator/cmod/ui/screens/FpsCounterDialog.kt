@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.winlator.cmod.R
 import com.winlator.cmod.widget.FpsCounterConfig
+import kotlin.math.roundToInt
 
 /**
  * Compose-панель настроек счётчика FPS.
@@ -143,9 +144,9 @@ fun FpsCounterSettingsDialog(
                         label = if (fpsLimit == 0f) stringResource(R.string.fps_counter_no_limit)
                                 else "${fpsLimit.toInt()}",
                         value = fpsLimit,
-                        onValueChange = { fpsLimit = it },
+                        onValueChange = { fpsLimit = it.roundToInt().toFloat() },
                         valueRange = 0f..240f,
-                        steps = 23,
+                        steps = 0,
                         enabled = true // Всегда работает без включения самого счетчика
                     )
 

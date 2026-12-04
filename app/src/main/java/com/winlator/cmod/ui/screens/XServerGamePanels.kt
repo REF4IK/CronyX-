@@ -79,6 +79,7 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 // ---------- INPUT ----------
 
@@ -667,8 +668,8 @@ fun XPanelFps(onDismiss: () -> Unit, onConfigChanged: () -> Unit) {
             GameSwitchRow(stringResource(R.string.fps_counter_enabled), enabled) { enabled = it }
             GameSliderRow(
                 label = if (fpsLimit == 0f) stringResource(R.string.fps_counter_no_limit) else "${fpsLimit.toInt()}",
-                valueText = "", value = fpsLimit, onValueChange = { fpsLimit = it },
-                valueRange = 0f..240f, steps = 23
+                valueText = "", value = fpsLimit, onValueChange = { fpsLimit = it.roundToInt().toFloat() },
+                valueRange = 0f..240f, steps = 0
             )
             GameSectionTitle(stringResource(R.string.fps_counter_modules_title))
             GameCheckRow(stringResource(R.string.fps_counter_show_fps), showFps) { showFps = it }
@@ -804,16 +805,7 @@ fun XPanelTaskManager(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
 
     val memPct = if (totalMem > 0) ((usedMem.toDouble() / totalMem) * 100).toInt() else 0
 
-    GamePanelShell(
-        footer = {
-            GlassSolidPill(
-                onClick = {
-                    activity.winHandler.exec("taskmgr.exe")
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.new_task), fontWeight = FontWeight.Bold) }
-        }
-    ) {
+    GamePanelShell {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
