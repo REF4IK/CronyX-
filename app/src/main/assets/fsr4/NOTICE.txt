@@ -1,0 +1,39 @@
+NeuralScale: происхождение перенесённых ресурсов
+Дата переноса: 2026-12-04
+
+Локальный источник: Winlator-NeuralScale-5.0/ в корне этого репозитория.
+Бинарные файлы перенесены без изменений из:
+  app/src/main/assets/fsr4/        -> assets/fsr4/ в APK;
+  app/src/main/assets/fsr4_bridge/ -> assets/fsr4_bridge/ в APK;
+  app/src/main/jniLibs/arm64-v8a/ -> lib/arm64-v8a/ в APK.
+Последняя группа хранится в исходниках этого проекта отдельно:
+  app/src/neuralscaleRuntime/jniLibs/arm64-v8a/.
+
+В README.md исходного форка указаны следующие авторы и источники:
+  AMD FidelityFX SDK: FSR 3.1, FSR 4.1.1 Full и FSR 4.1.2 Lite.
+    https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+  Qualcomm Snapdragon Game Super Resolution 2.
+    https://github.com/SnapdragonStudios/snapdragon-gsr
+  Qualcomm QNN / QAIRT HTP Runtime: Qualcomm AI Engine Direct SDK.
+  OptiScaler.
+    https://github.com/optiscaler/OptiScaler
+  Референсные Vulkan DP4a-пайплайны FSR 4:
+    https://github.com/dvj5411/fsr4vk
+    https://github.com/zrprod9-cmyk/vela
+    https://github.com/puzzled-pancake/fsr4-hexagon
+  Базовый форк Winlator Ludashi:
+    https://github.com/StevenMXZ/Winlator-Ludashi
+
+QNN runtime: libQnnHtp.so, libQnnHtpNetRunExtensions.so,
+libQnnHtpPrepare.so, libQnnHtpV79Stub.so, libQnnHtpV81Stub.so,
+libQnnSystem.so. DSP skeletons: adsp/libQnnHtpV79Skel.so и
+adsp/libQnnHtpV81Skel.so; они остаются assets, а не Android JNI-библиотеками.
+DLL-мосты соответствуют исходникам app/src/main/cpp/fsr4npu_win/ форка;
+имена DLL сами по себе не означают поставку оригинальных DLL их вендоров.
+
+README.md и THIRD_PARTY_NOTICES.txt исходного форка объявляют проект
+GPL-3.0 и отдельно сохраняют лицензии сторонних компонентов; полный
+текст лицензии проекта находится в LICENSE исходного форка.
+Отдельных лицензионных файлов для этих assets и QNN-бинарников в
+переносимых каталогах нет. Этот NOTICE фиксирует происхождение и не
+предоставляет дополнительных прав и не перелицензирует сторонние бинарники.

@@ -23,6 +23,7 @@ import com.winlator.cmod.core.Callback;
 import com.winlator.cmod.core.DefaultVersion;
 import com.winlator.cmod.core.EnvVars;
 import com.winlator.cmod.core.FileUtils;
+import com.winlator.cmod.core.Fsr4NpuManager;
 import com.winlator.cmod.core.GPUInformation;
 import com.winlator.cmod.core.ProcessHelper;
 import com.winlator.cmod.core.TarCompressorUtils;
@@ -41,6 +42,7 @@ import java.util.List;
 public class BionicProgramLauncherComponent extends GuestProgramLauncherComponent {
     private String guestExecutable;
     private static int pid = -1;
+    private WineProcessLaunchBarrier.Info launchIdentity;
     private String[] bindingPaths;
     private EnvVars envVars;
     private WineInfo wineInfo;
@@ -297,15 +299,22 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 
     @Override
     public void start() {
-        synchronized (lock) {
-            if (wineInfo.isArm64EC())
-                extractEmulatorsDlls();
-            else
-                extractBox86_64Files();
-            checkDependencies();
-            if (waylandMode && !prepareWaylandRuntime()) return;
-            pid = execGuestProgram();
-            GuestProgramLauncherComponent.setActivePid(pid);
+        requireGuestLaunchWorker();
+        synchronized (GUEST_LAUNCH_LOCK) {
+            awaitPreviousGuestExit();
+            synchronized (lock) {
+                checkGuestLaunchInterrupted();
+                pid = -1;
+                if (wineInfo.isArm64EC())
+                    extractEmulatorsDlls();
+                else
+                    extractBox86_64Files();
+                checkDependencies();
+                if (waylandMode && !prepareWaylandRuntime()) return;
+                checkGuestLaunchInterrupted();
+                pid = execGuestProgram();
+                launchIdentity = GuestProgramLauncherComponent.setActivePid(pid);
+            }
         }
     }
 
@@ -317,6 +326,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         StringBuilder output = new StringBuilder("Checking Curl dependencies...\n");
 
         try {
+            checkGuestLaunchInterrupted();
             java.lang.Process process = Runtime.getRuntime().exec(lddCommand);
             BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
             BufferedReader errorReader = new BufferedReader(new InputStreamReader(process.getErrorStream()));
@@ -343,9 +353,10 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
     public void stop() {
         synchronized (lock) {
             if (pid != -1) {
-                ProcessHelper.terminateProcess(pid);
+                captureGuestBeforeStop();
+                signalPreviousGuest(launchIdentity, WineProcessLaunchBarrier.TERM);
                 try { Thread.sleep(200); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
-                Process.killProcess(pid);
+                signalPreviousGuest(launchIdentity, WineProcessLaunchBarrier.KILL);
                 pid = -1;
                 GuestProgramLauncherComponent.setActivePid(-1);
             }
@@ -560,6 +571,24 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             FileUtils.chmod(box64File, 0755);
         }
 
+        // Apply to the final Bionic environment, after custom env, Wayland and HODLL.
+        // Off mode must also restore bridge/spoof state, apply VRAM and prepare the FPS pacer.
+        EnvVars fsr4EnvVars = new EnvVars();
+        fsr4EnvVars.putAll(envVars);
+        checkGuestLaunchInterrupted();
+        synchronized (Fsr4NpuManager.class) {
+            // Its hook is synchronized too: cancellation while waiting for that monitor must win.
+            checkGuestLaunchInterrupted();
+            try {
+                Fsr4NpuManager.prepareAndApply(context, imageFs, container, shortcut, fsr4EnvVars);
+                envVars = fsr4EnvVars;
+            } catch (Exception | LinkageError e) {
+                Log.e("BionicProgramLauncherComponent", "FSR4/NPU preparation failed", e);
+                disableBionicFsr4Layer(envVars, "Bionic preparation failed; continuing guest launch");
+            }
+        }
+
+        checkGuestLaunchInterrupted();
         return ProcessHelper.exec(command, envVars.toStringArray(), rootDir, (status) -> {
             synchronized (lock) {
                 pid = -1;
@@ -610,6 +639,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         if (waylandMode) applyWaylandEnv(environment.getContext(), imageFs, envVars, imageFs.getRootDir().getPath() + "/usr/lib");
 
         // Execute the command and capture its output
+        checkGuestLaunchInterrupted();
         try {
             java.lang.Process process = Runtime.getRuntime().exec(command, envVars.toStringArray(), imageFs.getRootDir());
             BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
@@ -632,10 +662,18 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
     }
 
     public void restartWineServer() {
-        ProcessHelper.terminateAllWineProcesses();
-        pid = execGuestProgram();
-        Log.d("BionicProgramLauncherComponent", "Wine restarted successfully");
-
+        requireGuestLaunchWorker();
+        synchronized (GUEST_LAUNCH_LOCK) {
+            awaitPreviousGuestExit();
+            synchronized (lock) {
+                checkGuestLaunchInterrupted();
+                pid = -1;
+                pid = execGuestProgram();
+                launchIdentity = GuestProgramLauncherComponent.setActivePid(pid);
+                if (pid <= 0) throw new IllegalStateException("Wine restart failed: guest exec did not return a PID");
+                Log.d("BionicProgramLauncherComponent", "Wine restarted successfully");
+            }
+        }
     }
 
     /**

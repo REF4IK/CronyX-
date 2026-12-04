@@ -618,6 +618,7 @@ fun XPanelFps(onDismiss: () -> Unit, onConfigChanged: () -> Unit) {
     var showGpuTemp by remember { mutableStateOf(config.isModuleVisible(FpsCounterConfig.Module.GPU_TEMP)) }
     var showFrameTimeGraph by remember { mutableStateOf(config.isModuleVisible(FpsCounterConfig.Module.FRAME_TIME_GRAPH)) }
     var showRenderer by remember { mutableStateOf(config.isModuleVisible(FpsCounterConfig.Module.RENDERER)) }
+    var showNeuralScale by remember { mutableStateOf(config.isModuleVisible(FpsCounterConfig.Module.NEURALSCALE)) }
     var showCpuLoad by remember { mutableStateOf(config.isModuleVisible(FpsCounterConfig.Module.CPU_LOAD)) }
     var showCpuTemp by remember { mutableStateOf(config.isModuleVisible(FpsCounterConfig.Module.CPU_TEMP)) }
     var showBatteryTemp by remember { mutableStateOf(config.isModuleVisible(FpsCounterConfig.Module.BATTERY_TEMP)) }
@@ -645,6 +646,7 @@ fun XPanelFps(onDismiss: () -> Unit, onConfigChanged: () -> Unit) {
                     config.setModuleVisible(FpsCounterConfig.Module.GPU_TEMP, showGpuTemp)
                     config.setModuleVisible(FpsCounterConfig.Module.FRAME_TIME_GRAPH, showFrameTimeGraph)
                     config.setModuleVisible(FpsCounterConfig.Module.RENDERER, showRenderer)
+                    config.setModuleVisible(FpsCounterConfig.Module.NEURALSCALE, showNeuralScale)
                     config.setModuleVisible(FpsCounterConfig.Module.CPU_LOAD, showCpuLoad)
                     config.setModuleVisible(FpsCounterConfig.Module.CPU_TEMP, showCpuTemp)
                     config.setModuleVisible(FpsCounterConfig.Module.BATTERY_TEMP, showBatteryTemp)
@@ -679,6 +681,7 @@ fun XPanelFps(onDismiss: () -> Unit, onConfigChanged: () -> Unit) {
             GameCheckRow(stringResource(R.string.fps_counter_show_gpu_temp), showGpuTemp) { showGpuTemp = it }
             GameCheckRow(stringResource(R.string.fps_counter_show_cpu_temp), showCpuTemp) { showCpuTemp = it }
             GameCheckRow(stringResource(R.string.fps_counter_show_renderer), showRenderer) { showRenderer = it }
+            GameCheckRow(stringResource(R.string.fps_counter_show_neuralscale), showNeuralScale) { showNeuralScale = it }
             GameCheckRow(stringResource(R.string.fps_counter_show_frame_time_graph), showFrameTimeGraph) { showFrameTimeGraph = it }
             GameCheckRow(stringResource(R.string.fps_counter_show_battery_temp), showBatteryTemp) { showBatteryTemp = it }
             GameCheckRow(stringResource(R.string.fps_counter_show_battery_voltage), showBatteryVoltage) { showBatteryVoltage = it }

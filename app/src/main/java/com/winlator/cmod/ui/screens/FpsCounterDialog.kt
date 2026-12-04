@@ -61,6 +61,7 @@ fun FpsCounterSettingsDialog(
     var showCpuCores by remember { mutableStateOf(config.isModuleVisible(FpsCounterConfig.Module.CPU_CORES)) }
     var showGpuFreq by remember { mutableStateOf(config.isModuleVisible(FpsCounterConfig.Module.GPU_FREQ)) }
     var showBatteryLevel by remember { mutableStateOf(config.isModuleVisible(FpsCounterConfig.Module.BATTERY_LEVEL)) }
+    var showNeuralScale by remember { mutableStateOf(config.isModuleVisible(FpsCounterConfig.Module.NEURALSCALE)) }
     var horizontalLayout by remember { mutableStateOf(config.isHorizontalLayout()) }
 
     var backgroundOpacity by remember { mutableFloatStateOf(config.getBackgroundOpacity().toFloat()) }
@@ -172,6 +173,7 @@ fun FpsCounterSettingsDialog(
                         stringResource(R.string.fps_short_cpu_cores) to showCpuCores,
                         stringResource(R.string.fps_short_gpu_freq) to showGpuFreq,
                         stringResource(R.string.fps_short_battery_level) to showBatteryLevel,
+                        stringResource(R.string.fps_counter_show_neuralscale) to showNeuralScale,
                     )
 
                     // Сетка 2 колонки
@@ -203,6 +205,7 @@ fun FpsCounterSettingsDialog(
                                             ctx.getString(R.string.fps_short_cpu_cores) -> showCpuCores = newVal
                                             ctx.getString(R.string.fps_short_gpu_freq) -> showGpuFreq = newVal
                                             ctx.getString(R.string.fps_short_battery_level) -> showBatteryLevel = newVal
+                                            ctx.getString(R.string.fps_counter_show_neuralscale) -> showNeuralScale = newVal
                                         }
                                     }
                                 )
@@ -307,6 +310,7 @@ fun FpsCounterSettingsDialog(
                         config.setModuleVisible(FpsCounterConfig.Module.CPU_CORES, showCpuCores)
                         config.setModuleVisible(FpsCounterConfig.Module.GPU_FREQ, showGpuFreq)
                         config.setModuleVisible(FpsCounterConfig.Module.BATTERY_LEVEL, showBatteryLevel)
+                        config.setModuleVisible(FpsCounterConfig.Module.NEURALSCALE, showNeuralScale)
                         config.setHorizontalLayout(horizontalLayout)
                         config.setBackgroundOpacity(backgroundOpacity.toInt())
                         config.setCounterScale(counterScale.toInt().coerceAtLeast(60))

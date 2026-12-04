@@ -150,6 +150,8 @@ import com.winlator.cmod.core.EnvironmentManager;
 
 import com.winlator.cmod.core.FileUtils;
 
+import com.winlator.cmod.core.Fsr4NpuManager;
+
 import com.winlator.cmod.core.GPUInformation;
 
 import com.winlator.cmod.core.KeyValueSet;
@@ -331,6 +333,8 @@ import java.util.Map;
 
 import java.util.concurrent.Executor;
 
+import java.util.concurrent.ExecutorService;
+
 import java.util.concurrent.Executors;
 
 
@@ -374,6 +378,32 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private volatile FrameRating frameRating = null;
 
     private FpsCounterConfig fpsCounterConfig;
+
+    private final Handler neuralScaleHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService neuralScaleExecutor = Executors.newSingleThreadExecutor(
+            runnable -> new Thread(runnable, "NeuralScaleRuntime"));
+    private final Runnable neuralScalePollTick = this::pollNeuralScaleRuntime;
+    private volatile Fsr4NpuManager.LiveStatus neuralScaleStatus;
+    private volatile String fsr4SessionLaunchMode = Fsr4NpuManager.MODE_OFF;
+    private volatile String fsr4LiveEngine = Fsr4NpuManager.BACKEND_FSR4_1_LITE_GPU;
+    private volatile String fsr4LiveNpuSync = Fsr4NpuManager.SYNC_ASYNC;
+    private volatile int fsr4LiveSharpnessPct = Fsr4NpuManager.DEFAULT_SHARPNESS_PCT;
+    private volatile boolean fsr4LiveEnabled;
+    private volatile boolean fsr4LiveAntiThrottle;
+    private volatile String fsr4SavedPower = Fsr4NpuManager.POWER_BALANCED;
+    private volatile boolean neuralScaleRuntimeReady;
+    private volatile boolean neuralScaleClosed;
+    private volatile int desiredFpsLimit;
+    private boolean neuralScalePolling;
+    private boolean neuralScalePollInFlight;
+    private boolean wineServerRestartPending;
+    private volatile boolean neuralScaleLayerAvailable;
+    private boolean neuralScalePacerActive;
+    private int neuralScaleRevision;
+    private int lastRustFpsLimit = -1;
+    private int lastWaylandFpsLimit = -1;
+    // Accessed only by neuralScaleExecutor; Android headroom allows one sample per 10 s.
+    private long neuralScaleNextThermalSample;
 
     private boolean appWindowStarted = false;
 
@@ -1341,6 +1371,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
 
+        initializeNeuralScaleRuntime();
+
         String preloaderTitle = null;
 
         if (shortcut != null && shortcut.name != null && !shortcut.name.isEmpty()) {
@@ -1857,6 +1889,17 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
 
+    protected void onStart() {
+        super.onStart();
+        if (isInPictureInPictureMode()) {
+            neuralScalePolling = true;
+            requestNeuralScalePoll();
+            if (lastFgMult >= 2) startLsfgStatsReadout();
+        }
+    }
+
+    @Override
+
     public void onResume() {
 
         super.onResume();
@@ -1883,6 +1926,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         }
         if (waylandSession != null) waylandSession.onResume();
+        neuralScalePacerActive = false;
+        syncNeuralScaleFpsHandoff();
+        neuralScalePolling = true;
+        requestNeuralScalePoll();
+        if (lastFgMult >= 2) startLsfgStatsReadout();
 
         // Возврат из PiP/фона: рендерер мог остаться на размере PiP-окна.
         if (xServerView != null) xServerView.post(xServerView::reassertSurfaceSize);
@@ -1902,6 +1950,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     public void onPause() {
 
         super.onPause();
+
+        if (!isInPictureInPictureMode()) {
+            stopNeuralScalePolling();
+            stopLsfgStatsReadout();
+        }
 
         boolean gyroEnabled = preferences.getBoolean("gyro_enabled", true);
 
@@ -1944,6 +1997,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         // фактическому размеру surface, если surfaceChanged потерялся — иначе после
         // возврата из PiP картинка остаётся в разрешении PiP-окна (пиксели).
         if (xServerView != null) xServerView.post(xServerView::reassertSurfaceSize);
+        if (isInPipMode) {
+            neuralScalePolling = true;
+            requestNeuralScalePoll();
+            if (lastFgMult >= 2) startLsfgStatsReadout();
+        }
     }
 
 
@@ -2017,9 +2075,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private void exit() {
         if (isExiting) return;
         isExiting = true;
+        closeNeuralScaleRuntime();
 
         // РџРѕРєР°Р·С‹РІР°РµРј СЌРєСЂР°РЅ РІС‹С…РѕРґР° (РѕР±Р»РѕР¶РєР° в†’ СЃС‚СЂРµР»РєР° РІР»РµРІРѕ в†’ Windows)
         runOnUiThread(() -> {
+            stopLsfgStatsReadout();
             preloaderDialog.setExitModeEnabled(true);
             preloaderDialog.show(R.string.exiting_container);
             preloaderDialog.setStageOnUiThread(getString(R.string.cleaning_up_wine));
@@ -2098,6 +2158,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     protected void onDestroy() {
 
+        closeNeuralScaleRuntime();
+        stopLsfgStatsReadout();
         detachWaylandSession();
         // Save per-game runtime settings before destroy
 
@@ -2296,6 +2358,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     protected void onStop() {
 
         super.onStop();
+
+        stopNeuralScalePolling();
+        stopLsfgStatsReadout();
 
         savePlaytimeData();
 
@@ -2549,24 +2614,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
                         @Override
                         public void onRestartWineserverClick(TextView outputView) {
-                            try {
-                                environment.setWinetricksRunning(true);
-                                if (bionicLauncher != null) {
-                                    bionicLauncher.restartWineServer();
-                                } else {
-                                    runOnUiThread(() -> {
-                                        outputView.append("No valid launcher found; cannot restart Wineserver.\n");
-                                    });
-                                    return;
-                                }
-                                setupXEnvironment();
-                                runOnUiThread(() -> {
-                                    outputView.append("Wineserver restarted.\n");
-                                });
-                            } catch (Exception e) {
-                                Log.e("XServerDisplayActivity", "Failed to restart wineserver", e);
-                            }
-                            environment.setWinetricksRunning(false);
+                            composeRestartWineserver(outputView);
                         }
                     });
                     frameLayout.addView(winetricksFloatingView);
@@ -2806,6 +2854,256 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 .show();
     }
 
+    private void initializeNeuralScaleRuntime() {
+        fsr4SessionLaunchMode = Fsr4NpuManager.resolveMode(container, shortcut);
+        fsr4LiveEnabled = !Fsr4NpuManager.MODE_OFF.equals(fsr4SessionLaunchMode);
+        fsr4LiveEngine = Fsr4NpuManager.resolveEngine(container, shortcut);
+        fsr4LiveNpuSync = Fsr4NpuManager.resolveNpuSync(container, shortcut);
+        fsr4LiveSharpnessPct = Fsr4NpuManager.resolveSharpnessPct(container, shortcut);
+        fsr4LiveAntiThrottle = Fsr4NpuManager.resolveAntiThrottle(container, shortcut);
+        fsr4SavedPower = Fsr4NpuManager.resolvePower(container, shortcut);
+        desiredFpsLimit = fpsCounterConfig.getFpsLimit();
+        neuralScaleStatus = unavailableNeuralScaleStatus(fsr4LiveEnabled ? "starting" : "disabled_in_container");
+    }
+
+    // These getters are cached: Compose and HUD must never read runtime files per draw.
+    public Fsr4NpuManager.LiveStatus getFsr4NpuLiveStatus() {
+        Fsr4NpuManager.LiveStatus status = neuralScaleStatus;
+        return status != null ? status : unavailableNeuralScaleStatus("starting");
+    }
+
+    public boolean isFsr4NpuLiveEnabled() { return fsr4LiveEnabled && neuralScaleLayerAvailable; }
+    public String getFsr4NpuLiveEngine() { return fsr4LiveEngine; }
+    public String getFsr4NpuLiveNpuSync() { return fsr4LiveNpuSync; }
+    public int getFsr4NpuLiveSharpnessPct() { return fsr4LiveSharpnessPct; }
+    public boolean getFsr4NpuLiveAntiThrottle() { return fsr4LiveAntiThrottle; }
+    public String getFsr4NpuSessionLaunchMode() { return fsr4SessionLaunchMode; }
+    public String getFsr4NpuSavedPower() { return fsr4SavedPower; }
+
+    public void setFsr4NpuLiveEnabled(boolean enabled) {
+        requireNeuralScaleLiveControls();
+        fsr4LiveEnabled = enabled;
+        queueNeuralScaleControls(null, null);
+    }
+
+    public void setFsr4NpuLiveEngine(String engine) {
+        requireNeuralScaleLiveControls();
+        fsr4LiveEngine = Fsr4NpuManager.normalizeEngine(engine);
+        queueNeuralScaleControls("fsr4NpuEngine", fsr4LiveEngine);
+    }
+
+    public void setFsr4NpuLiveNpuSync(String sync) {
+        requireNeuralScaleLiveControls();
+        fsr4LiveNpuSync = Fsr4NpuManager.normalizeNpuSync(sync);
+        queueNeuralScaleControls("fsr4NpuSync", fsr4LiveNpuSync);
+    }
+
+    public void setFsr4NpuLiveSharpnessPct(int sharpnessPct) {
+        requireNeuralScaleLiveControls();
+        fsr4LiveSharpnessPct = Fsr4NpuManager.normalizeSharpnessPct(sharpnessPct);
+        queueNeuralScaleControls("fsr4Sharpness", String.valueOf(fsr4LiveSharpnessPct));
+    }
+
+    public void setFsr4NpuLiveAntiThrottle(boolean enabled) {
+        requireNeuralScaleLiveControls();
+        fsr4LiveAntiThrottle = enabled;
+        queueNeuralScaleControls("fsr4AntiThrottle", enabled ? "1" : "0");
+    }
+
+    // Power is a saved launch setting, not a live QNN power-profile change.
+    public void setFsr4NpuSavedPower(String power) {
+        if (neuralScaleClosed) return;
+        fsr4SavedPower = Fsr4NpuManager.normalizePower(power);
+        if (shortcut != null) shortcut.putExtra("fsr4NpuPower", fsr4SavedPower);
+        else if (container != null) container.putExtra("fsr4NpuPower", fsr4SavedPower);
+        neuralScaleExecutor.execute(() -> {
+            if (neuralScaleClosed) return;
+            try {
+                if (shortcut != null) shortcut.saveData();
+                else if (container != null) container.saveData();
+            } catch (Exception e) {
+                reportNeuralScaleFailure(e);
+            }
+        });
+    }
+
+    // Original-fork aliases retained for Java callers.
+    public void setFsr4NpuLiveSync(String sync) { setFsr4NpuLiveNpuSync(sync); }
+    public void setFsr4LiveSharpnessPct(int pct) { setFsr4NpuLiveSharpnessPct(pct); }
+    public void setFsr4AntiThrottleEnabled(boolean enabled) { setFsr4NpuLiveAntiThrottle(enabled); }
+
+    private void requireNeuralScaleLiveControls() {
+        String reason = null;
+        if (neuralScaleClosed) reason = "Игровой сеанс завершён.";
+        else if (Fsr4NpuManager.MODE_OFF.equals(fsr4SessionLaunchMode)) {
+            reason = "NeuralScale запущен в режиме Off. Выберите режим в настройках и перезапустите игру.";
+        } else if (!neuralScaleRuntimeReady) reason = "Дождитесь запуска игрового сеанса NeuralScale.";
+        else if (!neuralScaleLayerAvailable) {
+            reason = "Слой NeuralScale не установлен для этого сеанса. Проверьте runtime и перезапустите игру.";
+        }
+        if (reason != null) {
+            Toast.makeText(this, reason, Toast.LENGTH_LONG).show();
+            throw new IllegalStateException(reason);
+        }
+    }
+
+    private void queueNeuralScaleControls(String savedKey, String savedValue) {
+        neuralScaleRevision++;
+        final boolean enabled = fsr4LiveEnabled;
+        final String engine = fsr4LiveEngine, sync = fsr4LiveNpuSync;
+        final int sharpness = fsr4LiveSharpnessPct, fps = desiredFpsLimit;
+        final boolean antiThrottle = fsr4LiveAntiThrottle;
+        neuralScaleExecutor.execute(() -> {
+            if (neuralScaleClosed) return;
+            try {
+                Fsr4NpuManager.LiveCtrl previous = Fsr4NpuManager.readLiveCtrl(imageFs);
+                Fsr4NpuManager.writeLiveCtrl(imageFs, enabled, engine, sync, sharpness, fps,
+                        antiThrottle, previous.thermalHeadroom, previous.battTempC);
+                Fsr4NpuManager.LiveCtrl verified = Fsr4NpuManager.readLiveCtrl(imageFs);
+                if (!Fsr4NpuManager.getCtrlFile(imageFs).isFile()
+                        || verified.enabled != enabled || !engine.equals(verified.engine)
+                        || !sync.equals(verified.npuSync) || verified.fpsLimit != fps
+                        || verified.sharpnessPct != sharpness || verified.antiThrottle != antiThrottle) {
+                    throw new IOException("NeuralScale live control verification failed");
+                }
+                if (savedKey != null) saveNeuralScaleSetting(savedKey, savedValue);
+            } catch (Exception e) {
+                reportNeuralScaleFailure(e);
+            }
+            if (!neuralScaleClosed) neuralScaleHandler.post(this::requestNeuralScalePoll);
+        });
+    }
+
+    private void saveNeuralScaleSetting(String key, String value) {
+        if (shortcut != null) {
+            shortcut.putExtra(key, value);
+            shortcut.saveData();
+        } else if (container != null) {
+            container.putExtra(key, value);
+            container.saveData();
+        }
+    }
+
+    private void reportNeuralScaleFailure(Exception error) {
+        Log.w("XServerDisplayActivity", "NeuralScale runtime update failed", error);
+        if (!neuralScaleClosed) neuralScaleHandler.post(() -> {
+            if (!neuralScaleClosed && neuralScalePolling) {
+                Toast.makeText(this, "Не удалось применить настройки NeuralScale.", Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private Fsr4NpuManager.LiveStatus unavailableNeuralScaleStatus(String reason) {
+        return new Fsr4NpuManager.LiveStatus(fsr4SessionLaunchMode, false, false, false, false,
+                "None", "Standby", "", "", "perf", 0, 0, 0L, reason,
+                false, "", "", "", "none", fsr4LiveEngine, "Off", fsr4LiveNpuSync,
+                fsr4LiveSharpnessPct, fsr4LiveAntiThrottle, desiredFpsLimit, -1f, 0f);
+    }
+
+    private void requestNeuralScalePoll() {
+        neuralScaleHandler.removeCallbacks(neuralScalePollTick);
+        if (neuralScalePolling && !neuralScaleClosed && container != null && imageFs != null) {
+            neuralScaleHandler.post(neuralScalePollTick);
+        }
+    }
+
+    private void pollNeuralScaleRuntime() {
+        if (!neuralScalePolling || neuralScaleClosed || neuralScalePollInFlight) return;
+        if (!neuralScaleRuntimeReady) {
+            neuralScaleHandler.postDelayed(neuralScalePollTick, 500L);
+            return;
+        }
+        neuralScalePollInFlight = true;
+        final int revision = neuralScaleRevision;
+        final int targetFps = desiredFpsLimit;
+        neuralScaleExecutor.execute(() -> {
+            Fsr4NpuManager.LiveStatus sampledStatus;
+            String sampledEngine = fsr4LiveEngine;
+            boolean layerAvailable = false, pacerActive = false;
+            try {
+                if (neuralScaleClosed) return;
+                File packagedLayer = new File(getApplicationInfo().nativeLibraryDir, Fsr4NpuManager.LAYER_SO);
+                File layer = new File(imageFs.getLibDir(), Fsr4NpuManager.LAYER_SO);
+                File manifest = new File(imageFs.getShareDir(),
+                        "vulkan/implicit_layer.d/" + Fsr4NpuManager.LAYER_JSON);
+                layerAvailable = bionicLauncher != null && layer.isFile() && layer.length() > 0
+                        && packagedLayer.isFile() && packagedLayer.length() > 0
+                        && manifest.isFile() && manifest.length() > 0
+                        && Fsr4NpuManager.getCtrlFile(imageFs).isFile();
+                if (layerAvailable) {
+                    Fsr4NpuManager.LiveCtrl controls = Fsr4NpuManager.readLiveCtrl(imageFs);
+                    if (controls.fpsLimit != targetFps) {
+                        Fsr4NpuManager.setLiveFpsLimit(imageFs, targetFps);
+                        controls = Fsr4NpuManager.readLiveCtrl(imageFs);
+                    }
+                    sampledEngine = controls.engine;
+                    long now = android.os.SystemClock.elapsedRealtime();
+                    if (neuralScaleNextThermalSample == 0L) neuralScaleNextThermalSample = now + 12000L;
+                    if (!Fsr4NpuManager.MODE_OFF.equals(fsr4SessionLaunchMode)
+                            && (controls.antiThrottle || Fsr4NpuManager.isAutoBackend(controls.engine))
+                            && now >= neuralScaleNextThermalSample) {
+                        neuralScaleNextThermalSample = now + 12000L;
+                        Fsr4NpuManager.setLiveThermalSample(imageFs,
+                                Fsr4NpuManager.sampleThermalHeadroom(getApplicationContext()),
+                                Fsr4NpuManager.sampleBatteryTempC(getApplicationContext()));
+                    }
+                    pacerActive = targetFps > 0
+                            && controls.fpsLimit == targetFps
+                            && Fsr4NpuManager.isVulkanPacerActive(imageFs);
+                }
+                sampledStatus = layerAvailable
+                        ? Fsr4NpuManager.readLiveStatus(getApplicationContext(), imageFs, container, shortcut)
+                        : unavailableNeuralScaleStatus("layer_not_installed");
+            } catch (Exception e) {
+                Log.w("XServerDisplayActivity", "NeuralScale status sampling failed", e);
+                layerAvailable = false;
+                pacerActive = false;
+                sampledStatus = unavailableNeuralScaleStatus("status_unavailable");
+            }
+            final Fsr4NpuManager.LiveStatus status = sampledStatus;
+            final String controlEngine = sampledEngine;
+            final boolean available = layerAvailable, paced = pacerActive;
+            if (!neuralScaleClosed) neuralScaleHandler.post(() -> {
+                neuralScalePollInFlight = false;
+                if (neuralScaleClosed || !neuralScalePolling) return;
+                if (neuralScaleRuntimeReady && revision == neuralScaleRevision && targetFps == desiredFpsLimit) {
+                    neuralScaleLayerAvailable = available;
+                    neuralScalePacerActive = paced;
+                    neuralScaleStatus = status;
+                    fsr4LiveEnabled = status.enabled;
+                    // Auto may report its chosen backend in LiveStatus; keep the user's Auto control.
+                    fsr4LiveEngine = controlEngine;
+                    fsr4LiveNpuSync = status.npuSync;
+                    fsr4LiveSharpnessPct = status.sharpnessPct;
+                    fsr4LiveAntiThrottle = status.antiThrottle;
+                    if (frameRating != null) frameRating.setNeuralScaleStatus(status);
+                    syncNeuralScaleFpsHandoff();
+                }
+                neuralScaleHandler.removeCallbacks(neuralScalePollTick);
+                neuralScaleHandler.postDelayed(neuralScalePollTick, 500L);
+            });
+        });
+    }
+
+    private void stopNeuralScalePolling() {
+        neuralScalePolling = false;
+        neuralScaleHandler.removeCallbacks(neuralScalePollTick);
+        neuralScalePacerActive = false;
+        if (!neuralScaleClosed) syncNeuralScaleFpsHandoff();
+    }
+
+    private void closeNeuralScaleRuntime() {
+        neuralScaleClosed = true;
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            // Guest termination may arrive on its wait thread; serialize shutdown with UI submissions.
+            neuralScaleHandler.post(this::closeNeuralScaleRuntime);
+            return;
+        }
+        stopNeuralScalePolling();
+        neuralScaleHandler.removeCallbacksAndMessages(null);
+        neuralScaleExecutor.shutdownNow();
+    }
+
     private String getFgStatusText() {
         return getFgStatusText(getContainerFrameGenEngineKind());
     }
@@ -2988,7 +3286,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     public int getLastFgMult() { return lastFgMult; }
 
     private void startLsfgStatsReadout() {
-        if (lsfgStatsHandler != null) return;
+        if (lsfgStatsHandler != null || neuralScaleClosed) return;
         lsfgStatsHandler = new android.os.Handler(android.os.Looper.getMainLooper());
         lsfgStatsTick = new Runnable() {
             @Override public void run() {
@@ -3098,15 +3396,36 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
      * Р С‘Р С–РЎР‚РЎС“ РЎвЂЎР ВµРЎР‚Р ВµР В· Р В·Р В°Р Т‘Р ВµРЎР‚Р В¶Р С”РЎС“ Р С•РЎРѓР Р†Р С•Р В±Р С•Р В¶Р Т‘Р ВµР Р…Р С‘РЎРЏ Р В±РЎС“РЎвЂћР ВµРЎР‚Р В° (PresentIdleNotify).
      */
     private void applyFpsLimitToRenderer() {
+        if (fpsCounterConfig == null) return;
+        int requested = fpsCounterConfig.getFpsLimit();
+        if (desiredFpsLimit != requested) {
+            desiredFpsLimit = requested;
+            neuralScaleRevision++;
+            // An already confirmed native pacer keeps ownership while its new cap is written.
+            // Restoring the output cap here would briefly double-limit FrameGen.
+        }
+        syncNeuralScaleFpsHandoff();
+        requestNeuralScalePoll();
+    }
+
+    private void syncNeuralScaleFpsHandoff() {
+        // Keep the original cap until the guest Vulkan layer really presents with our limit.
+        // Releasing the host cap also leaves generated frames free to reach display refresh.
+        int fpsLimit = neuralScalePacerActive ? 0 : desiredFpsLimit;
         if (xServerView != null && xServerView.getRenderer() != null) {
-            int fpsLimit = fpsCounterConfig.getFpsLimit();
-            xServerView.getRenderer().setFpsLimit(fpsLimit);
+            HostRenderer renderer = xServerView.getRenderer();
+            if (renderer.getFpsLimit() != fpsLimit) renderer.setFpsLimit(fpsLimit);
             // Native Rust server paces PresentIdleNotify itself.
             XServer.RustInputBackend rustBackend = xServer != null ? xServer.getRustBackend() : null;
-            if (rustBackend != null) rustBackend.setFpsLimit(fpsLimit);
-            android.util.Log.d("FpsCounter", "FPS limit applied to renderer: " + fpsLimit);
+            if (rustBackend != null && lastRustFpsLimit != fpsLimit) {
+                rustBackend.setFpsLimit(fpsLimit);
+                lastRustFpsLimit = fpsLimit;
+            }
         }
-        if (waylandSession != null) waylandSession.setFpsLimit(fpsCounterConfig.getFpsLimit());
+        if (waylandSession != null && lastWaylandFpsLimit != fpsLimit) {
+            waylandSession.setFpsLimit(fpsLimit);
+            lastWaylandFpsLimit = fpsLimit;
+        }
     }
 
 
@@ -3363,6 +3682,18 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
     private void setupXEnvironment() throws PackageManager.NameNotFoundException {
+
+        if (neuralScaleClosed || Thread.currentThread().isInterrupted()) return;
+        neuralScaleRuntimeReady = false;
+        neuralScaleHandler.post(() -> {
+            if (neuralScaleClosed) return;
+            neuralScaleRevision++;
+            neuralScaleLayerAvailable = false;
+            neuralScalePacerActive = false;
+            neuralScaleStatus = unavailableNeuralScaleStatus("starting");
+            if (frameRating != null) frameRating.setNeuralScaleStatus(null);
+            syncNeuralScaleFpsHandoff();
+        });
 
         // Optional: Example logging or debugging code
 
@@ -3788,7 +4119,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         // Start all environment components (XServer, Audio, etc.)
 
+        if (neuralScaleClosed || Thread.currentThread().isInterrupted()) return;
         environment.startEnvironmentComponents();
+
+        neuralScaleRuntimeReady = true;
+        neuralScaleHandler.post(this::requestNeuralScalePoll);
 
 
 
@@ -3965,24 +4300,62 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     }
 
     public void composeRestartWineserver(TextView outputView) {
-        try {
-            environment.setWinetricksRunning(true);
-            if (bionicLauncher != null) {
-                bionicLauncher.restartWineServer();
-            } else {
-                runOnUiThread(() -> {
-                    outputView.append("No valid launcher found; cannot restart Wineserver.\n");
-                });
-                return;
-            }
-            setupXEnvironment();
-            runOnUiThread(() -> {
-                outputView.append("Wineserver restarted.\n");
-            });
-        } catch (Exception e) {
-            Log.e("XServerDisplayActivity", "Failed to restart wineserver", e);
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            neuralScaleHandler.post(() -> composeRestartWineserver(outputView));
+            return;
         }
-        environment.setWinetricksRunning(false);
+        if (neuralScaleClosed || isExiting || wineServerRestartPending) return;
+        final BionicProgramLauncherComponent launcher = bionicLauncher;
+        final XEnvironment restartingEnvironment = environment;
+        if (launcher == null || restartingEnvironment == null) {
+            outputView.append("No valid launcher found; cannot restart Wineserver.\n");
+            return;
+        }
+        wineServerRestartPending = true;
+        neuralScaleRuntimeReady = false;
+        neuralScaleRevision++;
+        neuralScaleLayerAvailable = false;
+        neuralScalePacerActive = false;
+        syncNeuralScaleFpsHandoff();
+        restartingEnvironment.setWinetricksRunning(true);
+        try {
+            neuralScaleExecutor.execute(() -> {
+                String result = null;
+                try {
+                    if (neuralScaleClosed || Thread.currentThread().isInterrupted()) return;
+                    launcher.stop();
+                    if (neuralScaleClosed || Thread.currentThread().isInterrupted()) return;
+                    // The new launcher's barrier confirms all previous Wine processes stopped.
+                    // Rebuild once; restartWineServer() followed by setup launched the guest twice.
+                    setupXEnvironment();
+                    if (!neuralScaleClosed && !Thread.currentThread().isInterrupted()) {
+                        result = "Wineserver restarted.\n";
+                    }
+                } catch (Exception e) {
+                    if (!neuralScaleClosed && !Thread.currentThread().isInterrupted()) {
+                        Log.e("XServerDisplayActivity", "Failed to restart wineserver", e);
+                        result = "Failed to restart Wineserver: " + e.getMessage() + "\n";
+                    }
+                } finally {
+                    restartingEnvironment.setWinetricksRunning(false);
+                    final String message = result;
+                    neuralScaleHandler.post(() -> {
+                        wineServerRestartPending = false;
+                        if (neuralScaleClosed) return;
+                        if (message != null) outputView.append(message);
+                        if (!neuralScaleRuntimeReady) {
+                            neuralScaleStatus = unavailableNeuralScaleStatus("restart_failed");
+                            if (frameRating != null) frameRating.setNeuralScaleStatus(neuralScaleStatus);
+                        }
+                        requestNeuralScalePoll();
+                    });
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            wineServerRestartPending = false;
+            restartingEnvironment.setWinetricksRunning(false);
+            if (!neuralScaleClosed) outputView.append("Failed to restart Wineserver.\n");
+        }
     }
 
     private static final int MAX_LOG_LINES = 1000;
@@ -4548,6 +4921,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
     private void initX11Backend() {
+        lastRustFpsLimit = -1;
         if (container != null && Container.X11_SERVER_RUST.equals(container.getX11Server())
                 && com.winlator.cmod.xserver.rust.RustXServer.isAvailable()) {
             xServer.setRustBackend(new com.winlator.cmod.xserver.rust.RustXServerController(xServer, container.getDXWrapper()));
@@ -4643,7 +5017,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         cfg.refreshHz = currentDisplayRefreshHz();
         cfg.outputWidth = xServer.screenInfo.width;
         cfg.outputHeight = xServer.screenInfo.height;
-        cfg.fpsLimit = fpsCounterConfig.getFpsLimit();
+        cfg.fpsLimit = neuralScalePacerActive ? 0 : desiredFpsLimit;
+        lastWaylandFpsLimit = -1;
         EnvVars userEnv = new EnvVars(container.getEnvVars());
         if (shortcut != null) userEnv.putAll(shortcut.getExtra("envVars"));
         cfg.zeroCopy = envFlag(userEnv, "BANNER_WAYLAND_ZERO_COPY", false);
@@ -4693,6 +5068,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 }
             }, xServer, winHandler);
             waylandSession.attach(rootView, rootView.indexOfChild(xServerView) + 1, cfg, false);
+            syncNeuralScaleFpsHandoff();
             if (touchpadView != null) {
                 touchpadView.setTouchscreenSink((action, rawX, rawY) ->
                         waylandSession != null && waylandSession.sendTouch(action, rawX, rawY));
@@ -4726,6 +5102,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private void endWaylandSession() {
         WaylandSession session = waylandSession;
         waylandSession = null;
+        lastWaylandFpsLimit = -1;
         if (touchpadView != null) touchpadView.setTouchscreenSink(null);
         if (session != null) {
             session.end();
@@ -4927,6 +5304,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (container != null) {
 
             frameRating = new FrameRating(this, container);
+            frameRating.setNeuralScaleStatus(getFsr4NpuLiveStatus());
 
             frameRating.setVisibility(View.GONE);  // Р ВР В·Р Р…Р В°РЎвЂЎР В°Р В»РЎРЉР Р…Р С• РЎРѓР С”РЎР‚РЎвЂ№РЎвЂљ
 
@@ -7129,6 +7507,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
         frameRating = new FrameRating(this, container);
+        frameRating.setNeuralScaleStatus(getFsr4NpuLiveStatus());
 
         frameRating.setVisibility(View.GONE);
 

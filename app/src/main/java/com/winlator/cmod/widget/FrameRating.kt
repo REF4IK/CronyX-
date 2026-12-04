@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
 import android.os.BatteryManager
+import android.os.Looper
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.util.Log
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.graphics.Shadow
@@ -42,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import com.winlator.cmod.R
 import com.winlator.cmod.container.Container
 import com.winlator.cmod.core.CPUStatus
+import com.winlator.cmod.core.Fsr4NpuManager
 import com.winlator.cmod.core.GPUInformation
 import com.winlator.cmod.core.SensorReader
 import com.winlator.cmod.core.StringUtils
@@ -106,6 +109,7 @@ class FrameRating @JvmOverloads constructor(
     private var ramUsedGiBState by mutableStateOf("")
     private var cpuCoreLoadStates by mutableStateOf(emptyList<Float>())
     private var cpuCoreFreqStates by mutableStateOf(emptyList<Int>())
+    private var neuralScaleMetrics by mutableStateOf(emptyList<NeuralScaleMetric>())
 
     // Graph samples state
     private val samples = mutableStateListOf<Float>().apply {
@@ -134,6 +138,7 @@ class FrameRating @JvmOverloads constructor(
     private var showCpuCores by mutableStateOf(true)
     private var showGpuFreq by mutableStateOf(true)
     private var showBatteryLevel by mutableStateOf(true)
+    private var showNeuralScale by mutableStateOf(true)
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -184,7 +189,8 @@ class FrameRating @JvmOverloads constructor(
             gpuState, gpuLoadState, rendererState, gpuTempState, ramState,
             cpuLoadState, cpuTempState, batteryTempState, batteryVoltageState, fpsState,
             showGpu, showGpuLoad, showRenderer, showGpuTemp, showRam,
-            showCpuLoad, showCpuTemp, showBatteryTemp, showBatteryVoltage, showFps
+            showCpuLoad, showCpuTemp, showBatteryTemp, showBatteryVoltage, showFps,
+            showNeuralScale, neuralScaleMetrics, whiteFonts
         ) {
             val list = mutableListOf<ActiveModule>()
             if (showGpu && gpuState.isNotEmpty()) {
@@ -217,6 +223,11 @@ class FrameRating @JvmOverloads constructor(
             if (showFps) {
                 list.add(ActiveModule(FpsCounterConfig.Module.FPS, "FPS", fpsState, fpsColor))
             }
+            if (showNeuralScale) {
+                neuralScaleMetrics.forEach { metric ->
+                    list.add(ActiveModule(FpsCounterConfig.Module.NEURALSCALE, metric.label, metric.value + metric.unit, apiColor))
+                }
+            }
             list
         }
 
@@ -236,6 +247,12 @@ class FrameRating @JvmOverloads constructor(
         val label: String,
         val value: String,
         val color: ComposeColor
+    )
+
+    private data class NeuralScaleMetric(
+        val label: String,
+        val value: String,
+        val unit: String = ""
     )
 
     @Composable
@@ -426,7 +443,8 @@ class FrameRating @JvmOverloads constructor(
             FpsCounterConfig.Module.BATTERY_VOLTAGE,
             FpsCounterConfig.Module.BATTERY_LEVEL -> ComposeColor(0xFFFF8000)
             FpsCounterConfig.Module.FPS -> ComposeColor(0xFF76FF03)
-            FpsCounterConfig.Module.RENDERER -> ComposeColor(0xFFFFEA00)
+            FpsCounterConfig.Module.RENDERER,
+            FpsCounterConfig.Module.NEURALSCALE -> ComposeColor(0xFFFFEA00)
             FpsCounterConfig.Module.RAM -> ComposeColor(0xFFB0FFB0)
             FpsCounterConfig.Module.FRAME_TIME_GRAPH -> ComposeColor(0xFFFFB300)
         }
@@ -447,7 +465,8 @@ class FrameRating @JvmOverloads constructor(
             FpsCounterConfig.Module.BATTERY_LEVEL,
             FpsCounterConfig.Module.BATTERY_TEMP -> 4
             FpsCounterConfig.Module.FPS -> 5
-            FpsCounterConfig.Module.FRAME_TIME_GRAPH -> 6
+            FpsCounterConfig.Module.NEURALSCALE -> 6
+            FpsCounterConfig.Module.FRAME_TIME_GRAPH -> 7
         }
     }
 
@@ -567,7 +586,8 @@ class FrameRating @JvmOverloads constructor(
             FpsCounterConfig.Module.BATTERY_TEMP -> ComposeColor(0xFFBDBDBD)
             FpsCounterConfig.Module.BATTERY_VOLTAGE,
             FpsCounterConfig.Module.BATTERY_LEVEL -> ComposeColor(0xFF4DD0E1)
-            FpsCounterConfig.Module.RENDERER -> ComposeColor(0xFFA5D6A7)
+            FpsCounterConfig.Module.RENDERER,
+            FpsCounterConfig.Module.NEURALSCALE -> ComposeColor(0xFFA5D6A7)
             FpsCounterConfig.Module.FRAME_TIME_GRAPH -> ComposeColor(0xFF4CAF50)
         }
     }
@@ -587,7 +607,8 @@ class FrameRating @JvmOverloads constructor(
             FpsCounterConfig.Module.BATTERY_LEVEL -> 4
             FpsCounterConfig.Module.BATTERY_TEMP -> 5
             FpsCounterConfig.Module.RENDERER -> 6
-            FpsCounterConfig.Module.FRAME_TIME_GRAPH -> 7
+            FpsCounterConfig.Module.NEURALSCALE -> 7
+            FpsCounterConfig.Module.FRAME_TIME_GRAPH -> 8
         }
     }
 
@@ -617,6 +638,7 @@ class FrameRating @JvmOverloads constructor(
         val cpuTempValue = cpuTempState.removeSuffix("C")
         val frameTimeValue = frameTimeState.removeSuffix("ms")
         val showFrametimeText = frameTimeState != "--"
+        val neuralMetrics = if (showNeuralScale) neuralScaleMetrics else emptyList()
 
         // Сегмент показывается, если включён ХОТЬ один его показатель
         // (например, только температура CPU без загрузки — сегмент не должен исчезать).
@@ -687,6 +709,15 @@ class FrameRating @JvmOverloads constructor(
                 if (showFrameTimeGraph) {
                     items.add {
                         MangoRow { FrameTimeLineGraph(lineColor = graphColor, glowColor = graphGlow) }
+                    }
+                }
+
+                neuralMetrics.forEach { metric ->
+                    items.add {
+                        MangoRow {
+                            MangoLabel(metric.label, engineColor)
+                            MangoMetric(metric.value, metric.unit, valueColor, unitColor)
+                        }
                     }
                 }
 
@@ -788,6 +819,12 @@ class FrameRating @JvmOverloads constructor(
                     }
                     if (showFrameTimeGraph) {
                         FrameTimeLineGraph(lineColor = graphColor, glowColor = graphGlow)
+                    }
+                    neuralMetrics.forEach { metric ->
+                        MangoRow {
+                            MangoLabel(metric.label, engineColor)
+                            MangoMetric(metric.value, metric.unit, valueColor, unitColor)
+                        }
                     }
                 }
             }
@@ -1008,7 +1045,8 @@ class FrameRating @JvmOverloads constructor(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace,
-                                maxLines = 1
+                                maxLines = if (module.type == FpsCounterConfig.Module.NEURALSCALE) 2 else 1,
+                                overflow = if (module.type == FpsCounterConfig.Module.NEURALSCALE) TextOverflow.Ellipsis else TextOverflow.Clip
                             )
                         }
                     }
@@ -1071,11 +1109,7 @@ class FrameRating @JvmOverloads constructor(
                     }
                     
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        if (module.type == FpsCounterConfig.Module.NEURALSCALE) {
                             Text(module.label, color = module.color, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                             Text(
                                 module.value,
@@ -1083,8 +1117,25 @@ class FrameRating @JvmOverloads constructor(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace,
-                                maxLines = 1
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(module.label, color = module.color, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    module.value,
+                                    color = valueColor,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    maxLines = 1
+                                )
+                            }
                         }
                         
                         if (progressValue >= 0f) {
@@ -1299,6 +1350,52 @@ class FrameRating @JvmOverloads constructor(
         this.renderer = renderer
     }
 
+    /** Java entry point; null or a disabled session removes the NeuralScale module. */
+    public fun setNeuralScaleStatus(status: Fsr4NpuManager.LiveStatus?) {
+        // Copy the manager snapshot; HUD timing never feeds the FPS counter or frame graph.
+        val metrics = if (status == null || !status.enabled) {
+            emptyList()
+        } else {
+            val unavailable = context.getString(R.string.neuralscale_hud_unavailable)
+            val backend = listOfNotNull(neuralScaleText(status.backendTag), neuralScaleText(status.engine))
+                .distinct().joinToString(" / ").ifEmpty { unavailable }
+            val backendValue = if (status.active) backend
+                else "$backend · ${context.getString(R.string.neuralscale_hud_inactive)}"
+            val gpuMs = if (status.active) neuralScaleMilliseconds(status.gpuUs) else null
+            val npuMs = if (status.active && status.npuActive) neuralScaleMilliseconds(status.htpUs) else null
+            listOf(
+                NeuralScaleMetric(context.getString(R.string.neuralscale_hud_backend), backendValue),
+                NeuralScaleMetric(context.getString(R.string.neuralscale_hud_input), neuralScaleResolution(status.renderRes) ?: unavailable),
+                NeuralScaleMetric(context.getString(R.string.neuralscale_hud_output), neuralScaleResolution(status.outputRes) ?: unavailable),
+                NeuralScaleMetric(context.getString(R.string.neuralscale_hud_gpu), gpuMs ?: unavailable, if (gpuMs != null) "ms" else ""),
+                NeuralScaleMetric(context.getString(R.string.neuralscale_hud_npu), npuMs ?: unavailable, if (npuMs != null) "ms" else "")
+            )
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            neuralScaleMetrics = metrics
+        } else {
+            post { neuralScaleMetrics = metrics }
+        }
+    }
+
+    private fun neuralScaleText(value: String?): String? = value?.trim()?.takeUnless {
+        it.isEmpty() || it == "—" || it == "-" || it == "--" ||
+            it.equals("N/A", ignoreCase = true) || it.equals("unknown", ignoreCase = true)
+    }
+
+    private fun neuralScaleResolution(value: String?): String? = neuralScaleText(value)?.takeIf {
+        it.matches(Regex("[1-9][0-9]*\\s*[xX×]\\s*[1-9][0-9]*"))
+    }
+
+    private fun neuralScaleMilliseconds(microseconds: Number?): String? {
+        val us = microseconds?.toDouble() ?: return null
+        if (!us.isFinite() || us <= 0.0) return null
+        val ms = us / 1000.0
+        // Keep a positive measurement positive even below the displayed precision.
+        return if (ms < 0.001) "<0.001" else String.format(Locale.ENGLISH, "%.3f", ms)
+            .trimEnd('0').trimEnd('.')
+    }
+
     // Native LSFG: presented (real + generated) fps from the compositor.
     // Shown as "real -> shown" next to the guest-rate counter; 0 = plain mode.
     fun setPresentedFps(fps: Float) {
@@ -1342,6 +1439,7 @@ class FrameRating @JvmOverloads constructor(
         showCpuCores = config.isModuleVisible(FpsCounterConfig.Module.CPU_CORES)
         showGpuFreq = config.isModuleVisible(FpsCounterConfig.Module.GPU_FREQ)
         showBatteryLevel = config.isModuleVisible(FpsCounterConfig.Module.BATTERY_LEVEL)
+        showNeuralScale = config.isModuleVisible(FpsCounterConfig.Module.NEURALSCALE)
         counterStyle = config.counterStyle
         whiteFonts = config.isWhiteFonts()
         updateBackgroundOpacity()

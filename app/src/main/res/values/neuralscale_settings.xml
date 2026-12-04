@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="neuralscale_settings_title">NeuralScale Upscaler</string>
+    <string name="neuralscale_mode">Game hook / GPU spoof</string>
+    <string name="neuralscale_mode_off">Off</string>
+    <string name="neuralscale_mode_xess_fsr">XeSS / FSR — no GPU spoof</string>
+    <string name="neuralscale_mode_native">Native FSR 4 — AMD RDNA 4 spoof</string>
+    <string name="neuralscale_mode_dlss">DLSS / XeSS / FSR — RTX 2060 spoof</string>
+    <string name="neuralscale_mode_ultraperf">Ultra Performance — 3×, RTX 2060 spoof</string>
+    <string name="neuralscale_backend">Upscaling backend</string>
+    <string name="neuralscale_backend_auto">Automatic</string>
+    <string name="neuralscale_backend_lite_gpu">FSR 4.1.2 Lite (GPU)</string>
+    <string name="neuralscale_backend_lite_npu">FSR 4.1.2 Lite (Hexagon NPU)</string>
+    <string name="neuralscale_backend_sgsr2">Snapdragon GSR 2 (GPU)</string>
+    <string name="neuralscale_backend_fsr3">FSR 3.1 (GPU)</string>
+    <string name="neuralscale_backend_unavailable">NPU unavailable on this device</string>
+    <string name="neuralscale_npu_unavailable">The saved NPU backend is not supported on this device. Select Automatic or a GPU backend.</string>
+    <string name="neuralscale_npu_requirements">NPU processing requires supported Qualcomm Hexagon hardware and the NeuralScale runtime. Selecting it does not confirm that the NPU is active.</string>
+    <string name="neuralscale_power">Hexagon NPU power profile</string>
+    <string name="neuralscale_power_balanced">Balanced</string>
+    <string name="neuralscale_power_low">Low power</string>
+    <string name="neuralscale_power_turbo">Turbo</string>
+    <string name="neuralscale_power_burst">Burst — maximum clocks</string>
+    <string name="neuralscale_npu_sync">NPU synchronization</string>
+    <string name="neuralscale_sync">Sync — lower latency</string>
+    <string name="neuralscale_async">Async — higher throughput</string>
+    <string name="neuralscale_auto_help">Automatic selects an available backend using performance and thermal feedback. It manages NPU synchronization automatically.</string>
+    <string name="neuralscale_anti_throttle">Anti-throttling</string>
+    <string name="neuralscale_anti_throttle_help">With capped FPS, Automatic can switch backends to reduce heat before thermal throttling.</string>
+    <string name="neuralscale_anti_throttle_needs_cap">Requires Automatic and an FPS limit. Set the frame-rate cap in the in-game panel first.</string>
+    <string name="neuralscale_sharpness">RCAS sharpness</string>
+    <string name="neuralscale_game_help">Enable DLSS, FSR or XeSS in the game graphics settings to use the bridge. The selected hook controls which options the game can expose.</string>
+    <string name="neuralscale_install_help">The bridge is installed on the first enabled launch. Restart the game and container after the initial installation; hook and GPU spoof changes also require a restart.</string>
+    <string name="neuralscale_inheritance_help">Unchanged fields inherit the container settings. Editing a field overrides only that field for this shortcut.</string>
+    <string name="neuralscale_overrides_count">Shortcut overrides: %1$d of 6</string>
+    <string name="neuralscale_use_container">Use container settings</string>
+</resources>

@@ -8,6 +8,7 @@ import com.winlator.cmod.box86_64.Box86_64Preset;
 import com.winlator.cmod.core.DefaultVersion;
 import com.winlator.cmod.core.EnvVars;
 import com.winlator.cmod.core.FileUtils;
+import com.winlator.cmod.core.Fsr4NpuManager;
 import com.winlator.cmod.core.KeyValueSet;
 import com.winlator.cmod.core.WineInfo;
 import com.winlator.cmod.core.WineThemeManager;
@@ -420,6 +421,61 @@ public class Container {
 
     public boolean hasExtra(String name) {
         return extraData != null && extraData.has(name);
+    }
+
+    // NeuralScale settings remain in extraData for config import/export compatibility.
+    public String getFsr4NpuMode() {
+        return Fsr4NpuManager.normalizeMode(getExtra("fsr4NpuMode", Fsr4NpuManager.MODE_OFF));
+    }
+
+    public void setFsr4NpuMode(String mode) {
+        putExtra("fsr4NpuMode", Fsr4NpuManager.normalizeMode(mode));
+    }
+
+    public String getFsr4NpuPower() {
+        return Fsr4NpuManager.normalizePower(getExtra("fsr4NpuPower", Fsr4NpuManager.POWER_TURBO));
+    }
+
+    public void setFsr4NpuPower(String power) {
+        putExtra("fsr4NpuPower", Fsr4NpuManager.normalizePower(power));
+    }
+
+    public String getFsr4NpuEngine() {
+        return Fsr4NpuManager.normalizeEngine(getExtra("fsr4NpuEngine", Fsr4NpuManager.BACKEND_FSR4_1_LITE_GPU));
+    }
+
+    public void setFsr4NpuEngine(String engine) {
+        putExtra("fsr4NpuEngine", Fsr4NpuManager.normalizeEngine(engine));
+    }
+
+    public String getFsr4NpuSync() {
+        return Fsr4NpuManager.normalizeNpuSync(getExtra("fsr4NpuSync", Fsr4NpuManager.SYNC_ASYNC));
+    }
+
+    public void setFsr4NpuSync(String sync) {
+        putExtra("fsr4NpuSync", Fsr4NpuManager.normalizeNpuSync(sync));
+    }
+
+    public int getFsr4Sharpness() {
+        try {
+            return Fsr4NpuManager.normalizeSharpnessPct(Integer.parseInt(
+                    getExtra("fsr4Sharpness", String.valueOf(Fsr4NpuManager.DEFAULT_SHARPNESS_PCT))));
+        }
+        catch (NumberFormatException e) {
+            return Fsr4NpuManager.DEFAULT_SHARPNESS_PCT;
+        }
+    }
+
+    public void setFsr4Sharpness(int pct) {
+        putExtra("fsr4Sharpness", String.valueOf(Fsr4NpuManager.normalizeSharpnessPct(pct)));
+    }
+
+    public boolean isFsr4AntiThrottle() {
+        return "1".equals(getExtra("fsr4AntiThrottle", "0"));
+    }
+
+    public void setFsr4AntiThrottle(boolean enabled) {
+        putExtra("fsr4AntiThrottle", enabled ? "1" : "0");
     }
 
     // --- Native frame generation. Legacy guest-layer (lsfg-vk Vulkan layer)

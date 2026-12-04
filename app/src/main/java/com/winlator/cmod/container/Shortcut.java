@@ -9,6 +9,7 @@
 
     import com.winlator.cmod.MainActivity;
     import com.winlator.cmod.core.FileUtils;
+    import com.winlator.cmod.core.Fsr4NpuManager;
     import com.winlator.cmod.core.StringUtils;
 
 import java.io.IOException;
@@ -215,6 +216,55 @@ import java.nio.file.Files;
                 else extraData.remove(name);
             }
             catch (JSONException e) {}
+        }
+
+        // Missing/empty overrides inherit the container, matching the runtime resolver.
+        public String getFsr4NpuMode() {
+            return Fsr4NpuManager.resolveMode(container, this);
+        }
+
+        public void setFsr4NpuMode(String mode) {
+            putExtra("fsr4NpuMode", Fsr4NpuManager.normalizeMode(mode));
+        }
+
+        public String getFsr4NpuPower() {
+            return Fsr4NpuManager.resolvePower(container, this);
+        }
+
+        public void setFsr4NpuPower(String power) {
+            putExtra("fsr4NpuPower", Fsr4NpuManager.normalizePower(power));
+        }
+
+        public String getFsr4NpuEngine() {
+            return Fsr4NpuManager.resolveEngine(container, this);
+        }
+
+        public void setFsr4NpuEngine(String engine) {
+            putExtra("fsr4NpuEngine", Fsr4NpuManager.normalizeEngine(engine));
+        }
+
+        public String getFsr4NpuSync() {
+            return Fsr4NpuManager.resolveNpuSync(container, this);
+        }
+
+        public void setFsr4NpuSync(String sync) {
+            putExtra("fsr4NpuSync", Fsr4NpuManager.normalizeNpuSync(sync));
+        }
+
+        public int getFsr4Sharpness() {
+            return Fsr4NpuManager.resolveSharpnessPct(container, this);
+        }
+
+        public void setFsr4Sharpness(int pct) {
+            putExtra("fsr4Sharpness", String.valueOf(Fsr4NpuManager.normalizeSharpnessPct(pct)));
+        }
+
+        public boolean isFsr4AntiThrottle() {
+            return Fsr4NpuManager.resolveAntiThrottle(container, this);
+        }
+
+        public void setFsr4AntiThrottle(boolean enabled) {
+            putExtra("fsr4AntiThrottle", enabled ? "1" : "0");
         }
 
         public java.util.Iterator<String> getExtraKeys() {

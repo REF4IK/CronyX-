@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="id" name="main_menu_neuralscale" />
+    <string name="neuralscale_game_title" translatable="false">NeuralScale</string>
+    <string name="neuralscale_game_live_hint">Live controls apply immediately. Closing this panel keeps the changes.</string>
+    <string name="neuralscale_game_enabled">Enable NeuralScale</string>
+    <string name="neuralscale_game_backend">Backend</string>
+    <string name="neuralscale_game_auto">Automatic</string>
+    <string name="neuralscale_game_npu_sync">NPU synchronization</string>
+    <string name="neuralscale_game_async">Asynchronous</string>
+    <string name="neuralscale_game_sync">Synchronous</string>
+    <string name="neuralscale_game_npu_sync_hint">Applies when the selected backend uses the NPU.</string>
+    <string name="neuralscale_game_sharpness">Sharpness</string>
+    <string name="neuralscale_game_antithrottle">Anti-throttle</string>
+    <string name="neuralscale_game_antithrottle_hint">Uses the backend thermal policy. Hardware and Android thermal limits still apply.</string>
+    <string name="neuralscale_game_next_launch">Next launch</string>
+    <string name="neuralscale_game_power">NPU power profile</string>
+    <string name="neuralscale_game_power_balanced">Balanced</string>
+    <string name="neuralscale_game_power_low">Low power</string>
+    <string name="neuralscale_game_power_burst">Burst</string>
+    <string name="neuralscale_game_power_turbo">Turbo</string>
+    <string name="neuralscale_game_power_restart">Saved for the next game launch. Restart the game to apply the NPU power profile.</string>
+    <string name="neuralscale_game_launch_required">NeuralScale was not configured for this session. Enable it in the container or shortcut settings and restart the game to use live controls.</string>
+    <string name="neuralscale_game_status">Status</string>
+    <string name="neuralscale_game_active_backend">Reported backend</string>
+    <string name="neuralscale_game_reason">Backend reason</string>
+    <string name="neuralscale_game_loading">Reading status…</string>
+    <string name="neuralscale_game_unavailable">Status unavailable</string>
+    <string name="neuralscale_game_not_configured">Restart required: NeuralScale not configured</string>
+    <string name="neuralscale_game_disabled">Disabled</string>
+    <string name="neuralscale_game_active">Active</string>
+    <string name="neuralscale_game_standby">Standby</string>
+    <string name="neuralscale_game_write_failed">Could not apply the change. Check the status and try again.</string>
+    <string name="neuralscale_game_api">Game upscaling API</string>
+    <string name="neuralscale_game_quality">Reported quality</string>
+    <string name="neuralscale_game_render_resolution">Render resolution</string>
+    <string name="neuralscale_game_output_resolution">Output resolution</string>
+    <string name="neuralscale_game_driver">Driver</string>
+    <string name="neuralscale_game_npu_state">NPU state</string>
+    <string name="neuralscale_game_gpu_ms">GPU time (ms)</string>
+    <string name="neuralscale_game_npu_ms">NPU time (ms)</string>
+    <string name="neuralscale_game_metrics_hint">Times come from live backend telemetry, not game frame time. A dash means no current measurement is available.</string>
+</resources>

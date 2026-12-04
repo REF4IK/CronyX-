@@ -196,6 +196,12 @@ public class ContainerManager {
         dstContainer.setDesktopTheme(srcContainer.getDesktopTheme());
         dstContainer.setRcfileId(srcContainer.getRCFileId());
         dstContainer.setWineVersion(srcContainer.getWineVersion());
+        dstContainer.setFsr4NpuMode(srcContainer.getFsr4NpuMode());
+        dstContainer.setFsr4NpuPower(srcContainer.getFsr4NpuPower());
+        dstContainer.setFsr4NpuEngine(srcContainer.getFsr4NpuEngine());
+        dstContainer.setFsr4NpuSync(srcContainer.getFsr4NpuSync());
+        dstContainer.setFsr4Sharpness(srcContainer.getFsr4Sharpness());
+        dstContainer.setFsr4AntiThrottle(srcContainer.isFsr4AntiThrottle());
         dstContainer.saveData();
 
         maxContainerId++;

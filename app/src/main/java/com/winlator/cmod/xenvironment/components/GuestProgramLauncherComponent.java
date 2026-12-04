@@ -3,6 +3,7 @@ package com.winlator.cmod.xenvironment.components;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Process;
+import android.util.Log;
 
 import androidx.preference.PreferenceManager;
 
@@ -11,6 +12,7 @@ import com.winlator.cmod.box86_64.Box86_64PresetManager;
 import com.winlator.cmod.core.Callback;
 import com.winlator.cmod.core.DefaultVersion;
 import com.winlator.cmod.core.EnvVars;
+import com.winlator.cmod.core.Fsr4NpuManager;
 import com.winlator.cmod.core.ProcessHelper;
 import com.winlator.cmod.core.TarCompressorUtils;
 import com.winlator.cmod.fexcore.FEXCorePreset;
@@ -20,10 +22,12 @@ import com.winlator.cmod.xenvironment.EnvironmentComponent;
 import com.winlator.cmod.xenvironment.ImageFs;
 
 import java.io.File;
+import java.io.IOException;
 
 public class GuestProgramLauncherComponent extends EnvironmentComponent {
     private String guestExecutable;
     private static int pid = -1;
+    private WineProcessLaunchBarrier.Info launchIdentity;
     private String[] bindingPaths;
     private EnvVars envVars;
     private String box86Preset = Box86_64Preset.COMPATIBILITY;
@@ -31,7 +35,60 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
     protected String fexcorePreset = FEXCorePreset.INTERMEDIATE;
     private Callback<Integer> terminationCallback;
     private static final Object lock = new Object();
+    protected static final Object GUEST_LAUNCH_LOCK = new Object();
+    private static final WineProcessLaunchBarrier launchBarrier = new WineProcessLaunchBarrier(
+            new WineProcessLaunchBarrier.ProcFs(new File("/proc"), Process.myUid(), Process.myPid(), directory -> {
+                try { return android.system.Os.stat(directory.getPath()).st_uid; }
+                catch (android.system.ErrnoException error) { throw new IOException(error); }
+            }), new WineProcessLaunchBarrier.Clock() {
+                @Override public long now() { return android.os.SystemClock.elapsedRealtime(); }
+                @Override public void sleep(long millis) throws InterruptedException { Thread.sleep(millis); }
+            }, (target, signal) -> {
+                try { android.system.Os.kill(target, signal); }
+                catch (android.system.ErrnoException error) {
+                    if (error.errno != android.system.OsConstants.ESRCH) throw new IOException(error);
+                }
+            });
     private boolean wow64Mode = true;
+
+    protected static void checkGuestLaunchInterrupted() {
+        if (Thread.currentThread().isInterrupted()) throw new IllegalStateException("Wine launch cancelled: worker interrupted");
+    }
+
+    protected static void requireGuestLaunchWorker() {
+        checkGuestLaunchInterrupted();
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            throw new IllegalStateException("Wine launch/restart must run on a worker thread; no prefix cleanup or exec performed");
+        }
+    }
+
+    // Caller holds GUEST_LAUNCH_LOCK through the following manager hook and exec.
+    protected static void awaitPreviousGuestExit() {
+        requireGuestLaunchWorker();
+        try { launchBarrier.awaitStopped(); }
+        catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Wine launch cancelled while waiting for the previous guest", interrupted);
+        } catch (IOException unverified) {
+            Log.e("GuestProgramLauncher", "Previous Wine guest exit is unverified; launch aborted", unverified);
+            throw new IllegalStateException(unverified.getMessage(), unverified);
+        }
+        checkGuestLaunchInterrupted();
+        setActivePid(-1);
+    }
+
+    protected static void captureGuestBeforeStop() {
+        try { launchBarrier.capture(); }
+        catch (IOException unverified) {
+            launchBarrier.captureFailed(unverified);
+            Log.e("GuestProgramLauncher", "Could not record previous guest processes", unverified);
+        }
+    }
+
+    protected static void signalPreviousGuest(WineProcessLaunchBarrier.Info target, int signal) {
+        try { launchBarrier.signalRoot(target, signal); }
+        catch (IOException unverified) { Log.e("GuestProgramLauncher", "Guest signal skipped: identity unverified", unverified); }
+    }
 
     private static String appendFirstExistingPreload(String ldPreload, File[] candidates) {
         for (File candidate : candidates) {
@@ -48,18 +105,67 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         return true;
     }
 
-    protected static void setActivePid(int newPid) {
+    /** Block the Android/Bionic layer even if its manifest survives in the shared imagefs. */
+    protected static void disableBionicFsr4Layer(EnvVars envVars, String reason) {
+        envVars.put("WINLATOR_FSR4_DISABLE_LAYER", "1");
+        String disabledLayers = envVars.get("VK_LOADER_LAYERS_DISABLE");
+        envVars.put("VK_LOADER_LAYERS_DISABLE", disabledLayers.isEmpty()
+                ? Fsr4NpuManager.LAYER_NAME : disabledLayers + "," + Fsr4NpuManager.LAYER_NAME);
+
+        // An explicit request or LD_PRELOAD must not bypass the implicit-layer opt-out.
+        for (String key : new String[]{"VK_INSTANCE_LAYERS", "VK_LOADER_LAYERS_ENABLE",
+                "LD_PRELOAD", "BOX64_LD_PRELOAD", "BOX86_LD_PRELOAD"}) {
+            String value = envVars.get(key);
+            if (value.isEmpty()) continue;
+            StringBuilder filtered = new StringBuilder();
+            boolean removed = false;
+            boolean preload = key.endsWith("LD_PRELOAD");
+            String separator = "VK_LOADER_LAYERS_ENABLE".equals(key) ? "," : ":";
+            for (String entry : value.split(preload ? "[:\\s]+" : "[,:]")) {
+                String name = entry.trim();
+                if (Fsr4NpuManager.LAYER_NAME.equals(name)
+                        || (preload && Fsr4NpuManager.LAYER_SO.equals(new File(name).getName()))) {
+                    removed = true;
+                    continue;
+                }
+                if (name.isEmpty()) continue;
+                if (filtered.length() > 0) filtered.append(separator);
+                filtered.append(name);
+            }
+            if (removed) {
+                if (filtered.length() == 0) envVars.remove(key);
+                else envVars.put(key, filtered.toString());
+            }
+        }
+        Log.w("GuestProgramLauncher", "Android/Bionic FSR4/NPU layer and Vulkan FPS pacer disabled: " + reason);
+    }
+
+    protected static WineProcessLaunchBarrier.Info setActivePid(int newPid) {
         synchronized (lock) {
             pid = newPid;
         }
+        if (newPid > 0) {
+            try { return launchBarrier.launched(newPid); }
+            catch (IOException unverified) {
+                launchBarrier.captureFailed(unverified);
+                Log.e("GuestProgramLauncher", "Could not record launched guest identity", unverified);
+            }
+        }
+        return null;
     }
 
     @Override
     public void start() {
-        synchronized (lock) {
-            stop();
-            extractBox86_64Files();
-            pid = execGuestProgram();
+        requireGuestLaunchWorker();
+        synchronized (GUEST_LAUNCH_LOCK) {
+            awaitPreviousGuestExit();
+            synchronized (lock) {
+                checkGuestLaunchInterrupted();
+                extractBox86_64Files();
+                checkGuestLaunchInterrupted();
+                pid = execGuestProgram();
+                launchIdentity = setActivePid(pid);
+            }
         }
     }
 
@@ -67,9 +173,10 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
     public void stop() {
         synchronized (lock) {
             if (pid != -1) {
-                ProcessHelper.terminateProcess(pid);
+                captureGuestBeforeStop();
+                signalPreviousGuest(launchIdentity, WineProcessLaunchBarrier.TERM);
                 try { Thread.sleep(200); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
-                Process.killProcess(pid);
+                signalPreviousGuest(launchIdentity, WineProcessLaunchBarrier.KILL);
                 pid = -1;
             }
         }
@@ -185,6 +292,18 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         // Добавляем пользовательские переменные окружения (могут перезаписать любые из вышеуказанных)
         if (this.envVars != null) envVars.putAll(this.envVars);
 
+        // Launch-only recovery, before the final guest environment is escaped for PRoot.
+        checkGuestLaunchInterrupted();
+        synchronized (Fsr4NpuManager.class) {
+            checkGuestLaunchInterrupted();
+            try {
+                Fsr4NpuManager.disableForUnsupportedRuntime(context, imageFs, null, null, envVars);
+            } catch (RuntimeException | LinkageError e) {
+                Log.e("GuestProgramLauncher", "FSR4/NPU prefix recovery failed", e);
+            }
+        }
+        disableBionicFsr4Layer(envVars, "PRoot/glibc guest ABI is unsupported; continuing guest launch");
+
         boolean bindSHM = envVars.get("WINEESYNC").equals("1");
 
         String command = nativeLibraryDir+"/libproot.so";
@@ -213,6 +332,7 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         envVars.put("PROOT_LOADER", nativeLibraryDir+"/libproot-loader.so");
         if (!wow64Mode) envVars.put("PROOT_LOADER_32", nativeLibraryDir+"/libproot-loader32.so");
 
+        checkGuestLaunchInterrupted();
         return ProcessHelper.exec(command, envVars.toStringArray(), rootDir, (status) -> {
             synchronized (lock) {
                 pid = -1;

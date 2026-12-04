@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="neuralscale_game_live_hint">Изменения применяются сразу и сохраняются при закрытии панели.</string>
+    <string name="neuralscale_game_enabled">Включить NeuralScale</string>
+    <string name="neuralscale_game_backend">Бэкенд</string>
+    <string name="neuralscale_game_auto">Автоматически</string>
+    <string name="neuralscale_game_npu_sync">Синхронизация NPU</string>
+    <string name="neuralscale_game_async">Асинхронная</string>
+    <string name="neuralscale_game_sync">Синхронная</string>
+    <string name="neuralscale_game_npu_sync_hint">Применяется, когда выбранный бэкенд использует NPU.</string>
+    <string name="neuralscale_game_sharpness">Резкость</string>
+    <string name="neuralscale_game_antithrottle">Антитроттлинг</string>
+    <string name="neuralscale_game_antithrottle_hint">Тепловая политика бэкенда. Аппаратные ограничения и термозащита Android продолжают действовать.</string>
+    <string name="neuralscale_game_next_launch">Следующий запуск</string>
+    <string name="neuralscale_game_power">Профиль питания NPU</string>
+    <string name="neuralscale_game_power_balanced">Сбалансированный</string>
+    <string name="neuralscale_game_power_low">Энергосбережение</string>
+    <string name="neuralscale_game_power_burst">Кратковременный максимум</string>
+    <string name="neuralscale_game_power_turbo">Турбо</string>
+    <string name="neuralscale_game_power_restart">Сохраняется для следующего запуска. Перезапустите игру, чтобы применить профиль питания NPU.</string>
+    <string name="neuralscale_game_launch_required">NeuralScale не настроен для этой сессии. Включите его в настройках контейнера или ярлыка и перезапустите игру для управления на лету.</string>
+    <string name="neuralscale_game_status">Состояние</string>
+    <string name="neuralscale_game_active_backend">Бэкенд по данным телеметрии</string>
+    <string name="neuralscale_game_reason">Причина от бэкенда</string>
+    <string name="neuralscale_game_loading">Чтение состояния…</string>
+    <string name="neuralscale_game_unavailable">Состояние недоступно</string>
+    <string name="neuralscale_game_not_configured">Нужен перезапуск: NeuralScale не настроен</string>
+    <string name="neuralscale_game_disabled">Выключен</string>
+    <string name="neuralscale_game_active">Работает</string>
+    <string name="neuralscale_game_standby">Ожидание</string>
+    <string name="neuralscale_game_write_failed">Не удалось применить изменение. Проверьте состояние и повторите попытку.</string>
+    <string name="neuralscale_game_api">API апскейлинга игры</string>
+    <string name="neuralscale_game_quality">Качество по данным телеметрии</string>
+    <string name="neuralscale_game_render_resolution">Разрешение рендера</string>
+    <string name="neuralscale_game_output_resolution">Выходное разрешение</string>
+    <string name="neuralscale_game_driver">Драйвер</string>
+    <string name="neuralscale_game_npu_state">Состояние NPU</string>
+    <string name="neuralscale_game_gpu_ms">Время GPU (мс)</string>
+    <string name="neuralscale_game_npu_ms">Время NPU (мс)</string>
+    <string name="neuralscale_game_metrics_hint">Замеры из живой телеметрии бэкенда, а не время кадра игры. Прочерк означает отсутствие актуального замера.</string>
+</resources>

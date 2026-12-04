@@ -29,6 +29,7 @@ public class FpsCounterConfig {
     private static final String KEY_SHOW_CPU_CORES = "fps_counter_show_cpu_cores";
     private static final String KEY_SHOW_GPU_FREQ = "fps_counter_show_gpu_freq";
     private static final String KEY_SHOW_BATTERY_LEVEL = "fps_counter_show_battery_percent";
+    private static final String KEY_SHOW_NEURALSCALE = "fps_counter_show_neuralscale";
     private static final String KEY_HORIZONTAL_LAYOUT = "fps_counter_horizontal_layout";
     private static final String KEY_BACKGROUND_OPACITY = "fps_counter_background_opacity";
     private static final String KEY_COUNTER_SCALE = "fps_counter_scale";
@@ -52,7 +53,8 @@ public class FpsCounterConfig {
         BATTERY_VOLTAGE,
         CPU_CORES,
         GPU_FREQ,
-        BATTERY_LEVEL
+        BATTERY_LEVEL,
+        NEURALSCALE
     }
 
     private final SharedPreferences prefs;
@@ -100,6 +102,8 @@ public class FpsCounterConfig {
                 return prefs.getBoolean(KEY_SHOW_GPU_FREQ, false);
             case BATTERY_LEVEL:
                 return prefs.getBoolean(KEY_SHOW_BATTERY_LEVEL, false);
+            case NEURALSCALE:
+                return prefs.getBoolean(KEY_SHOW_NEURALSCALE, true);
             default:
                 return false;
         }
@@ -149,6 +153,9 @@ public class FpsCounterConfig {
                 break;
             case BATTERY_LEVEL:
                 key = KEY_SHOW_BATTERY_LEVEL;
+                break;
+            case NEURALSCALE:
+                key = KEY_SHOW_NEURALSCALE;
                 break;
             default:
                 return;
@@ -224,6 +231,7 @@ public class FpsCounterConfig {
             .putBoolean(KEY_SHOW_CPU_CORES, false)
             .putBoolean(KEY_SHOW_GPU_FREQ, false)
             .putBoolean(KEY_SHOW_BATTERY_LEVEL, false)
+            .putBoolean(KEY_SHOW_NEURALSCALE, true)
             .putBoolean(KEY_HORIZONTAL_LAYOUT, false)
             .putInt(KEY_BACKGROUND_OPACITY, DEFAULT_BACKGROUND_OPACITY)
             .putInt(KEY_COUNTER_SCALE, 60)

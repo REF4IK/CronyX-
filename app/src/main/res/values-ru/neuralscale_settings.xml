@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="neuralscale_settings_title">Апскейлер NeuralScale</string>
+    <string name="neuralscale_mode">Перехват игры / подмена GPU</string>
+    <string name="neuralscale_mode_off">Выключено</string>
+    <string name="neuralscale_mode_xess_fsr">XeSS / FSR — без подмены GPU</string>
+    <string name="neuralscale_mode_native">Native FSR 4 — подмена AMD RDNA 4</string>
+    <string name="neuralscale_mode_dlss">DLSS / XeSS / FSR — подмена RTX 2060</string>
+    <string name="neuralscale_mode_ultraperf">Ultra Performance — 3×, подмена RTX 2060</string>
+    <string name="neuralscale_backend">Движок масштабирования</string>
+    <string name="neuralscale_backend_auto">Автоматически</string>
+    <string name="neuralscale_backend_lite_gpu">FSR 4.1.2 Lite (GPU)</string>
+    <string name="neuralscale_backend_lite_npu">FSR 4.1.2 Lite (Hexagon NPU)</string>
+    <string name="neuralscale_backend_sgsr2">Snapdragon GSR 2 (GPU)</string>
+    <string name="neuralscale_backend_fsr3">FSR 3.1 (GPU)</string>
+    <string name="neuralscale_backend_unavailable">NPU недоступен на устройстве</string>
+    <string name="neuralscale_npu_unavailable">Сохранённый движок NPU не поддерживается на этом устройстве. Выберите автоматический режим или движок GPU.</string>
+    <string name="neuralscale_npu_requirements">Для NPU нужны поддерживаемый Qualcomm Hexagon и среда выполнения NeuralScale. Выбор движка ещё не означает, что NPU активен.</string>
+    <string name="neuralscale_power">Профиль питания Hexagon NPU</string>
+    <string name="neuralscale_power_balanced">Сбалансированный</string>
+    <string name="neuralscale_power_low">Энергосбережение</string>
+    <string name="neuralscale_power_turbo">Турбо</string>
+    <string name="neuralscale_power_burst">Burst — максимальные частоты</string>
+    <string name="neuralscale_npu_sync">Синхронизация NPU</string>
+    <string name="neuralscale_sync">Sync — ниже задержка</string>
+    <string name="neuralscale_async">Async — выше пропускная способность</string>
+    <string name="neuralscale_auto_help">Автоматический режим выбирает доступный движок по производительности и нагреву. Синхронизация NPU регулируется автоматически.</string>
+    <string name="neuralscale_anti_throttle">Защита от троттлинга</string>
+    <string name="neuralscale_anti_throttle_help">При ограниченном FPS автоматический режим может менять движок, снижая нагрев до начала троттлинга.</string>
+    <string name="neuralscale_anti_throttle_needs_cap">Нужны автоматический движок и лимит FPS. Сначала задайте ограничение кадров в игровой панели.</string>
+    <string name="neuralscale_sharpness">Резкость RCAS</string>
+    <string name="neuralscale_game_help">Для работы моста включите DLSS, FSR или XeSS в графических настройках игры. Выбранный перехват определяет, какие варианты сможет показать игра.</string>
+    <string name="neuralscale_install_help">Мост устанавливается при первом запуске с включённым NeuralScale. После первичной установки перезапустите игру и контейнер; изменение перехвата или подмены GPU тоже требует перезапуска.</string>
+    <string name="neuralscale_inheritance_help">Неизменённые поля наследуются из контейнера. Изменение поля переопределяет только его для этого ярлыка.</string>
+    <string name="neuralscale_overrides_count">Переопределено полей: %1$d из 6</string>
+    <string name="neuralscale_use_container">Использовать настройки контейнера</string>
+</resources>

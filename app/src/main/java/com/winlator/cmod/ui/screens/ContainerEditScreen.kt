@@ -50,6 +50,7 @@ import com.winlator.cmod.container.ContainerManager
 import com.winlator.cmod.contents.ContentProfile
 import com.winlator.cmod.contents.ContentsManager
 import com.winlator.cmod.core.DefaultVersion
+import com.winlator.cmod.core.Fsr4NpuManager
 import com.winlator.cmod.core.GPUInformation
 import com.winlator.cmod.core.WineInfo
 import com.winlator.cmod.core.WineRegistryEditor
@@ -136,6 +137,7 @@ fun ContainerEditScreen(
     var sfCompatMode by remember { mutableStateOf(container?.sfCompatMode ?: true) }
     var dxwrapper by remember { mutableStateOf(container?.dxWrapper ?: Container.DEFAULT_DXWRAPPER) }
     var dxwrapperConfig by remember { mutableStateOf(container?.getDXWrapperConfig() ?: Container.DEFAULT_DXWRAPPERCONFIG) }
+    var neuralScale by remember(container) { mutableStateOf(NeuralScaleSettingsValues.fromContainer(container)) }
     var ddrawrapper by remember { mutableStateOf(container?.dDrawWrapper ?: Container.DEFAULT_DDRAWRAPPER) }
     var openglDriver by remember { mutableStateOf(container?.getExtra("openglDriver", "system") ?: "system") }
     var freedrenoVersion by remember { mutableStateOf(container?.getExtra("freedrenoVersion", "Bundled") ?: "Bundled") }
@@ -355,6 +357,7 @@ fun ContainerEditScreen(
                     dxwrapper = dxwrapper,
                     ddrawrapper = ddrawrapper,
                     dxwrapperConfig = dxwrapperConfig,
+                    neuralScale = neuralScale,
                     audioDriver = audioDriver,
                     audioDriverConfig = audioDriverConfig,
                     emulator = emulator,
@@ -502,6 +505,7 @@ fun ContainerEditScreen(
                                             displayRenderer = displayRenderer, sfCompatMode = sfCompatMode,
                                             x11Server = x11Server, displayBackend = displayBackend,
                                             dxwrapper = dxwrapper, ddrawrapper = ddrawrapper, dxwrapperConfig = dxwrapperConfig,
+                                            neuralScale = neuralScale,
                                             openglDriver = openglDriver, freedrenoVersion = freedrenoVersion,
                                             videoDecoder = videoDecoder, videoSoftwareDecoding = videoSoftwareDecoding,
                                             audioDriver = audioDriver, audioDriverConfig = audioDriverConfig, emulator = emulator,
@@ -702,6 +706,24 @@ fun ContainerEditScreen(
                         onCheckedChange = { sfCompatMode = it },
                     )
                 }
+            }
+
+            SectionCard(title = stringResource(R.string.neuralscale_settings_title), icon = Icons.Filled.AutoAwesome) {
+                NeuralScaleSettingsFields(
+                    mode = neuralScale.mode,
+                    engine = neuralScale.engine,
+                    power = neuralScale.power,
+                    npuSync = neuralScale.npuSync,
+                    sharpness = neuralScale.sharpness,
+                    antiThrottle = neuralScale.antiThrottle,
+                    onModeChange = { neuralScale = neuralScale.copy(mode = it) },
+                    onEngineChange = { neuralScale = neuralScale.copy(engine = it) },
+                    onPowerChange = { neuralScale = neuralScale.copy(power = it) },
+                    onNpuSyncChange = { neuralScale = neuralScale.copy(npuSync = it) },
+                    onSharpnessChange = { neuralScale = neuralScale.copy(sharpness = it) },
+                    onAntiThrottleChange = { neuralScale = neuralScale.copy(antiThrottle = it) },
+                    fpsLimit = Fsr4NpuManager.resolveFpsLimit(container, null),
+                )
             }
 
             SectionCard(title = stringResource(R.string.compatibility), icon = Icons.Filled.Build) {
@@ -1049,6 +1071,12 @@ fun ContainerEditScreen(
                         if (settings.has("lc_all")) lcAll = settings.getString("lc_all")
                         if (settings.has("primaryController")) primaryController = settings.getInt("primaryController")
                         if (settings.has("controllerMapping")) controllerMapping = settings.getString("controllerMapping")
+                        val neuralScaleExtras = settings.optJSONObject("extraData") ?: settings
+                        neuralScale = neuralScale.withOverrides(NEURAL_SCALE_EXTRA_KEYS.mapNotNull { key ->
+                            if (neuralScaleExtras.has(key) && !neuralScaleExtras.isNull(key)) {
+                                key to neuralScaleExtras.getString(key)
+                            } else null
+                        }.toMap())
                         
                         val inputType = settings.optInt("inputType", 0)
                         enableXInput = (inputType and WinHandler.FLAG_INPUT_TYPE_XINPUT.toInt()) != 0
@@ -1458,6 +1486,7 @@ private fun saveContainer(
     graphicsDriver: String, graphicsDriverConfig: String,
     displayRenderer: String, sfCompatMode: Boolean, x11Server: String, displayBackend: String,
     dxwrapper: String, ddrawrapper: String, dxwrapperConfig: String,
+    neuralScale: NeuralScaleSettingsValues,
     openglDriver: String, freedrenoVersion: String, videoDecoder: String, videoSoftwareDecoding: Boolean,
     audioDriver: String, audioDriverConfig: String, emulator: String,
     wincomponents: String, drives: String, fullscreenStretched: Boolean,
@@ -1510,6 +1539,7 @@ private fun saveContainer(
         container.dxWrapper = dxwrapper
         container.dDrawWrapper = ddrawrapper
         container.dxWrapperConfig = dxwrapperConfig
+        neuralScale.applyTo(container)
         container.putExtra("openglDriver", if (openglDriver == "system") null else openglDriver)
         container.putExtra("freedrenoVersion", freedrenoVersion)
         container.putExtra("builtinDecoder", videoDecoder)
@@ -1580,7 +1610,8 @@ private fun saveContainer(
                 .put("openglDriver", if (openglDriver == "system") "" else openglDriver)
                 .put("freedrenoVersion", freedrenoVersion)
                 .put("builtinDecoder", videoDecoder)
-                .put("softwareDecoding", if (videoSoftwareDecoding) "1" else "0"))
+                .put("softwareDecoding", if (videoSoftwareDecoding) "1" else "0")
+                .also { neuralScale.writeTo(it) })
             data.put("wineVersion", wineVersion)
             data.put("csmtEnabled", csmt)
             data.put("gpuDeviceId", getGpuId(ctx, gpuNamePos))
@@ -1629,6 +1660,7 @@ private fun buildContainerProfileJsonCompose(
     name: String, screenSize: String, envVars: String,
     graphicsDriver: String, graphicsDriverConfig: String,
     dxwrapper: String, ddrawrapper: String, dxwrapperConfig: String,
+    neuralScale: NeuralScaleSettingsValues,
     audioDriver: String, audioDriverConfig: String, emulator: String,
     winComponents: String, drives: String, fullscreenStretched: Boolean,
     useUnixLibs: Boolean,
@@ -1658,6 +1690,7 @@ private fun buildContainerProfileJsonCompose(
     settings.put("dxwrapper", dxwrapper)
     settings.put("ddrawrapper", ddrawrapper)
     settings.put("dxwrapperConfig", dxwrapperConfig)
+    settings.put("extraData", JSONObject().also { neuralScale.writeTo(it) })
     settings.put("audioDriver", audioDriver)
     settings.put("audioDriverConfig", audioDriverConfig)
     settings.put("emulator", emulator)

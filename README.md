@@ -68,6 +68,8 @@ Thank you to everyone who posts tests using my mods!
 | 🖥️ Low-resolution games | Enable the `Force Fullscreen` option in the shortcut settings |
 | 🕹️ Unity engine instability | Switch the Box64 preset to `Stability`, or add the `-force-gfx-direct` exec argument in the shortcut settings |
 
+NeuralScale setup, supported backends and validation: [guide (Russian)](docs/NEURALSCALE.md).
+
 ---
 
 ## ℹ️ Project Information
@@ -97,6 +99,7 @@ This project wouldn't be possible without the following developers and teams:
 | Winlator | [brunodev85](https://github.com/brunodev85/winlator) |
 | Winlator Bionic | [Pipetto-crypto](https://github.com/Pipetto-crypto/winlator/tree/dev) |
 | Winlator Bionic Ludashi | [StevenMXZ](https://github.com/StevenMXZ/Winlator-Ludashi) |
+| Winlator NeuralScale (upscaling layer, bridges and runtime integration) | [michaelisomer-cyber](https://github.com/michaelisomer-cyber/Winlator-NeuralScale) |
 | Winlator Cmod | [Coffincolors](https://github.com/coffincolors/winlator) |
 | Bannerlator | [The412Banner/Bannerlator](https://github.com/The412Banner/Bannerlator) |
 | Bannerlator lsfg-native (host-side frame generation) | [The412Banner/Bannerlator](https://github.com/The412Banner/Bannerlator) |

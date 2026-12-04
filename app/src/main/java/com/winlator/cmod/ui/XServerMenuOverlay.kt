@@ -31,6 +31,7 @@ import com.winlator.cmod.ui.screens.XPanelFps
 import com.winlator.cmod.ui.screens.XPanelFrameGen
 import com.winlator.cmod.ui.screens.XPanelInput
 import com.winlator.cmod.ui.screens.XPanelLogs
+import com.winlator.cmod.ui.screens.XPanelNeuralScale
 import com.winlator.cmod.ui.screens.XPanelTaskManager
 import com.winlator.cmod.ui.screens.XPanelWinetricks
 
@@ -147,6 +148,7 @@ fun XServerMenuOverlay(
         if (visible("task_manager")) list.add(XMenuItem(R.id.main_menu_task_manager, R.string.task_manager, null, R.drawable.icon_task_manager, true))
         if (visible("fps_counter")) list.add(XMenuItem(R.id.main_menu_fps_counter, R.string.fps_counter, null, R.drawable.icon_debug, true))
         if (visible("frame_generation")) list.add(XMenuItem(R.id.main_menu_frame_generation, R.string.lsfg_title, null, R.drawable.icon_screen_effect, true))
+        if (visible("neuralscale")) list.add(XMenuItem(R.id.main_menu_neuralscale, R.string.neuralscale_game_title, null, R.drawable.icon_screen_effect, true))
         if (visible("screen_effects")) list.add(XMenuItem(R.id.main_menu_screen_effects, R.string.screen_effect, null, R.drawable.icon_screen_effect, true))
         if (visible("active_windows")) list.add(XMenuItem(R.id.main_menu_active_windows, R.string.active_windows, null, R.drawable.icon_window_list, true))
         if (visible("toggle_fullscreen")) list.add(XMenuItem(R.id.main_menu_toggle_fullscreen, R.string.toggle_fullscreen, null, R.drawable.icon_fullscreen, false))
@@ -253,6 +255,7 @@ fun XServerMenuOverlay(
                     when (sid) {
                         R.id.main_menu_input_controls -> XPanelInput(activity, onDismiss = closePanel)
                         R.id.main_menu_frame_generation -> XPanelFrameGen(activity, onDismiss = closePanel)
+                        R.id.main_menu_neuralscale -> XPanelNeuralScale(activity, onDismiss = closePanel)
                         R.id.main_menu_screen_effects -> XPanelEffects(activity, onDismiss = closePanel)
                         R.id.main_menu_task_manager -> XPanelTaskManager(activity, onDismiss = closePanel)
                         R.id.main_menu_fps_counter -> XPanelFps(

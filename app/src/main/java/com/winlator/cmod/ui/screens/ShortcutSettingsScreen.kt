@@ -55,6 +55,7 @@ import com.winlator.cmod.container.Shortcut
 import com.winlator.cmod.core.MmkvPreferences
 import com.winlator.cmod.core.AppUtils
 import com.winlator.cmod.core.FileUtils
+import com.winlator.cmod.core.Fsr4NpuManager
 import com.winlator.cmod.core.StringUtils
 import com.winlator.cmod.core.WineInfo
 import com.winlator.cmod.inputcontrols.ControlsProfile
@@ -300,6 +301,15 @@ fun ShortcutSettingsScreen(
     var graphicsDriverConfig by remember { mutableStateOf(shortcut.getExtra("graphicsDriverConfig", container.graphicsDriverConfig)) }
     var dxwrapper by remember { mutableStateOf(shortcut.getExtra("dxwrapper", container.dxWrapper)) }
     var dxwrapperConfig by remember { mutableStateOf(shortcut.getExtra("dxwrapperConfig", container.getDXWrapperConfig())) }
+    val containerNeuralScale = remember(container) { NeuralScaleSettingsValues.fromContainer(container) }
+    val neuralScaleOverrides = remember(shortcut) {
+        mutableStateMapOf<String, String>().apply {
+            NEURAL_SCALE_EXTRA_KEYS.forEach { key ->
+                shortcut.getExtra(key, "").takeIf { it.isNotEmpty() }?.let { put(key, it) }
+            }
+        }
+    }
+    val neuralScale = containerNeuralScale.withOverrides(neuralScaleOverrides)
     var ddrawrapper by remember { mutableStateOf(shortcut.getExtra("ddrawrapper", container.dDrawWrapper)) }
     var audioDriver by remember { mutableStateOf(shortcut.getExtra("audioDriver", container.audioDriver)) }
     var audioDriverConfig by remember { mutableStateOf(shortcut.getExtra("audioDriverConfig", container.audioDriverConfig)) }
@@ -655,6 +665,11 @@ fun ShortcutSettingsScreen(
                                         shortcut.putExtra("graphicsDriverConfig", if (graphicsDriverConfig != container.graphicsDriverConfig) graphicsDriverConfig else null)
                                         shortcut.putExtra("dxwrapper", if (dxwrapper != container.dxWrapper) dxwrapper else null)
                                         shortcut.putExtra("dxwrapperConfig", if (dxwrapperConfig != container.getDXWrapperConfig()) dxwrapperConfig else null)
+                                        val neuralScaleExtras = neuralScale.toExtras()
+                                        NEURAL_SCALE_EXTRA_KEYS.forEach { key ->
+                                            // Только явно изменённые поля: off, 0 и false тоже являются override.
+                                            shortcut.putExtra(key, if (neuralScaleOverrides.containsKey(key)) neuralScaleExtras[key] else null)
+                                        }
                                         shortcut.putExtra("ddrawrapper", if (ddrawrapper != container.dDrawWrapper) ddrawrapper else null)
                                         shortcut.putExtra("audioDriver", if (audioDriver != container.audioDriver) audioDriver else null)
                                         shortcut.putExtra("displayRenderer", if (displayRenderer != container.displayRenderer) displayRenderer else null)
@@ -911,6 +926,33 @@ fun ShortcutSettingsScreen(
                         val idx = lcAllNames.indexOf(name)
                         if (idx >= 0) lcAll = lcAllEntries[idx] + ".UTF-8"
                     }
+                )
+            }
+
+            SectionCard(title = stringResource(R.string.neuralscale_settings_title), icon = Icons.Filled.AutoAwesome) {
+                NeuralScaleHint(stringResource(R.string.neuralscale_inheritance_help))
+                NeuralScaleHint(stringResource(R.string.neuralscale_overrides_count, neuralScaleOverrides.size))
+                TextButton(
+                    onClick = { neuralScaleOverrides.clear() },
+                    enabled = neuralScaleOverrides.isNotEmpty(),
+                    modifier = Modifier.padding(horizontal = GlassTokens.RowPaddingH),
+                ) {
+                    Text(stringResource(R.string.neuralscale_use_container))
+                }
+                NeuralScaleSettingsFields(
+                    mode = neuralScale.mode,
+                    engine = neuralScale.engine,
+                    power = neuralScale.power,
+                    npuSync = neuralScale.npuSync,
+                    sharpness = neuralScale.sharpness,
+                    antiThrottle = neuralScale.antiThrottle,
+                    onModeChange = { neuralScaleOverrides["fsr4NpuMode"] = it },
+                    onEngineChange = { neuralScaleOverrides["fsr4NpuEngine"] = it },
+                    onPowerChange = { neuralScaleOverrides["fsr4NpuPower"] = it },
+                    onNpuSyncChange = { neuralScaleOverrides["fsr4NpuSync"] = it },
+                    onSharpnessChange = { neuralScaleOverrides["fsr4Sharpness"] = it.toString() },
+                    onAntiThrottleChange = { neuralScaleOverrides["fsr4AntiThrottle"] = if (it) "1" else "0" },
+                    fpsLimit = Fsr4NpuManager.resolveFpsLimit(container, shortcut),
                 )
             }
 

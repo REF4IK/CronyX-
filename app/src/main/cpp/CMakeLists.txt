@@ -35,6 +35,7 @@ add_subdirectory(patchelf)
 add_subdirectory(adrenotools)
 add_subdirectory(asurfacerenderer)
 add_subdirectory(thirdparty/dxbc)
+add_subdirectory(fsr4npu)
 
 # Vulkan frame generation (WFG), shared by the Vulkan renderer and compositor.
 add_subdirectory(winlator/vulkan_render/wfg)

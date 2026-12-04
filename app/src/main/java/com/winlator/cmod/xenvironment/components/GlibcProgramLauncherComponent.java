@@ -16,6 +16,7 @@ import com.winlator.cmod.core.Callback;
 import com.winlator.cmod.core.DefaultVersion;
 import com.winlator.cmod.core.EnvVars;
 import com.winlator.cmod.core.FileUtils;
+import com.winlator.cmod.core.Fsr4NpuManager;
 import com.winlator.cmod.core.GPUInformation;
 import com.winlator.cmod.core.ProcessHelper;
 import com.winlator.cmod.core.TarCompressorUtils;
@@ -31,6 +32,7 @@ import java.io.InputStreamReader;
 public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent {
     private String guestExecutable;
     private static int pid = -1;
+    private WineProcessLaunchBarrier.Info launchIdentity;
     private String[] bindingPaths;
     private EnvVars envVars;
     private String box86Preset = Box86_64Preset.COMPATIBILITY;
@@ -59,13 +61,20 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
 
     @Override
     public void start() {
-        synchronized (lock) {
-            // Proceed with other startup tasks
-            extractBox86_64Files();
+        requireGuestLaunchWorker();
+        synchronized (GUEST_LAUNCH_LOCK) {
+            awaitPreviousGuestExit();
+            synchronized (lock) {
+                checkGuestLaunchInterrupted();
+                pid = -1;
+                // Proceed with other startup tasks
+                extractBox86_64Files();
 
-            checkCurlDependencies();
-            pid = execGuestProgram();
-            GuestProgramLauncherComponent.setActivePid(pid);
+                checkCurlDependencies();
+                checkGuestLaunchInterrupted();
+                pid = execGuestProgram();
+                launchIdentity = GuestProgramLauncherComponent.setActivePid(pid);
+            }
         }
     }
 
@@ -76,6 +85,7 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
         StringBuilder output = new StringBuilder("Checking Curl dependencies...\n");
 
         try {
+            checkGuestLaunchInterrupted();
             java.lang.Process process = Runtime.getRuntime().exec(lddCommand);
             BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
             BufferedReader errorReader = new BufferedReader(new InputStreamReader(process.getErrorStream()));
@@ -101,7 +111,9 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
     public void stop() {
         synchronized (lock) {
             if (pid != -1) {
-                Process.killProcess(pid);
+                captureGuestBeforeStop();
+                signalPreviousGuest(launchIdentity, WineProcessLaunchBarrier.TERM);
+                signalPreviousGuest(launchIdentity, WineProcessLaunchBarrier.KILL);
                 pid = -1;
                 GuestProgramLauncherComponent.setActivePid(-1);
             }
@@ -233,6 +245,19 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
             envVars.putAll(this.envVars);
         }
 
+        // Launch-only recovery: the previous guest is stopped and WINEPREFIX/env are final.
+        checkGuestLaunchInterrupted();
+        synchronized (Fsr4NpuManager.class) {
+            checkGuestLaunchInterrupted();
+            try {
+                Fsr4NpuManager.disableForUnsupportedRuntime(context, imageFs,
+                        shortcut != null ? shortcut.container : null, shortcut, envVars);
+            } catch (RuntimeException | LinkageError e) {
+                Log.e("GlibcProgramLauncherComponent", "FSR4/NPU prefix recovery failed", e);
+            }
+        }
+        disableBionicFsr4Layer(envVars, "glibc guest ABI is unsupported; continuing guest launch");
+
         // Construct the command for Box64 with the guest executable
         String command = rootDir.getPath() + "/usr/local/bin/box64 " + guestExecutable;
 
@@ -242,6 +267,7 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
             FileUtils.chmod(box64File, 0755);
         }
 
+        checkGuestLaunchInterrupted();
         return ProcessHelper.exec(command, envVars.toStringArray(), rootDir, (status) -> {
             synchronized (lock) {
                 pid = -1;
@@ -363,8 +389,10 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
         ImageFs imageFs = environment.getImageFs();
 
         envVars.put("PATH", imageFs.getRootDir().getPath() + "/usr/bin:/usr/local/bin:" + imageFs.getWinePath() + "/bin");
+        disableBionicFsr4Layer(envVars, "glibc shell ABI is unsupported; continuing shell command");
 
         // Execute the command and capture its output
+        checkGuestLaunchInterrupted();
         try {
             java.lang.Process process = Runtime.getRuntime().exec(command, envVars.toStringArray(), imageFs.getRootDir());
             BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
@@ -411,7 +439,10 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
         // Build the command to execute winetricks
         String command = rootDir.getPath() + "/usr/bin/winetricks " + arguments;
 
+        disableBionicFsr4Layer(envVars, "glibc Winetricks ABI is unsupported; continuing Winetricks");
+
         // Execute the command
+        checkGuestLaunchInterrupted();
         ProcessHelper.exec(command, envVars.toStringArray(), rootDir, (status) -> {
             // Callback after execution
             if (callback != null) {
@@ -435,8 +466,12 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
         envVars.put("DISPLAY", ":0");
         envVars.put("WINEPREFIX", environment.getImageFs().home_path + "/.wine");
 
+        disableBionicFsr4Layer(envVars, "glibc wineserver ABI is unsupported; continuing wineserver");
+
         // Run wineserver as a persistent process
+        checkGuestLaunchInterrupted();
         pid = ProcessHelper.exec(command, envVars.toStringArray(), environment.getImageFs().getRootDir(), null);
+        launchIdentity = GuestProgramLauncherComponent.setActivePid(pid);
         Log.d("GlibcProgramLauncherComponent", "Started wineserver with PID: " + pid);
     }
 
@@ -447,7 +482,9 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
         }
 
         // Kill wineserver process
-        Process.killProcess(pid);
+        captureGuestBeforeStop();
+        signalPreviousGuest(launchIdentity, WineProcessLaunchBarrier.TERM);
+        signalPreviousGuest(launchIdentity, WineProcessLaunchBarrier.KILL);
         pid = -1; // Reset pid to indicate wineserver has been stopped
         Log.d("GlibcProgramLauncherComponent", "Stopped wineserver.");
     }

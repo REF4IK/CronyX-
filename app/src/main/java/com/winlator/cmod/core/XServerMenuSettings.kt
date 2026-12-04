@@ -44,6 +44,7 @@ object XServerMenuSettings {
         XServerMenuItem("toggle_fullscreen", Icons.Filled.Fullscreen, "Toggle Fullscreen"),
         XServerMenuItem("pip_mode", Icons.Filled.PictureInPictureAlt, "PiP Mode"),
         XServerMenuItem("frame_generation", Icons.Filled.Speed, "Frame Generation"),
+        XServerMenuItem("neuralscale", Icons.Filled.Memory, "NeuralScale"),
         XServerMenuItem("screen_effects", Icons.Filled.Tune, "Screen Effects"),
         XServerMenuItem("task_manager", Icons.Filled.Memory, "Task Manager"),
         XServerMenuItem("fps_counter", Icons.Filled.BugReport, "FPS Counter"),

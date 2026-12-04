@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fps_counter_show_neuralscale">NeuralScale</string>
+    <string name="neuralscale_hud_backend">NeuralScale</string>
+    <string name="neuralscale_hud_input">NS in</string>
+    <string name="neuralscale_hud_output">NS out</string>
+    <string name="neuralscale_hud_gpu">NS GPU</string>
+    <string name="neuralscale_hud_npu">NS NPU</string>
+    <string name="neuralscale_hud_inactive">inactive</string>
+    <string name="neuralscale_hud_unavailable">—</string>
+</resources>
