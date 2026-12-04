@@ -329,6 +329,13 @@ Java_com_winlator_cmod_renderer_VulkanRenderer_nativeSetFrameGenTuning(
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_winlator_cmod_renderer_VulkanRenderer_nativeSetFrameGenWfgFlowMinSide(
+        JNIEnv*, jobject, jlong handle, jint flowMinSide) {
+    auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
+    if (r) r->setFrameGenWfgFlowMinSide((uint32_t)flowMinSide);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_renderer_VulkanRenderer_nativeSetFrameGenTargetRate(
         JNIEnv*, jobject, jlong handle, jint targetRate) {
     auto* r = reinterpret_cast<VulkanRendererContext*>(handle);

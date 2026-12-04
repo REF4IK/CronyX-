@@ -104,7 +104,15 @@ bool Engine::init(const VkTable& vk, VkDevice device, VkPhysicalDevice physicalD
 }
 
 void Engine::configure(uint32_t flowMinSide, uint32_t targetRate, float refreshRate) {
-    flowMinSide_ = std::clamp(flowMinSide, 64u, 1080u);
+    const uint32_t nextFlowMinSide = std::clamp(flowMinSide, 64u, 1080u);
+    if (dis_ && nextFlowMinSide != flowMinSide_) {
+        if (!vkTable_ || !vkTable_->DeviceWaitIdle ||
+            vkTable_->DeviceWaitIdle(device_) != VK_SUCCESS) {
+            unavailable_ = true;
+            return;
+        }
+    }
+    flowMinSide_ = nextFlowMinSide;
     targetRate_ = targetRate;
     refreshRate_ = refreshRate > 1.0f ? refreshRate : 0.0f;
     if (dis_) vkr_dis_configure(dis_, flowMinSide_, targetRate_, refreshRate_);

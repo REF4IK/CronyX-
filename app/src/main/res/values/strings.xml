@@ -1607,6 +1607,10 @@
     <string name="lsfg_target">Adaptive Target</string>
     <string name="lsfg_target_note">Climbs toward the target only while it measurably helps, instead of holding a fixed multiplier.</string>
     <string name="lsfg_mult_fixed_note">Applies in Fixed mode</string>
+    <string name="wfg_flow_resolution">WFG flow resolution</string>
+    <string name="wfg_preset_fast">Fast · 180</string>
+    <string name="wfg_preset_balanced">Balanced · 252</string>
+    <string name="wfg_flow_resolution_note">Higher flow resolution may improve motion detail at greater GPU cost.</string>
     <string name="lsfg_global_lossless_dll_installed">Global Lossless.dll selected: %1$s</string>
     <string name="lsfg_global_lossless_dll_missing">Global Lossless.dll is not selected. New containers will use this file after you select it here.</string>
     <string name="fps_counter_show_cpu_load">Show CPU Load</string>

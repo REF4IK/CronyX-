@@ -1580,6 +1580,10 @@
     <string name="lsfg_target">Адаптивная цель</string>
     <string name="lsfg_target_note">Добирает кадры до цели, только пока это измеримо помогает, вместо фиксированного множителя.</string>
     <string name="lsfg_mult_fixed_note">Применяется в режиме Fixed</string>
+    <string name="wfg_flow_resolution">Разрешение потока WFG</string>
+    <string name="wfg_preset_fast">Быстрый · 180</string>
+    <string name="wfg_preset_balanced">Баланс · 252</string>
+    <string name="wfg_flow_resolution_note">Большее разрешение потока может улучшить детализацию движения, но сильнее нагрузит GPU.</string>
     <string name="lsfg_global_lossless_dll_installed">Глобальный Lossless.dll выбран: %1$s</string>
     <string name="lsfg_global_lossless_dll_missing">Глобальный Lossless.dll не выбран. Новые контейнеры будут использовать этот файл после выбора здесь.</string>
     <string name="fps_counter_show_cpu_load">Показать загрузку CPU</string>

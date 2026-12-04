@@ -2726,6 +2726,35 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         flowSection.addView(flowBar);
         layout.addView(flowSection);
 
+        // --- WFG/DIS: flow-resolution presets ---
+        android.widget.LinearLayout wfgSection = new android.widget.LinearLayout(this);
+        wfgSection.setOrientation(android.widget.LinearLayout.VERTICAL);
+        android.widget.TextView wfgLabel = new android.widget.TextView(this);
+        wfgLabel.setText(R.string.wfg_flow_resolution);
+        wfgSection.addView(wfgLabel);
+        android.widget.RadioGroup wfgPresetGroup = new android.widget.RadioGroup(this);
+        wfgPresetGroup.setOrientation(android.widget.RadioGroup.HORIZONTAL);
+        final int[] wfgPresetValues = {
+                com.winlator.cmod.container.Container.FRAMEGEN_WFG_PRESET_FAST,
+                com.winlator.cmod.container.Container.FRAMEGEN_WFG_PRESET_BALANCED
+        };
+        final int[] selectedWfgPreset = {container.getFrameGenWfgPreset()};
+        final int[] wfgPresetLabels = {R.string.wfg_preset_fast, R.string.wfg_preset_balanced};
+        for (int i = 0; i < wfgPresetValues.length; i++) {
+            android.widget.RadioButton rb = new android.widget.RadioButton(this);
+            rb.setId(i + 101);
+            rb.setText(wfgPresetLabels[i]);
+            rb.setChecked(wfgPresetValues[i] == selectedWfgPreset[0]);
+            final int preset = wfgPresetValues[i];
+            rb.setOnClickListener(v -> selectedWfgPreset[0] = preset);
+            wfgPresetGroup.addView(rb);
+        }
+        wfgSection.addView(wfgPresetGroup);
+        android.widget.TextView wfgNote = new android.widget.TextView(this);
+        wfgNote.setText(R.string.wfg_flow_resolution_note);
+        wfgSection.addView(wfgNote);
+        layout.addView(wfgSection);
+
         // --- CronyFG: пресеты качества ---
         android.widget.RadioGroup qualitySection = new android.widget.RadioGroup(this);
         qualitySection.setOrientation(android.widget.RadioGroup.VERTICAL);
@@ -2749,8 +2778,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         engineSync[0] = () -> {
             boolean cronyfg = "cronyfg".equals(selectedEngine[0]);
             boolean lsfg = "lsfg-native".equals(selectedEngine[0]);
+            boolean wfg = "wfg-native".equals(selectedEngine[0]);
             flowSection.setVisibility(lsfg ? android.view.View.VISIBLE : android.view.View.GONE);
             qualitySection.setVisibility(cronyfg ? android.view.View.VISIBLE : android.view.View.GONE);
+            wfgSection.setVisibility(wfg ? android.view.View.VISIBLE : android.view.View.GONE);
         };
         engineSync[0].run();
 
@@ -2763,6 +2794,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                     if (m >= 2) container.setFrameGenMultiplier(m);
                     container.setFrameGenFlowScale(flow[0]);
                     container.setFrameGenQuality(selectedQuality[0]);
+                    container.setFrameGenWfgPreset(selectedWfgPreset[0]);
                     container.setFrameGenTargetRate(target);
                     container.setFrameGenEngine(m > 0 ? selectedEngine[0] : "off");
                     container.saveData();
@@ -2868,6 +2900,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     public void applyLsfgNative(int multiplier, float flowScale, int quality) {
         final int engineKind = getContainerFrameGenEngineKind();
+        final int wfgFlowMinSide = container != null
+                ? container.getFrameGenWfgFlowMinSide() : 180;
         if (waylandSession != null) {
             if (multiplier < 2) {
                 WaylandCompositor.nativeSetFrameGenArmed(false, 2);
@@ -2883,7 +2917,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 return;
             }
             WaylandCompositor.nativeSetFrameGenEngine(WaylandCompositor.ENGINE_DIS);
-            WaylandCompositor.nativeSetEngineTuning(180,
+            WaylandCompositor.nativeSetEngineTuning(wfgFlowMinSide,
                     container != null ? container.getFrameGenTargetRate() : 0);
             WaylandCompositor.nativeSetFrameGenTuning(flowScale, currentDisplayRefreshHz());
             WaylandCompositor.nativeSetFrameGenArmed(multiplier >= 2, multiplier);
@@ -2912,6 +2946,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             if (cache != null) vkr.setLsfgCachePath(cache.getAbsolutePath());
         }
         vkr.setFrameGenTuning(flowScale, currentDisplayRefreshHz(), quality);
+        vkr.setFrameGenWfgFlowMinSide(wfgFlowMinSide);
         vkr.setFrameGenTargetRate(container != null ? container.getFrameGenTargetRate() : 0);
         vkr.setFrameGenArmed(multiplier >= 2, multiplier);
         lastFgMult = multiplier >= 2 ? multiplier : 0;

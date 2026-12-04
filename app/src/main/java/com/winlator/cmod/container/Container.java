@@ -428,6 +428,10 @@ public class Container {
     public static final float FRAMEGEN_DEFAULT_FLOW_SCALE = 0.8f;
     // Пресет качества CronyFG: 0 эконом .. 5 максимальный (см. cronyfg_quality.h).
     public static final int FRAMEGEN_DEFAULT_QUALITY = 2;
+    // Разрешение потока WFG/DIS: 0 = Fast (180), 1 = Balanced (252).
+    public static final int FRAMEGEN_WFG_PRESET_FAST = 0;
+    public static final int FRAMEGEN_WFG_PRESET_BALANCED = 1;
+    public static final int FRAMEGEN_DEFAULT_WFG_PRESET = FRAMEGEN_WFG_PRESET_FAST;
 
     public boolean isFrameGenEnabled() {
         return getExtra("frameGenEnabled", "0").equals("1");
@@ -529,6 +533,28 @@ public class Container {
         if (quality < 0) quality = 0;
         if (quality > 5) quality = 5;
         putExtra("frameGenQuality", String.valueOf(quality));
+    }
+
+    public int getFrameGenWfgPreset() {
+        try {
+            int preset = Integer.parseInt(getExtra("frameGenWfgPreset",
+                    String.valueOf(FRAMEGEN_DEFAULT_WFG_PRESET)));
+            return preset == FRAMEGEN_WFG_PRESET_BALANCED
+                    ? FRAMEGEN_WFG_PRESET_BALANCED : FRAMEGEN_WFG_PRESET_FAST;
+        }
+        catch (NumberFormatException e) {
+            return FRAMEGEN_DEFAULT_WFG_PRESET;
+        }
+    }
+
+    public int getFrameGenWfgFlowMinSide() {
+        return getFrameGenWfgPreset() == FRAMEGEN_WFG_PRESET_BALANCED ? 252 : 180;
+    }
+
+    public void setFrameGenWfgPreset(int preset) {
+        putExtra("frameGenWfgPreset", String.valueOf(
+                preset == FRAMEGEN_WFG_PRESET_BALANCED
+                        ? FRAMEGEN_WFG_PRESET_BALANCED : FRAMEGEN_WFG_PRESET_FAST));
     }
 
     public String getWineVersion() {

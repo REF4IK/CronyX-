@@ -673,6 +673,7 @@ fun FrameGenerationDialogCompose(
 
     var multiplier by remember { mutableStateOf(activity.getLastFgMult()) }
     var flowScale by remember { mutableFloatStateOf(container.getFrameGenFlowScale()) }
+    var wfgPreset by remember { mutableIntStateOf(container.getFrameGenWfgPreset()) }
     var targetRate by remember { mutableStateOf(container.getFrameGenTargetRate()) }
     var readout by remember { mutableStateOf(activity.getFgReadout()) }
     LaunchedEffect(Unit) {
@@ -822,17 +823,43 @@ fun FrameGenerationDialogCompose(
                 }
 
                 Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(stringResource(R.string.lsfg_flow_scale))
-                    Text(String.format(java.util.Locale.US, "%.2f", flowScale))
+                if (engine == "lsfg-native") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(stringResource(R.string.lsfg_flow_scale))
+                        Text(String.format(java.util.Locale.US, "%.2f", flowScale))
+                    }
+                    Slider(
+                        value = flowScale,
+                        onValueChange = { flowScale = it },
+                        valueRange = 0.25f..1.0f,
+                        steps = 14,
+                        colors = glassSliderColors(),
+                    )
+                } else if (engine == "wfg-native") {
+                    Text(stringResource(R.string.wfg_flow_resolution), fontWeight = FontWeight.SemiBold)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        listOf(
+                            stringResource(R.string.wfg_preset_fast),
+                            stringResource(R.string.wfg_preset_balanced),
+                        ).forEachIndexed { index, label ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { wfgPreset = index }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                RadioButton(selected = wfgPreset == index, onClick = { wfgPreset = index })
+                                Spacer(Modifier.width(4.dp))
+                                Text(label)
+                            }
+                        }
+                    }
+                    Text(stringResource(R.string.wfg_flow_resolution_note), style = MaterialTheme.typography.bodySmall)
                 }
-                Slider(
-                    value = flowScale,
-                    onValueChange = { flowScale = it },
-                    valueRange = 0.25f..1.0f,
-                    steps = 14
-                ,
-                    colors = glassSliderColors())
                 Spacer(Modifier.height(8.dp))
                 } // scrollable content
 
@@ -852,6 +879,7 @@ fun FrameGenerationDialogCompose(
                             // Off disarms but keeps the saved multiplier preset.
                             if (multiplier > 0) container.setFrameGenMultiplier(multiplier)
                             container.setFrameGenFlowScale(flowScale)
+                            container.setFrameGenWfgPreset(wfgPreset)
                             container.setFrameGenTargetRate(targetRate)
                             container.setFrameGenEngine(if (multiplier > 0) engine else "off")
                             container.saveData()

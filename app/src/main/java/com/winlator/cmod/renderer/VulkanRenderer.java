@@ -124,6 +124,7 @@ public class VulkanRenderer implements XServerRenderer, HostRenderer,
     private native void nativeSetFrameGenArmed(long handle, boolean armed, int multiplier);
     private native void nativeSetLsfgCachePath(long handle, String path);
     private native void nativeSetFrameGenTuning(long handle, float flowScale, float refreshHz, int quality);
+    private native void nativeSetFrameGenWfgFlowMinSide(long handle, int flowMinSide);
     private native void nativeSetFrameGenTargetRate(long handle, int targetRate);
     private native float[] nativeFrameGenStats(long handle);
 
@@ -163,6 +164,7 @@ public class VulkanRenderer implements XServerRenderer, HostRenderer,
                     if (pendingLsfgCachePath != null) nativeSetLsfgCachePath(nativeHandle, pendingLsfgCachePath);
                     nativeSetFrameGenEngine(nativeHandle, pendingFgEngineKind);
                     nativeSetFrameGenTuning(nativeHandle, pendingFgFlowScale, pendingFgRefreshHz, pendingFgQuality);
+                    nativeSetFrameGenWfgFlowMinSide(nativeHandle, pendingFgWfgFlowMinSide);
                     nativeSetFrameGenTargetRate(nativeHandle, pendingFgTargetRate);
                     if (pendingFgArmed) nativeSetFrameGenArmed(nativeHandle, true, pendingFgMultiplier);
                     updateTransform();
@@ -904,6 +906,16 @@ public class VulkanRenderer implements XServerRenderer, HostRenderer,
         }
     }
 
+    /** WFG/DIS flow resolution preset: Fast=180 or Balanced=252. */
+    public void setFrameGenWfgFlowMinSide(int flowMinSide) {
+        pendingFgWfgFlowMinSide = flowMinSide >= 252 ? 252 : 180;
+        synchronized (lock) {
+            if (nativeHandle != 0) {
+                nativeSetFrameGenWfgFlowMinSide(nativeHandle, pendingFgWfgFlowMinSide);
+            }
+        }
+    }
+
     /**
      * Adaptive output-FPS target, 0 = fixed multiplier. Takes effect live;
      * replayed on renderer init like the other FG settings.
@@ -963,6 +975,7 @@ public class VulkanRenderer implements XServerRenderer, HostRenderer,
     private int     pendingFgEngineKind   = FG_ENGINE_LSFG;
     private float   pendingFgFlowScale    = 0.8f;
     private int     pendingFgQuality      = 2;
+    private int     pendingFgWfgFlowMinSide = 180;
     private float   pendingFgRefreshHz    = 0f;
     private int     pendingFgTargetRate   = 0;
     private String  pendingLsfgCachePath  = null;

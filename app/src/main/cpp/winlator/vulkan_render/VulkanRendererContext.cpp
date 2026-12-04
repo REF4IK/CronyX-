@@ -1391,15 +1391,27 @@ ok=true;}catch(...){}
             }
         } else if (engineKind == kFgEngineWfg) {
             if (ensureWfgEngine()) {
+                if (fgConfigChanged || fgEngineChanged) {
+                    wfgEngine_->configure(fgWfgFlowMinSide_.load(std::memory_order_relaxed),
+                                          fgTargetRate_.load(std::memory_order_relaxed),
+                                          fgRefreshHz_.load(std::memory_order_relaxed));
+                }
                 if (!wfgEngine_->prepare(swapchainExt.width, swapchainExt.height, swapchainFmt)) {
                     wfgRuntimeFailed_.store(true, std::memory_order_relaxed);
                     RLOG_E("wfg-native: chain preparation failed; generation disabled");
                 } else {
-                if (fgConfigChanged || fgEngineChanged) {
-                    wfgEngine_->configure(180u, fgTargetRate_.load(std::memory_order_relaxed),
-                                          fgRefreshHz_.load(std::memory_order_relaxed));
-                }
-                fgPlan_.generations = wfgEngine_->plan(capacity, ++fgSourceFrames_);
+                    // In Fixed mode the selected xN is a hard ceiling: x2 = one
+                    // insertion, x3 = two, x4 = three. Without this cap WFG's
+                    // refresh-rate planner sees e.g. 30 -> 120 Hz and always
+                    // chooses three insertions, ignoring the UI multiplier.
+                    uint32_t wfgCapacity = capacity;
+                    if (fgTargetRate_.load(std::memory_order_relaxed) == 0) {
+                        const int multiplier = fgMultiplier_.load(std::memory_order_relaxed);
+                        const uint32_t fixedGenerations =
+                            multiplier >= 2 ? (uint32_t)multiplier - 1u : 0u;
+                        wfgCapacity = std::min(wfgCapacity, fixedGenerations);
+                    }
+                    fgPlan_.generations = wfgEngine_->plan(wfgCapacity, ++fgSourceFrames_);
                 }
             } else if (wfgCaps_.ok) {
                 wfgRuntimeFailed_.store(true, std::memory_order_relaxed);
@@ -2567,6 +2579,12 @@ void VulkanRendererContext::setFrameGenTuning(float flowScale, float refreshHz, 
     if (refreshHz > 1.0f) fgRefreshHz_.store(refreshHz, std::memory_order_relaxed);
     fgQuality_.store(std::clamp(quality, 0, (int)cronyfg::kCronyfgPresetCount - 1),
                      std::memory_order_relaxed);
+    fgConfigDirty_.store(true, std::memory_order_relaxed);
+}
+
+void VulkanRendererContext::setFrameGenWfgFlowMinSide(uint32_t flowMinSide) {
+    fgWfgFlowMinSide_.store(flowMinSide >= 252u ? 252u : 180u,
+                            std::memory_order_relaxed);
     fgConfigDirty_.store(true, std::memory_order_relaxed);
 }
 

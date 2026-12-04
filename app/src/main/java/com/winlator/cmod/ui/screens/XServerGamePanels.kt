@@ -252,6 +252,7 @@ fun XPanelFrameGen(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
     var multiplier by remember { mutableStateOf(activity.getLastFgMult()) }
     var flowScale by remember { mutableFloatStateOf(container.getFrameGenFlowScale()) }
     var quality by remember { mutableStateOf(container.getFrameGenQuality()) }
+    var wfgPreset by remember { mutableIntStateOf(container.getFrameGenWfgPreset()) }
     var targetRate by remember { mutableStateOf(container.getFrameGenTargetRate()) }
     var readout by remember { mutableStateOf(activity.getFgReadout()) }
     LaunchedEffect(Unit) {
@@ -273,6 +274,7 @@ fun XPanelFrameGen(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
                     if (multiplier > 0) container.setFrameGenMultiplier(multiplier)
                     container.setFrameGenFlowScale(flowScale)
                     container.setFrameGenQuality(quality)
+                    container.setFrameGenWfgPreset(wfgPreset)
                     container.setFrameGenTargetRate(targetRate)
                     container.setFrameGenEngine(if (multiplier > 0) engine else "off")
                     container.saveData()
@@ -347,6 +349,21 @@ fun XPanelFrameGen(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
                     valueText = String.format(Locale.US, "%.2f", flowScale),
                     value = flowScale, onValueChange = { flowScale = it },
                     valueRange = 0.25f..1.0f, steps = 14
+                )
+            } else if (engine == "wfg-native") {
+                Spacer(Modifier.height(4.dp))
+                GameSectionTitle(stringResource(R.string.wfg_flow_resolution))
+                GameChipGroup(
+                    options = listOf(
+                        stringResource(R.string.wfg_preset_fast),
+                        stringResource(R.string.wfg_preset_balanced),
+                    ),
+                    selectedIndex = wfgPreset.coerceIn(0, 1),
+                    onSelect = { wfgPreset = it },
+                )
+                Text(
+                    stringResource(R.string.wfg_flow_resolution_note),
+                    color = glassDescColor(), fontSize = 11.sp,
                 )
             }
         }

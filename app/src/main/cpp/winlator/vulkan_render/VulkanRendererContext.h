@@ -256,6 +256,7 @@ public:
     // Flow scale (0.25-1.0) and the panel's real refresh rate. The pacer never
     // generates above the refresh rate.
     void setFrameGenTuning(float flowScale, float refreshHz, int quality);
+    void setFrameGenWfgFlowMinSide(uint32_t flowMinSide);
     // Adaptive output-FPS target (0 = fixed multiplier). Fed to the pacer,
     // which varies generations per source frame to hit min(target, refresh).
     void setFrameGenTargetRate(uint32_t targetRate);
@@ -509,6 +510,7 @@ private:
     std::atomic<float> fgRefreshHz_{0.0f};
     // Пресет качества CronyFG (0..5, см. cronyfg_quality.h). Не влияет на LSFG.
     std::atomic<int>   fgQuality_{2};
+    std::atomic<uint32_t> fgWfgFlowMinSide_{180};
     std::atomic<bool>  fgConfigDirty_{true};
     std::atomic<uint32_t> fgTargetRate_{0};
 
