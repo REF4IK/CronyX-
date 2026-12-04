@@ -128,6 +128,7 @@ struct VkTable {
 #include "lsfg/lsfg_probe.h"
 // CronyFG — in-house frame generation, shares the composite ring and pacer.
 #include "cronyfg/cronyfg_engine.h"
+#include "wfg/wfg_engine.h"
 namespace lsfg { class Engine; }
 
 static constexpr uint32_t MAX_FRAMES_IN_FLIGHT = 2;
@@ -235,6 +236,7 @@ public:
     static constexpr int kFgEngineOff    = 0;
     static constexpr int kFgEngineCronyfg = 1;
     static constexpr int kFgEngineLsfg   = 2;
+    static constexpr int kFgEngineWfg    = 3;
     void setFrameGenEngine(int kind);
     int  frameGenEngine() const { return fgEngineKind_.load(std::memory_order_relaxed); }
     bool frameGenSupported(int kind) const;
@@ -550,7 +552,15 @@ private:
     // independent because it does not need Vulkan 1.3 or the memory model.
     std::unique_ptr<cronyfg::Engine> cronyfgEngine_;
     cronyfg::Caps cronyfgCaps_;
+    std::unique_ptr<wfg::Engine> wfgEngine_;
+    wfg::Caps wfgCaps_;
+    std::atomic<bool> wfgEngineTried_{false};
+    std::atomic<bool> wfgRuntimeFailed_{false};
     std::atomic<int> fgEngineKind_{kFgEngineLsfg};
+    std::atomic<bool> fgEngineChanged_{false};
+    bool wfgStorageExtendedFormatsSupported_ = false;
+    bool wfgStorageExtendedFormatsEnabled_ = false;
+    bool surfaceTransferDstSupported_ = false;
     uint64_t    fgSourceFrames_ = 0;
     std::string lsfgCachePath_;
     bool        lsfgEngineTried_ = false;
@@ -571,6 +581,7 @@ private:
 
     bool ensureLsfgEngine();
     bool ensureCronyfgEngine();
+    bool ensureWfgEngine();
     // True when the SELECTED engine can run on this device.
     bool fgEngineUsable() const;
     uint32_t cmdSlot(uint32_t k) const { return currentFrame * kMaxPresentsPerFrame + k; }

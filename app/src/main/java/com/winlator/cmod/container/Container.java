@@ -422,9 +422,8 @@ public class Container {
         return extraData != null && extraData.has(name);
     }
 
-    // --- Native LSFG frame generation (host-side, ported from Bannerlator
-    // lsfg-native). Only engine is "off" | "lsfg-native"; the old guest-layer
-    // (lsfg-vk Vulkan layer) is removed — a stale "lsfg" value migrates to it.
+    // --- Native frame generation. Legacy guest-layer (lsfg-vk Vulkan layer)
+    // is removed — stale "lsfg" and "bionic" values migrate to lsfg-native.
     public static final int FRAMEGEN_DEFAULT_MULTIPLIER = 2;
     public static final float FRAMEGEN_DEFAULT_FLOW_SCALE = 0.8f;
     // Пресет качества CronyFG: 0 эконом .. 5 максимальный (см. cronyfg_quality.h).
@@ -442,12 +441,12 @@ public class Container {
         String e = getExtra("frameGenEngine", "");
         if (e.isEmpty()) return isFrameGenEnabled() ? "lsfg-native" : "off";
         if (e.equals("lsfg") || e.equals("bionic")) return "lsfg-native";
-        if (!e.equals("lsfg-native") && !e.equals("cronyfg")) return "off";
+        if (!e.equals("lsfg-native") && !e.equals("cronyfg") && !e.equals("wfg-native")) return "off";
         return e;
     }
 
     public void setFrameGenEngine(String engine) {
-        if (!"lsfg-native".equals(engine) && !"cronyfg".equals(engine)) engine = "off";
+        if (!"lsfg-native".equals(engine) && !"cronyfg".equals(engine) && !"wfg-native".equals(engine)) engine = "off";
         putExtra("frameGenEngine", engine);
         setFrameGenEnabled(!engine.equals("off"));
     }
@@ -458,6 +457,10 @@ public class Container {
 
     public boolean isCronyfg() {
         return getFrameGenEngine().equals("cronyfg");
+    }
+
+    public boolean isWfgNative() {
+        return getFrameGenEngine().equals("wfg-native");
     }
 
     // Allowed values: 0 (Off, set live from the in-game menu) or 2-4.

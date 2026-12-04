@@ -823,11 +823,12 @@ public class VulkanRenderer implements XServerRenderer, HostRenderer,
         return false;
     }
 
-    // Frame-gen engines. Off is always available; the other two are gated by
-    // their own device caps (CronyFG needs storage images, LSFG needs 1.3+VMM).
+    // Frame-gen engines. Off is always available; the other engines are gated
+    // by their own device and format capabilities.
     public static final int FG_ENGINE_OFF     = 0;
     public static final int FG_ENGINE_CRONYFG = 1;
     public static final int FG_ENGINE_LSFG    = 2;
+    public static final int FG_ENGINE_WFG     = 3;
 
     /** Selects the engine; takes effect immediately and is replayed on init. */
     public void setFrameGenEngine(int kind) {

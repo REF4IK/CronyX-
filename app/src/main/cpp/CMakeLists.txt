@@ -36,6 +36,9 @@ add_subdirectory(adrenotools)
 add_subdirectory(asurfacerenderer)
 add_subdirectory(thirdparty/dxbc)
 
+# Vulkan frame generation (WFG), shared by the Vulkan renderer and compositor.
+add_subdirectory(winlator/vulkan_render/wfg)
+
 # Embedded Wayland compositor for winewayland.drv sessions.
 add_subdirectory(waylandcomp)
 
@@ -145,6 +148,7 @@ add_library(vulkan_renderer SHARED
         winlator/vulkan_render/vulkan_jni.cpp
         winlator/vulkan_render/VulkanRendererContext.cpp
         winlator/vulkan_render/VulkanRendererScanout.cpp
+        winlator/vulkan_render/wfg/wfg_engine.cpp
         winlator/vulkan_render/framegen/framegen_pacer.cpp
         winlator/vulkan_render/cronyfg/cronyfg_chain.cpp
         winlator/vulkan_render/cronyfg/cronyfg_engine.cpp
@@ -173,9 +177,12 @@ add_library(vulkan_renderer SHARED
         ${CMAKE_CURRENT_BINARY_DIR}/cronyfg_search_comp.h
         ${CMAKE_CURRENT_BINARY_DIR}/cronyfg_refine_comp.h
         ${CMAKE_CURRENT_BINARY_DIR}/cronyfg_interp_comp.h
+        ${WFG_SHADER_HEADERS}
         ${CRONYFG_HEADERS}
         ${EFFECT_HEADERS}
 )
+
+add_dependencies(vulkan_renderer wfg_shaders)
 
 target_compile_options(vulkan_renderer PRIVATE
         -Wall -Wextra -fvisibility=hidden -std=c++17
@@ -189,6 +196,7 @@ target_link_libraries(vulkan_renderer
         dxbc
         dl
         atomic
+        wfg
         c++_shared
 )
 

@@ -131,9 +131,9 @@ static struct { VkImage img; VkDeviceMemory mem; int w, h; } g_scene;
 struct vkp_img_slot { VkImage img; VkDeviceMemory mem; int w, h; VkFormat fmt; };
 static struct vkp_img_slot g_mixed, g_hdrscene, g_fgscene;
 #define HDR_FMT VK_FORMAT_A2B10G10R10_UNORM_PACK32
-/* Frame generation with HDR frames through an HDR10 swapchain: the scene, the effects and the engine's
- * frames in FP16 - the format lsfg-vk itself uses for HDR - where the engine can build its chain in it,
- * so the PQ picture keeps more than 8 bits through interpolation (framegen_bridge.h). */
+/* Frame generation with HDR frames through an HDR10 swapchain: the scene, the effects and WFG's
+ * output frames use FP16 when the device can build the chain in that format, preserving more than
+ * 8 bits through interpolation (framegen_bridge.h). */
 #define FG_HDR_FMT VK_FORMAT_R16G16B16A16_SFLOAT
 
 /* HDR10 swapchain (frame generation with an HDR game): VK_EXT_swapchain_colorspace is enabled on the
@@ -411,8 +411,7 @@ static int dev_init(void) {
                    "generation %s)", g_colorspace_ext ? "enables" : "has no",
                    g_colorspace_ext ? "is possible where the screen surface offers one" : "is not possible: tone-mapped instead");
     }
-    /* 1.3 like the X11 renderer's instance: the frame-generation probe (framegen_engine.cpp)
-     * queries VkPhysicalDeviceVulkan12Features, and a 1.1 instance may be answered as 1.1. */
+    /* Vulkan 1.3 keeps the WFG feature probe on the features2 query path. */
     VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
                              .pApplicationName = "wn-wayland-present",
                              .apiVersion = VK_API_VERSION_1_3};
@@ -477,17 +476,16 @@ static int dev_init(void) {
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qci = {.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
                                    .queueFamilyIndex = g_qfam, .queueCount = 1, .pQueuePriorities = &prio};
-    /* Frame generation (framegen_bridge.c): the LSFG chain needs the memory-model and
-     * storage-image features enabled at device creation; the probe hands back the pNext chain
-     * for them, or NULL on a device that cannot run it (then WFG Native alone is offered). A
-     * driver that rejects the chain costs nothing: retried once without it, exactly as before. */
+    /* WFG frame generation (framegen_bridge.c) requests extended storage-image formats when
+     * supported. A driver that rejects the optional feature chain is retried without it; the
+     * compositor still starts, but WFG remains unavailable for that device. */
     const void *fg_features = vkp_framegen_device_features(g_inst, vk_loader_gipa(), g_pd);
     VkDeviceCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .pNext = fg_features,
                               .queueCreateInfoCount = 1, .pQueueCreateInfos = &qci,
                               .enabledExtensionCount = n_dev_exts, .ppEnabledExtensionNames = dev_exts};
     VkResult dr = g_vk.CreateDevice(g_pd, &dci, NULL, &g_dev);
     if (dr != VK_SUCCESS && fg_features) {
-        wnc_log("framegen", "the driver refused the LSFG feature set (%s); device created without it",
+        wnc_log("framegen", "the driver refused the WFG feature set (%s); device created without it",
                    vk_result_name(dr));
         dci.pNext = NULL;
         fg_features = NULL;

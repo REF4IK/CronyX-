@@ -53,8 +53,8 @@ int vk_loader_open(const char *driver_path, const char *library_name,
                    const char *native_lib_dir);
 void vk_loader_load_instance(VkInstance instance);
 void vk_loader_load_device(VkDevice device);
-/* The driver's vkGetInstanceProcAddr (NULL before vk_loader_open): for modules that resolve their
- * own entry points, e.g. the frame-generation engines (framegen_engine.cpp). */
+/* The driver's vkGetInstanceProcAddr (NULL before vk_loader_open), also passed to the optional WFG
+ * Vulkan-dispatch adapter. */
 PFN_vkGetInstanceProcAddr vk_loader_gipa(void);
 
 #endif

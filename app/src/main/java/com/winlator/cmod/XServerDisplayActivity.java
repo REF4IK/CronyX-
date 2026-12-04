@@ -2607,10 +2607,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             return;
         }
 
-        // Engine: the in-house chain runs without Lossless.dll; LSFG does not.
-        final String[] engineValues = {"cronyfg", "lsfg-native"};
-        final String[] engineLabels = {"CronyFG", "LSFG"};
-        final String[] selectedEngine = {container.isCronyfg() || !container.isLsfgNative() ? "cronyfg" : "lsfg-native"};
+        // CronyFG and WFG do not require Lossless.dll; only LSFG does.
+        final String[] engineValues = {"cronyfg", "lsfg-native", "wfg-native"};
+        final String[] engineLabels = {"CronyFG", "LSFG", "WFG"};
+        String configuredEngine = container.getFrameGenEngine();
+        final String[] selectedEngine = {"lsfg-native".equals(configuredEngine)
+                || "wfg-native".equals(configuredEngine) ? configuredEngine : "cronyfg"};
 
         final int[] mults = {0, 2, 3, 4};
         final String[] labels = {"Off", "2x", "3x", "4x"};
@@ -2624,13 +2626,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         layout.setOrientation(android.widget.LinearLayout.VERTICAL);
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
         layout.setPadding(pad, pad, pad, pad);
-        // Секции переключаются по выбранному движку: у CronyFG — пресеты качества
-        // вместо крутилки, у LSFG — прежний ползунок flowScale.
+        // CronyFG uses quality presets; the LSFG flowScale slider remains LSFG-only.
         final Runnable[] engineSync = new Runnable[1];
 
         android.widget.TextView engineLabel = new android.widget.TextView(this);
         engineLabel.setText("Engine");
         layout.addView(engineLabel);
+        android.widget.TextView status = new android.widget.TextView(this);
+        status.setText(getFgStatusText(getFrameGenEngineKind(selectedEngine[0])));
         android.widget.RadioGroup engineGroup = new android.widget.RadioGroup(this);
         engineGroup.setOrientation(android.widget.RadioGroup.HORIZONTAL);
         for (int i = 0; i < engineValues.length; i++) {
@@ -2640,14 +2643,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             final String value = engineValues[i];
             rb.setOnClickListener(v -> {
                 selectedEngine[0] = value;
+                status.setText(getFgStatusText(getFrameGenEngineKind(value)));
                 if (engineSync[0] != null) engineSync[0].run();
             });
             engineGroup.addView(rb);
         }
         layout.addView(engineGroup);
-
-        android.widget.TextView status = new android.widget.TextView(this);
-        status.setText(getFgStatusText());
         layout.addView(status);
 
         final int[] selected = {checked};
@@ -2704,7 +2705,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         targetNote.setText(R.string.lsfg_target_note);
         layout.addView(targetNote);
 
-        // --- LSFG: ползунок flowScale (только для LSFG) ---
+        // --- LSFG: ползунок flowScale ---
         android.widget.LinearLayout flowSection = new android.widget.LinearLayout(this);
         flowSection.setOrientation(android.widget.LinearLayout.VERTICAL);
         android.widget.TextView flowLabel = new android.widget.TextView(this);
@@ -2725,7 +2726,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         flowSection.addView(flowBar);
         layout.addView(flowSection);
 
-        // --- CronyFG: пресеты качества (только для CronyFG) ---
+        // --- CronyFG: пресеты качества ---
         android.widget.RadioGroup qualitySection = new android.widget.RadioGroup(this);
         qualitySection.setOrientation(android.widget.RadioGroup.VERTICAL);
         android.widget.TextView qualityLabel = new android.widget.TextView(this);
@@ -2747,7 +2748,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         engineSync[0] = () -> {
             boolean cronyfg = "cronyfg".equals(selectedEngine[0]);
-            flowSection.setVisibility(cronyfg ? android.view.View.GONE : android.view.View.VISIBLE);
+            boolean lsfg = "lsfg-native".equals(selectedEngine[0]);
+            flowSection.setVisibility(lsfg ? android.view.View.VISIBLE : android.view.View.GONE);
             qualitySection.setVisibility(cronyfg ? android.view.View.VISIBLE : android.view.View.GONE);
         };
         engineSync[0].run();
@@ -2764,7 +2766,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                     container.setFrameGenTargetRate(target);
                     container.setFrameGenEngine(m > 0 ? selectedEngine[0] : "off");
                     container.saveData();
-                    prepareLsfgNative();
+                    if ("lsfg-native".equals(selectedEngine[0])) prepareLsfgNative();
                     applyLsfgNative(m, flow[0], selectedQuality[0]);
                     Toast.makeText(this, getString(R.string.lsfg_applied, m > 0 ? m + "x" : "Off"), Toast.LENGTH_SHORT).show();
                 })
@@ -2773,11 +2775,25 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     }
 
     private String getFgStatusText() {
+        return getFgStatusText(getContainerFrameGenEngineKind());
+    }
+
+    private String getFgStatusText(int kind) {
+        if (waylandSession != null) {
+            if (kind != VulkanRenderer.FG_ENGINE_WFG) {
+                return "Wayland compositor currently supports WFG only";
+            }
+            if (lastFgMult >= 2) {
+                int problem = WaylandCompositor.nativeFrameGenProblem();
+                if (problem == 2) return "WFG failed to start on the Wayland compositor";
+                if (problem == 1) return WaylandCompositor.nativeFrameGenCapsReason();
+                return "WFG armed, warming up...";
+            }
+            return "WFG available on the Wayland compositor";
+        }
         com.winlator.cmod.renderer.HostRenderer r = xServerView != null ? xServerView.getRenderer() : null;
         if (r instanceof VulkanRenderer) {
             VulkanRenderer vr = (VulkanRenderer) r;
-            int kind = (container != null && container.isCronyfg())
-                    ? VulkanRenderer.FG_ENGINE_CRONYFG : VulkanRenderer.FG_ENGINE_LSFG;
             if (!vr.isFrameGenSupported(kind)) return vr.getFrameGenSupportReason(kind);
             float[] st = vr.getFrameGenStats();
             if (st != null && st[3] > 0f) {
@@ -2791,6 +2807,16 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private VulkanRenderer vulkanRendererOrNull() {
         com.winlator.cmod.renderer.HostRenderer r = xServerView != null ? xServerView.getRenderer() : null;
         return (r instanceof VulkanRenderer) ? (VulkanRenderer) r : null;
+    }
+
+    private int getContainerFrameGenEngineKind() {
+        return getFrameGenEngineKind(container != null ? container.getFrameGenEngine() : "lsfg-native");
+    }
+
+    private int getFrameGenEngineKind(String engine) {
+        if ("cronyfg".equals(engine)) return VulkanRenderer.FG_ENGINE_CRONYFG;
+        if ("wfg-native".equals(engine)) return VulkanRenderer.FG_ENGINE_WFG;
+        return VulkanRenderer.FG_ENGINE_LSFG;
     }
 
     private float currentDisplayRefreshHz() {
@@ -2841,6 +2867,30 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     }
 
     public void applyLsfgNative(int multiplier, float flowScale, int quality) {
+        final int engineKind = getContainerFrameGenEngineKind();
+        if (waylandSession != null) {
+            if (multiplier < 2) {
+                WaylandCompositor.nativeSetFrameGenArmed(false, 2);
+                lastFgMult = 0;
+                stopLsfgStatsReadout();
+                return;
+            }
+            if (engineKind != VulkanRenderer.FG_ENGINE_WFG) {
+                WaylandCompositor.nativeSetFrameGenArmed(false, Math.max(multiplier, 2));
+                lastFgMult = 0;
+                stopLsfgStatsReadout();
+                Toast.makeText(this, "Wayland compositor currently supports WFG only", Toast.LENGTH_LONG).show();
+                return;
+            }
+            WaylandCompositor.nativeSetFrameGenEngine(WaylandCompositor.ENGINE_DIS);
+            WaylandCompositor.nativeSetEngineTuning(180,
+                    container != null ? container.getFrameGenTargetRate() : 0);
+            WaylandCompositor.nativeSetFrameGenTuning(flowScale, currentDisplayRefreshHz());
+            WaylandCompositor.nativeSetFrameGenArmed(multiplier >= 2, multiplier);
+            lastFgMult = multiplier >= 2 ? multiplier : 0;
+            if (multiplier >= 2) startLsfgStatsReadout(); else stopLsfgStatsReadout();
+            return;
+        }
         VulkanRenderer vkr = vulkanRendererOrNull();
         if (vkr == null) {
             Log.w("XServerDisplayActivity", "applyLsfgNative(" + multiplier + ") ignored - no Vulkan renderer");
@@ -2849,16 +2899,15 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         }
         Log.i("XServerDisplayActivity", "applyLsfgNative: multiplier=" + multiplier
                 + " flow=" + flowScale + " quality=" + quality + " refresh=" + currentDisplayRefreshHz());
-        final boolean cronyfg = container != null && container.isCronyfg();
-        if (multiplier >= 2 && !cronyfg) {
+        final boolean lsfg = engineKind == VulkanRenderer.FG_ENGINE_LSFG;
+        if (multiplier >= 2 && lsfg) {
             java.io.File cache = com.winlator.cmod.core.LsfgNative.cacheFile(this);
             if (cache == null || !cache.isFile()) {
                 android.widget.Toast.makeText(this, R.string.lsfg_building_cache, android.widget.Toast.LENGTH_LONG).show();
             }
         }
-        vkr.setFrameGenEngine(cronyfg ? VulkanRenderer.FG_ENGINE_CRONYFG
-                                      : VulkanRenderer.FG_ENGINE_LSFG);
-        if (!cronyfg) {
+        vkr.setFrameGenEngine(engineKind);
+        if (lsfg) {
             java.io.File cache = com.winlator.cmod.core.LsfgNative.cacheFile(this);
             if (cache != null) vkr.setLsfgCachePath(cache.getAbsolutePath());
         }
@@ -2909,7 +2958,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         lsfgStatsTick = new Runnable() {
             @Override public void run() {
                 VulkanRenderer vkr = vulkanRendererOrNull();
-                float[] st = (vkr != null) ? vkr.getFrameGenStats() : null;
+                float[] st = waylandSession != null
+                        ? WaylandCompositor.nativeFrameGenStats()
+                        : (vkr != null ? vkr.getFrameGenStats() : null);
                 if (st != null && st.length >= 5) {
                     final int trusted = (int) st[1];
                     final float realFps = st[2], shownFps = st[3];

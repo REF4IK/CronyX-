@@ -3,10 +3,10 @@
 /*
  * Frame generation on the Wayland backend.
  *
- * The two engines the X11 renderer runs - LSFG (the user's Lossless.dll chain, vk/lsfg) and
- * DIS (the dense inverse search optical-flow chain, vk/dis) - are hosted here on the Wayland
- * compositor's Turnip device. Both consume consecutive presented frames and emit interpolated
- * frames between them; the guest never sees any of it.
+ * WFG (dense inverse search optical-flow chain, vulkan_render/wfg) runs on the Wayland compositor's
+ * Turnip device. It consumes consecutive presented frames and emits interpolated frames between
+ * them; the guest never sees any of it. Engine value 0 is retained for API compatibility but is
+ * unavailable on this backend.
  *
  * Present order per scene frame (vk_present.c):
  *     scene  ->  effects  ->  FRAME GENERATION  ->  mapping/blit  ->  swapchain
@@ -27,20 +27,20 @@
 #include <vulkan/vulkan.h>
 
 enum { VKP_FG_ENGINE_LSFG = 0, VKP_FG_ENGINE_DIS = 1 };
-/* Hard ceiling on generated frames per source frame, as on X11: DIS goes to 8x, LSFG to 4x. */
+/* WFG can produce up to seven, but the Wayland interface supports fixed x2..x4 or target-rate
+ * pacing (up to x4), so at most three generated frames are queued per source frame. */
 #define VKP_FG_MAX_GENERATIONS 7
-#define VKP_FG_LSFG_MAX_GENERATIONS 3
+#define VKP_FG_UI_MAX_GENERATIONS 3
 
 /* ---- app controls (any thread) ------------------------------------------------------- */
 void vkp_framegen_set_engine(int kind);
 /* multiplier 2..4; armed = 0 stops generating (the ring and the engine stay for a re-arm). */
 void vkp_framegen_set_armed(int armed, int multiplier);
-/* LSFG Native: the SPIR-V cache built from the user's Lossless.dll (LsfgNative.ensureCache). */
+/* Legacy no-op retained for the Java API; WFG has no external shader cache. */
 void vkp_framegen_set_lsfg_cache_path(const char *path);
-/* Flow scale 0.25..1.0 and the panel's real refresh rate (the pacer never generates above it). */
+/* Retained tuning API: WFG ignores flow_scale and uses the panel's real refresh rate. */
 void vkp_framegen_set_tuning(float flow_scale, float refresh_hz);
-/* Flow resolution in pixels of the frame's short side (DIS only) and the target output rate
- * both engines pace to (0 = follow the panel). */
+/* Flow resolution in pixels of the frame's short side and target output rate (0 = follow panel). */
 void vkp_framegen_set_engine_tuning(int flow_min_side, int target_fps);
 /* Same codes as VulkanRenderer.getFrameGenProblem(): -1 not known yet (device not up), 0 fine,
  * 1 the driver lacks what the selected engine needs (vkp_framegen_caps_reason says what),
@@ -58,9 +58,8 @@ uint64_t vkp_framegen_total_presented(void);
 uint64_t vkp_framegen_total_generated(void);
 
 /* ---- vk_present.c: device setup (compositor thread) ----------------------------------- */
-/* Before vkCreateDevice: probe what the engines need on this physical device and return the
- * pNext chain to hang on VkDeviceCreateInfo (NULL when the device cannot run the LSFG chain -
- * DIS needs no feature). Owned by the bridge, valid until the next call. */
+/* Before vkCreateDevice: probe WFG requirements and return its optional pNext feature chain
+ * (NULL when WFG is unavailable). Owned by the engine, valid until the next call. */
 const void *vkp_framegen_device_features(VkInstance inst, PFN_vkGetInstanceProcAddr gipa,
                                          VkPhysicalDevice pd);
 /* After the device exists (features_enabled = the chain above was accepted). */
@@ -69,15 +68,15 @@ void vkp_framegen_device_ready(VkDevice dev, VkQueue queue, uint32_t qfam, int f
 void vkp_framegen_device_lost(void);
 
 /* ---- vk_present.c: present path (compositor thread) ------------------------------------ */
-/* 1 when this frame must go through the compositor pass (armed and the engine can run). Safe
+/* 1 when this frame must go through the compositor pass (armed and WFG can run). Safe
  * before the device is up (0). */
 int vkp_framegen_active(void);
-/* Extra swapchain images wanted so every present of one scene frame is queued without waiting
- * for a vblank: multiplier - 1 while armed, 0 otherwise. A change means "rebuild the swapchain". */
+/* Extra swapchain images wanted: fixed multiplier-1 (x2..x4), or up to three for target-rate mode.
+ * A change means "rebuild the swapchain". */
 int vkp_framegen_extra_images(void);
 /* THE hook. Called once per composed scene frame, after the effects hook, with the scene image
  * (GENERAL, w x h, fmt, TRANSFER_SRC|SAMPLED). Records the engine's chain into `cmd` and
- * returns how many generated frames (0..VKP_FG_MAX_GENERATIONS) it produced, their images in
+ * returns how many generated frames (0..3 for the Wayland API) it produced, their images in
  * gens[] (GENERAL, w x h, already made visible to TRANSFER reads). 0 = present the scene alone. */
 int vkp_framegen_run(VkCommandBuffer cmd, VkImage scene, VkImageView scene_view, int w, int h,
                      VkFormat fmt, VkImage gens[VKP_FG_MAX_GENERATIONS]);

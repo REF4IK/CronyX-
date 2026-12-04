@@ -136,7 +136,7 @@ fun XServerMenuOverlay(
     var selectedId by remember { mutableStateOf<Int?>(null) }
 
     val container = remember { activity.getContainer() }
-    val lsfgActive = container != null && container.isLsfgNative() && activity.getLastFgMult() >= 2
+    val frameGenActive = container != null && container.isFrameGenEnabled() && activity.getLastFgMult() >= 2
 
     val menuItems = remember(isPaused, enableLogs) {
         val hidden = com.winlator.cmod.core.XServerMenuSettings.hiddenIds()
@@ -222,7 +222,7 @@ fun XServerMenuOverlay(
                             label = title,
                             contentDesc = title,
                             selected = selectedId == item.id,
-                            dot = item.id == R.id.main_menu_frame_generation && lsfgActive,
+                            dot = item.id == R.id.main_menu_frame_generation && frameGenActive,
                             onClick = { onItemClick(item) },
                             customIcon = if (item.id == R.id.main_menu_fps_counter) ({ FpsBadgeIcon(it) }) else null
                         )

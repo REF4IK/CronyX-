@@ -42,33 +42,10 @@ target_include_directories(wnwayland PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../adrenotools/include
 )
 
-# CMOD has no standalone wfg target. Keep the optional upstream block disabled and use
-# framegen_engine_stub.c; the existing X11 frame-generation engines remain in vulkan_renderer.
-set(FRAMEGEN_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../winlator/vk)
-if (FALSE)
-    target_sources(wnwayland PRIVATE
-            src/framegen_engine.c
-            ${FRAMEGEN_DIR}/vk_dispatch.c
-            ${FRAMEGEN_DIR}/lsfg/lsfg_dll.c
-            ${FRAMEGEN_DIR}/lsfg/lsfg_dxbc.cpp
-            ${FRAMEGEN_DIR}/lsfg/lsfg_common.cpp
-            ${FRAMEGEN_DIR}/lsfg/lsfg_shaders.cpp
-            ${FRAMEGEN_DIR}/lsfg/lsfg_mipmaps.cpp
-            ${FRAMEGEN_DIR}/lsfg/lsfg_generate.cpp
-            ${FRAMEGEN_DIR}/lsfg/lsfg_alpha.cpp
-            ${FRAMEGEN_DIR}/lsfg/lsfg_beta.cpp
-            ${FRAMEGEN_DIR}/lsfg/lsfg_gamma.cpp
-            ${FRAMEGEN_DIR}/lsfg/lsfg_delta.cpp
-            ${FRAMEGEN_DIR}/lsfg/lsfg_chain.cpp
-            ${FRAMEGEN_DIR}/lsfg/lsfg_pacer.cpp
-            ${FRAMEGEN_DIR}/lsfg/vkr_lsfg.cpp
-    )
-    target_include_directories(wnwayland PRIVATE ${FRAMEGEN_DIR} ${WINLATOR_GENERATED_DIR})
+if(TARGET wfg)
+    target_sources(wnwayland PRIVATE src/framegen_engine_wfg.c)
     target_compile_definitions(wnwayland PRIVATE VK_USE_PLATFORM_ANDROID_KHR)
-    target_compile_options(wnwayland PRIVATE -fvisibility=hidden)
-    target_compile_features(wnwayland PRIVATE cxx_std_17)
-    target_link_libraries(wnwayland dxbc wfg)
-    add_dependencies(wnwayland winlator_shaders)
+    target_link_libraries(wnwayland PRIVATE wfg)
 else()
     target_sources(wnwayland PRIVATE src/framegen_engine_stub.c)
 endif()
@@ -79,7 +56,7 @@ set_target_properties(wayland-server PROPERTIES IMPORTED_LOCATION
 
 # Vulkan is loaded at runtime through adrenotools (Turnip), never linked: the compositor needs the
 # driver's dma-buf import path, which the system Adreno driver lacks.
-target_link_libraries(wnwayland
+target_link_libraries(wnwayland PRIVATE
         wayland-server
         adrenotools
         c++_shared

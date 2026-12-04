@@ -16,15 +16,13 @@ void wnc_log(const char *tag, const char *fmt, ...) __attribute__((format(printf
 #define LOGD(...) __android_log_print(ANDROID_LOG_DEBUG, "WNWayland", __VA_ARGS__)
 
 /* ---- app controls (written from any thread, read on the compositor thread) ------------- */
-static _Atomic int   g_kind = VKP_FG_ENGINE_LSFG;
+static _Atomic int   g_kind = VKP_FG_ENGINE_DIS;
 static _Atomic int   g_armed;
 static _Atomic int   g_mult = 2;
 static _Atomic int   g_dis_min_side = 180;
 static _Atomic int   g_target_fps;
 static _Atomic int   g_cfg_dirty = 1;
 static float g_flow = 0.8f, g_refresh_hz;          /* under g_lock */
-static char *g_cache_path;                          /* under g_lock */
-static _Atomic int   g_cache_gen;                   /* bumps when the path changes */
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* ---- device -------------------------------------------------------------------------- */
@@ -32,9 +30,7 @@ static VkDevice g_dev;
 static VkInstance g_inst;
 static PFN_vkGetInstanceProcAddr g_gipa;
 static VkPhysicalDevice g_pd;
-static VkQueue g_queue;
-static uint32_t g_qfam;
-static int g_dev_ready, g_dev_lost, g_features_enabled;
+static int g_dev_ready, g_dev_lost;
 static VkPhysicalDeviceMemoryProperties g_memprops;
 static struct {
     PFN_vkCreateImage CreateImage;
@@ -52,13 +48,10 @@ static struct {
 /* ---- engine + generation ring (compositor thread) ------------------------------------ */
 static int g_engine_kind = -1;      /* kind of the running engine, -1 = none */
 static int g_engine_ok;
-static int g_engine_cache_gen = -1; /* the LSFG cache it loaded */
-/* The engine of this kind (with this cache) could not start or build its chain; not retried
- * every frame - a new engine selection or a new cache clears it. */
+/* The selected engine could not start/build its chain; not retried every frame. */
 static _Atomic int g_failed_kind = -1;
-static _Atomic int g_failed_cache_gen = -1;
 
-struct ring_image { VkImage img; VkDeviceMemory mem; VkImageView view; int fresh; };
+struct ring_image { VkImage img; VkDeviceMemory mem; VkImageView view; };
 static struct ring_image g_ring[VKP_FG_MAX_GENERATIONS];
 static uint32_t g_ring_n, g_ring_w, g_ring_h;
 static VkFormat g_ring_fmt;
@@ -92,7 +85,7 @@ static int64_t now_ns(void) {
 /* ====================================================================== app controls */
 
 void vkp_framegen_set_engine(int kind) {
-    if (kind != VKP_FG_ENGINE_LSFG && kind != VKP_FG_ENGINE_DIS) kind = VKP_FG_ENGINE_LSFG;
+    if (kind != VKP_FG_ENGINE_LSFG && kind != VKP_FG_ENGINE_DIS) kind = VKP_FG_ENGINE_DIS;
     atomic_store(&g_kind, kind);
     atomic_store(&g_failed_kind, -1);
     atomic_store(&g_cfg_dirty, 1);
@@ -100,22 +93,14 @@ void vkp_framegen_set_engine(int kind) {
 
 void vkp_framegen_set_armed(int armed, int multiplier) {
     if (multiplier < 2) multiplier = 2;
-    if (multiplier > VKP_FG_LSFG_MAX_GENERATIONS + 1) multiplier = VKP_FG_LSFG_MAX_GENERATIONS + 1;
+    if (multiplier > VKP_FG_UI_MAX_GENERATIONS + 1) multiplier = VKP_FG_UI_MAX_GENERATIONS + 1;
     if (atomic_exchange(&g_mult, multiplier) != multiplier) atomic_store(&g_cfg_dirty, 1);
     atomic_store(&g_armed, armed ? 1 : 0);
     LOGD("framegen: set_armed(%d, x%d)", armed, multiplier);
 }
 
 void vkp_framegen_set_lsfg_cache_path(const char *path) {
-    pthread_mutex_lock(&g_lock);
-    int changed = (path == NULL) != (g_cache_path == NULL) ||
-                  (path && g_cache_path && strcmp(path, g_cache_path) != 0);
-    if (changed) {
-        free(g_cache_path);
-        g_cache_path = path ? strdup(path) : NULL;
-        atomic_fetch_add(&g_cache_gen, 1);
-    }
-    pthread_mutex_unlock(&g_lock);
+    (void)path;
 }
 
 void vkp_framegen_set_tuning(float flow_scale, float refresh_hz) {
@@ -138,11 +123,10 @@ void vkp_framegen_set_engine_tuning(int flow_min_side, int target_fps) {
 }
 
 static int start_failed_for(int kind) {
-    return atomic_load(&g_failed_kind) == kind && atomic_load(&g_failed_cache_gen) == atomic_load(&g_cache_gen);
+    return atomic_load(&g_failed_kind) == kind;
 }
 
 static void mark_failed(int kind) {
-    atomic_store(&g_failed_cache_gen, atomic_load(&g_cache_gen));
     atomic_store(&g_failed_kind, kind);
 }
 
@@ -156,13 +140,15 @@ int vkp_framegen_problem(void) {
     if (g_engine_ok && g_engine_kind == kind && fge_unavailable()) return 2;
     return 0;
 }
-const char *vkp_framegen_caps_reason(void) { return fge_caps_reason(); }
+const char *vkp_framegen_caps_reason(void) {
+    return atomic_load(&g_kind) == VKP_FG_ENGINE_DIS
+           ? fge_caps_reason() : "this Wayland backend exposes WFG Native only";
+}
 
 void vkp_framegen_stats(float out[6]) {
     float accepted = 0.0f, src = 0.0f, thermal = -1.0f;
     if (g_engine_ok) fge_telemetry(&accepted, &src, &thermal);
-    /* Planned is what is generated; the governor is off on both paths. Our own measured
-     * source rate serves both engines (DIS measures none). */
+    /* Planned is what is generated; the bridge measures WFG's source cadence. */
     out[0] = (float)g_planned;
     out[1] = (float)g_planned;
     out[2] = g_source_rate;
@@ -185,7 +171,7 @@ const void *vkp_framegen_device_features(VkInstance inst, PFN_vkGetInstanceProcA
 }
 
 void vkp_framegen_device_ready(VkDevice dev, VkQueue queue, uint32_t qfam, int features_enabled) {
-    g_dev = dev; g_queue = queue; g_qfam = qfam; g_features_enabled = features_enabled;
+    g_dev = dev;
 #define R(n) vk.n = (PFN_vk##n)g_vk.GetDeviceProcAddr(dev, "vk" #n)
     R(CreateImage); R(DestroyImage); R(CreateImageView); R(DestroyImageView);
     R(GetImageMemoryRequirements); R(AllocateMemory); R(FreeMemory); R(BindImageMemory);
@@ -194,9 +180,8 @@ void vkp_framegen_device_ready(VkDevice dev, VkQueue queue, uint32_t qfam, int f
     g_vk.GetPhysicalDeviceMemoryProperties(g_pd, &g_memprops);
     fge_device_ready(g_gipa, g_inst, g_pd, dev, queue, qfam, features_enabled);
     g_dev_ready = vk.CreateImage && vk.CreateImageView && vk.CmdPipelineBarrier;
-    FGLOG("engines ready on the compositor's device: LSFG Native %s (%s), WFG Native %s",
-          fge_caps_ok(VKP_FG_ENGINE_LSFG) ? "available" : "unavailable", fge_caps_reason(),
-          fge_caps_ok(VKP_FG_ENGINE_DIS) ? "available" : "unavailable");
+    FGLOG("WFG Native %s on the compositor's device (%s)",
+          fge_caps_ok(VKP_FG_ENGINE_DIS) ? "available" : "unavailable", fge_caps_reason());
 }
 
 void vkp_framegen_device_lost(void) { g_dev_lost = 1; }
@@ -251,7 +236,6 @@ static int ensure_ring(uint32_t w, uint32_t h, VkFormat fmt, uint32_t n) {
             .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = fmt,
             .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
         if (vk.CreateImageView(g_dev, &vci, NULL, &r->view) != VK_SUCCESS) { destroy_ring(); return 0; }
-        r->fresh = 1;
         g_ring_n = i + 1;
     }
     g_ring_w = w; g_ring_h = h; g_ring_fmt = fmt;
@@ -287,13 +271,11 @@ int vkp_framegen_active(void) {
     return atomic_load(&g_armed) && engine_usable();
 }
 
-/* DIS fills the gap to the refresh rate itself; LSFG takes the multiplier's share, or with a
- * target rate lets its pacer pick the count. Either way, up to the engine's most. */
+/* Fixed mode follows x2..x4; target-rate mode may pace up to x4. */
 static uint32_t generation_slots(void) {
-    if (atomic_load(&g_kind) == VKP_FG_ENGINE_DIS) return VKP_FG_MAX_GENERATIONS;
-    if (atomic_load(&g_target_fps) > 0) return VKP_FG_LSFG_MAX_GENERATIONS;
+    if (atomic_load(&g_target_fps) > 0) return VKP_FG_UI_MAX_GENERATIONS;
     uint32_t m = (uint32_t)atomic_load(&g_mult);
-    return m - 1 > VKP_FG_LSFG_MAX_GENERATIONS ? VKP_FG_LSFG_MAX_GENERATIONS : m - 1;
+    return m > VKP_FG_UI_MAX_GENERATIONS + 1 ? VKP_FG_UI_MAX_GENERATIONS : m - 1;
 }
 
 int vkp_framegen_extra_images(void) {
@@ -302,30 +284,18 @@ int vkp_framegen_extra_images(void) {
 }
 
 static int ensure_engine(int kind) {
-    /* LSFG restarts when its cache changes (a new Lossless.dll), the other engine has none. */
-    const int cache_gen = atomic_load(&g_cache_gen);
-    if (g_engine_ok && g_engine_kind == kind && (kind != VKP_FG_ENGINE_LSFG || g_engine_cache_gen == cache_gen))
-        return 1;
+    if (kind != VKP_FG_ENGINE_DIS) return 0;
+    if (g_engine_ok && g_engine_kind == kind) return 1;
     if (start_failed_for(kind)) return 0;
     if (g_engine_ok) { destroy_ring(); fge_stop(); g_engine_ok = 0; g_engine_kind = -1; }
-    char *path = NULL;
-    pthread_mutex_lock(&g_lock);
-    if (g_cache_path) path = strdup(g_cache_path);
-    pthread_mutex_unlock(&g_lock);
-    if (kind == VKP_FG_ENGINE_LSFG && !path) {
-        FGLOG("LSFG Native can't start: no shader cache (import Lossless.dll in Settings)");
-        mark_failed(kind);
-        return 0;
-    }
-    int r = fge_start(kind, path);
-    free(path);
+    int r = fge_start(kind);
     if (r != 0) {
         FGLOG("%s failed to start on the compositor's driver; frame generation stays off",
               fge_engine_name(kind));
         mark_failed(kind);
         return 0;
     }
-    g_engine_ok = 1; g_engine_kind = kind; g_engine_cache_gen = cache_gen;
+    g_engine_ok = 1; g_engine_kind = kind;
     atomic_store(&g_cfg_dirty, 1);
     g_built_w = g_built_h = 0;
     FGLOG("%s engine ready (%s)", fge_engine_name(kind), fge_build_info());
@@ -398,9 +368,9 @@ int vkp_framegen_run(VkCommandBuffer cmd, VkImage scene, VkImageView scene_view,
     if (n_gen > g_ring_n) n_gen = g_ring_n;
     g_planned = n_gen;
 
-    /* The scene image was just written (blits, and whatever the effects chain did); make that
-     * visible to the engine's copy (TRANSFER) and shaders (COMPUTE). Fresh ring images get their
-     * one UNDEFINED -> GENERAL transition here; the others need TRANSFER-read -> COMPUTE-write. */
+    /* The scene image was just written (blits and the effects chain); make it visible to WFG's
+     * compute and transfer passes. WFG owns each generated target's UNDEFINED/GENERAL transition
+     * because it writes those images with transfer blits rather than storage-image dispatches. */
     VkImageMemoryBarrier bars[1 + VKP_FG_MAX_GENERATIONS];
     uint32_t nb = 0;
     bars[nb++] = (VkImageMemoryBarrier){
@@ -410,18 +380,6 @@ int vkp_framegen_run(VkCommandBuffer cmd, VkImage scene, VkImageView scene_view,
         .oldLayout = VK_IMAGE_LAYOUT_GENERAL, .newLayout = VK_IMAGE_LAYOUT_GENERAL,
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .image = scene, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
-    for (uint32_t g = 0; g < n_gen; g++) {
-        struct ring_image *r = &g_ring[g];
-        bars[nb++] = (VkImageMemoryBarrier){
-            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-            .srcAccessMask = r->fresh ? 0 : VK_ACCESS_TRANSFER_READ_BIT,
-            .dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT,
-            .oldLayout = r->fresh ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_GENERAL,
-            .newLayout = VK_IMAGE_LAYOUT_GENERAL,
-            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-            .image = r->img, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
-        r->fresh = 0;
-    }
     vk.CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
                           VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                           0, 0, NULL, 0, NULL, nb, bars);
@@ -433,17 +391,19 @@ int vkp_framegen_run(VkCommandBuffer cmd, VkImage scene, VkImageView scene_view,
         gens[g] = g_ring[g].img;
     }
     if (n_gen) {
-        /* Compute writes -> the screen blits (this command buffer and the later per-present ones;
-         * a barrier's first scope covers everything submitted earlier on the queue). */
+        /* WFG transfer-blit writes (or compute writes from another adapter) -> screen blits. */
         nb = 0;
         for (uint32_t g = 0; g < n_gen; g++)
             bars[nb++] = (VkImageMemoryBarrier){
                 .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-                .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT,
+                .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+                .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT,
                 .oldLayout = VK_IMAGE_LAYOUT_GENERAL, .newLayout = VK_IMAGE_LAYOUT_GENERAL,
                 .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                 .image = g_ring[g].img, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
-        vk.CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        vk.CmdPipelineBarrier(cmd,
+                              VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                              VK_PIPELINE_STAGE_TRANSFER_BIT,
                               0, 0, NULL, 0, NULL, nb, bars);
         if (!g_generating_logged) {
             g_generating_logged = 1;

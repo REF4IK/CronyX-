@@ -1,5 +1,4 @@
-/* Stand-in for framegen_engine.cpp when the compositor is built on its own (standalone/, no
- * winlator tree, no dxbc). Every engine is reported unavailable; nothing is generated. */
+/* Stand-in when the compositor is built without the WFG target. */
 #include "framegen_engine.h"
 
 const void *fge_probe(PFN_vkGetInstanceProcAddr gipa, VkInstance inst, VkPhysicalDevice pd,
@@ -14,7 +13,7 @@ void fge_device_ready(PFN_vkGetInstanceProcAddr gipa, VkInstance inst, VkPhysica
 int fge_caps_ok(int kind) { (void)kind; return 0; }
 const char *fge_caps_reason(void) { return "frame-generation engines not built into this compositor"; }
 int fge_format_ok(VkFormat fmt) { (void)fmt; return 0; }
-int fge_start(int kind, const char *cache_path) { (void)kind; (void)cache_path; return -1; }
+int fge_start(int kind) { (void)kind; return -1; }
 void fge_stop(void) {}
 int fge_unavailable(void) { return 1; }
 void fge_configure(uint32_t multiplier, float flow_scale, float refresh_hz, int flow_min_side,
@@ -36,5 +35,5 @@ void fge_forget_targets(void) {}
 void fge_telemetry(float *accepted, float *source_rate, float *thermal) {
     *accepted = 0.0f; *source_rate = 0.0f; *thermal = -1.0f;
 }
-const char *fge_engine_name(int kind) { return kind == 1 ? "WFG Native" : "LSFG Native"; }
+const char *fge_engine_name(int kind) { return kind == 1 ? "WFG Native" : "Unavailable"; }
 const char *fge_build_info(void) { return "stub"; }

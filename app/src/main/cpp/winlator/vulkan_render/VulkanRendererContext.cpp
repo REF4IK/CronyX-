@@ -80,6 +80,7 @@ VulkanRendererContext::~VulkanRendererContext() {
         vk_.DestroySemaphore(device, imgAvailSems[i], nullptr);
     lsfgEngine_.reset();
     cronyfgEngine_.reset();
+    wfgEngine_.reset();
     destroyFgQueryPool();
     vk_.DestroyCommandPool(device, cmdPool, nullptr);
     vk_.DestroyRenderPass(device, renderPass, nullptr);
@@ -299,17 +300,27 @@ void VulkanRendererContext::createLogicalDevice() {
     lsfgCaps_.features = lsfg::queryFeatures(vk_, physicalDevice);
     cronyfgCaps_ = cronyfg::Caps{};
 
+    VkPhysicalDeviceFeatures2 supportedCore{};
+    supportedCore.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+    if (vk_.GetPhysicalDeviceFeatures2) {
+        vk_.GetPhysicalDeviceFeatures2(physicalDevice, &supportedCore);
+    }
+    wfgStorageExtendedFormatsSupported_ =
+        supportedCore.features.shaderStorageImageExtendedFormats == VK_TRUE;
+
     VkPhysicalDeviceVulkan12Features fgV12{};
     VkPhysicalDeviceFeatures2        fgF2{};
     const bool wantStorage =
         lsfgCaps_.features.storageImageWriteWithoutFormat ||
-        lsfgCaps_.features.storageImageExtendedFormats;
+        lsfgCaps_.features.storageImageExtendedFormats ||
+        wfgStorageExtendedFormatsSupported_;
     if (lsfgCaps_.features.deviceGatesPass() || wantStorage) {
         fgF2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
         fgF2.features.shaderStorageImageWriteWithoutFormat =
             lsfgCaps_.features.storageImageWriteWithoutFormat ? VK_TRUE : VK_FALSE;
         fgF2.features.shaderStorageImageExtendedFormats =
-            lsfgCaps_.features.storageImageExtendedFormats ? VK_TRUE : VK_FALSE;
+            wfgStorageExtendedFormatsSupported_ ? VK_TRUE :
+            (lsfgCaps_.features.storageImageExtendedFormats ? VK_TRUE : VK_FALSE);
         if (lsfgCaps_.features.deviceGatesPass()) {
             fgV12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
             fgV12.vulkanMemoryModel = VK_TRUE;
@@ -333,6 +344,8 @@ void VulkanRendererContext::createLogicalDevice() {
             throw std::runtime_error("device");
         }
     }
+    wfgStorageExtendedFormatsEnabled_ = ci.pNext != nullptr &&
+        wfgStorageExtendedFormatsSupported_;
     vk_.GetDeviceProcAddr = (PFN_vkGetDeviceProcAddr)gipa(instance, "vkGetDeviceProcAddr");
     loadDeviceDispatch();
     vk_.GetDeviceQueue(device,graphicsQueueFamilyIndex,0,&graphicsQueue);
@@ -352,6 +365,13 @@ void VulkanRendererContext::createSwapchain() {
     uint32_t fmtN=0; vk_.GetPhysicalDeviceSurfaceFormatsKHR(physicalDevice,surface,&fmtN,nullptr);
     std::vector<VkSurfaceFormatKHR> fmts(fmtN); vk_.GetPhysicalDeviceSurfaceFormatsKHR(physicalDevice,surface,&fmtN,fmts.data());
     swapchainFmt = VK_FORMAT_R8G8B8A8_UNORM;
+
+    surfaceTransferDstSupported_ =
+        (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT) != 0;
+    wfgCaps_ = wfg::probeCaps(vk_, physicalDevice, swapchainFmt,
+                              wfgStorageExtendedFormatsEnabled_,
+                              surfaceTransferDstSupported_);
+    RLOG("wfg-native: %s", wfgCaps_.reason);
 
     // Native LSFG: probe storage support on the swapchain format for the
     // `generate` compute writes; settle the capability verdict for the UI.
@@ -1298,6 +1318,7 @@ ok=true;}catch(...){}
         // The next arm gets a fresh ring: drop luma/flow history too so it
         // cannot be matched against frames from before the pause.
         if (cronyfgEngine_) cronyfgEngine_->reset();
+        if (wfgEngine_) wfgEngine_->reset();
     } else if (fgArmed_.load(std::memory_order_relaxed)) {
         // Armed but nothing can be generated. Say why once in a while instead
         // of silently doing nothing: a wrong engine or a failed gate is
@@ -1315,6 +1336,17 @@ ok=true;}catch(...){}
     fgPlan_ = FrameGenPlan{};
     const int engineKind = fgEngineKind_.load(std::memory_order_relaxed);
     const bool fgConfigChanged = fgConfigDirty_.exchange(false, std::memory_order_relaxed);
+    const bool fgEngineChanged = fgEngineChanged_.exchange(false, std::memory_order_relaxed);
+    if (fgEngineChanged) {
+        if (cronyfgEngine_) cronyfgEngine_->reset();
+        if (wfgEngine_) wfgEngine_->reset();
+        if (engineKind == kFgEngineWfg && wfgRuntimeFailed_.load(std::memory_order_relaxed)) {
+            wfgEngine_.reset();
+            wfgEngineTried_.store(false, std::memory_order_relaxed);
+            wfgRuntimeFailed_.store(false, std::memory_order_relaxed);
+        }
+        fgSourceFrames_ = 0;
+    }
     if (compositeActive()) {
         const uint32_t capacity = (uint32_t)std::min<size_t>(
             kMaxPresentsPerFrame - 1,
@@ -1356,6 +1388,21 @@ ok=true;}catch(...){}
                 if (containerWidth > 0 && containerHeight > 0)
                     lsfgEngine_->setGuestExtent((uint32_t)containerWidth, (uint32_t)containerHeight);
                 fgPlan_.generations = lsfgEngine_->plan(capacity, ++fgSourceFrames_);
+            }
+        } else if (engineKind == kFgEngineWfg) {
+            if (ensureWfgEngine()) {
+                if (!wfgEngine_->prepare(swapchainExt.width, swapchainExt.height, swapchainFmt)) {
+                    wfgRuntimeFailed_.store(true, std::memory_order_relaxed);
+                    RLOG_E("wfg-native: chain preparation failed; generation disabled");
+                } else {
+                if (fgConfigChanged || fgEngineChanged) {
+                    wfgEngine_->configure(180u, fgTargetRate_.load(std::memory_order_relaxed),
+                                          fgRefreshHz_.load(std::memory_order_relaxed));
+                }
+                fgPlan_.generations = wfgEngine_->plan(capacity, ++fgSourceFrames_);
+                }
+            } else if (wfgCaps_.ok) {
+                wfgRuntimeFailed_.store(true, std::memory_order_relaxed);
             }
         }
     }
@@ -2224,6 +2271,7 @@ bool VulkanRendererContext::ensureCompositeTargets(uint32_t w, uint32_t h, uint3
 }
 
 void VulkanRendererContext::destroyCompositeTargets() {
+    if (wfgEngine_) wfgEngine_->forgetTargets();
     for (CompositeTarget& t : compositeTargets) {
         if (t.ds          !=VK_NULL_HANDLE){ vk_.FreeDescriptorSets(device,winTexPool,1,&t.ds); t.ds=VK_NULL_HANDLE; }
         if (t.fb          !=VK_NULL_HANDLE){ vk_.DestroyFramebuffer(device,t.fb,nullptr); t.fb=VK_NULL_HANDLE; }
@@ -2300,22 +2348,42 @@ bool VulkanRendererContext::ensureCronyfgEngine() {
     return true;
 }
 
+bool VulkanRendererContext::ensureWfgEngine() {
+    if (wfgEngine_) return wfgEngine_->valid();
+    if (!wfgCaps_.ok || wfgEngineTried_.exchange(true, std::memory_order_relaxed)) return false;
+
+    auto engine = std::make_unique<wfg::Engine>();
+    if (!engine->init(vk_, device, physicalDevice)) {
+        wfgRuntimeFailed_.store(true, std::memory_order_relaxed);
+        RLOG_E("wfg-native: engine initialization failed");
+        return false;
+    }
+    wfgEngine_ = std::move(engine);
+    fgConfigDirty_.store(true, std::memory_order_relaxed);
+    RLOG("wfg-native: engine ready");
+    return true;
+}
+
 bool VulkanRendererContext::fgEngineUsable() const {
     switch (fgEngineKind_.load(std::memory_order_relaxed)) {
         case kFgEngineCronyfg: return cronyfgCaps_.ok;
         case kFgEngineLsfg:    return lsfgCaps_.supported();
+        case kFgEngineWfg:     return wfgCaps_.ok && !wfgRuntimeFailed_.load(std::memory_order_relaxed);
         default:               return false;
     }
 }
 
 void VulkanRendererContext::setFrameGenEngine(int kind) {
-    if (kind != kFgEngineOff && kind != kFgEngineCronyfg && kind != kFgEngineLsfg)
+    if (kind != kFgEngineOff && kind != kFgEngineCronyfg &&
+        kind != kFgEngineLsfg && kind != kFgEngineWfg)
         kind = kFgEngineOff;
     const int prev = fgEngineKind_.exchange(kind, std::memory_order_relaxed);
     if (prev == kind) return;
-    // Coming back to CronyFG after LSFG/idle: its luma history is stale, and
-    // plan() must not generate before one fresh frame has been captured.
-    if (kind == kFgEngineCronyfg && cronyfgEngine_) cronyfgEngine_->reset();
+    // Engine history is reset on the render thread, never from the UI/JNI caller.
+    fgEngineChanged_.store(true, std::memory_order_relaxed);
+    if (kind == kFgEngineWfg) {
+        wfgEngineTried_.store(false, std::memory_order_relaxed);
+    }
     fgConfigDirty_.store(true, std::memory_order_relaxed);
     RLOG("frame gen engine %d -> %d", prev, kind);
     // Switching does not free the other engine: arming/disarming drives the
@@ -2326,12 +2394,16 @@ void VulkanRendererContext::setFrameGenEngine(int kind) {
 bool VulkanRendererContext::frameGenSupported(int kind) const {
     if (kind == kFgEngineCronyfg) return cronyfgCaps_.ok;
     if (kind == kFgEngineLsfg) return lsfgCaps_.supported();
+    if (kind == kFgEngineWfg) return wfgCaps_.ok && !wfgRuntimeFailed_.load(std::memory_order_relaxed);
     return true;   // "off" is always available
 }
 
 const char* VulkanRendererContext::frameGenSupportReason(int kind) const {
     if (kind == kFgEngineCronyfg) return cronyfgCaps_.reason;
     if (kind == kFgEngineLsfg) return lsfgCaps_.reason;
+    if (kind == kFgEngineWfg && wfgRuntimeFailed_.load(std::memory_order_relaxed))
+        return "WFG engine or frame chain failed to initialize";
+    if (kind == kFgEngineWfg) return wfgCaps_.reason;
     return "off";
 }
 
@@ -2384,8 +2456,11 @@ void VulkanRendererContext::recordFrameGenProcess(VkCommandBuffer cb) {
         // prev stays untouched for the whole source frame (ring >= mult+2).
         cronyfgEngine_->process(cb, compositeIndex,
                                 compositeTargets[prevIdx].view,
-                                compositeTargets[compositeIndex].view,
-                                compositeW, compositeH, fgPlan_.generations);
+                                 compositeTargets[compositeIndex].view,
+                                 compositeW, compositeH, fgPlan_.generations);
+    } else if (fgEngineKind_.load(std::memory_order_relaxed) == kFgEngineWfg && wfgEngine_) {
+        wfgEngine_->process(cb, compositeTargets[compositeIndex].img,
+                            compositeW, compositeH, fgPlan_.generations);
     } else if (lsfgEngine_) {
         lsfgEngine_->process(cb, compositeTargets[compositeIndex].img,
                              compositeW, compositeH, fgPlan_.generations);
@@ -2403,7 +2478,9 @@ void VulkanRendererContext::recordFrameGenGeneration(VkCommandBuffer cb, uint32_
 
         if (fgEngineKind_.load(std::memory_order_relaxed) == kFgEngineCronyfg && cronyfgEngine_) {
             cronyfgEngine_->generateInto(cb, g, fgPlan_.generations,
-                                         dst.img, dst.storageView, w, h);
+                                          dst.img, dst.storageView, w, h);
+        } else if (fgEngineKind_.load(std::memory_order_relaxed) == kFgEngineWfg && wfgEngine_) {
+            wfgEngine_->generateInto(cb, g, (uint32_t)slot, dst.img, w, h);
         } else if (lsfgEngine_) {
             lsfgEngine_->generateInto(cb, g, g, dst.img, dst.storageView, w, h);
         } else {
@@ -2422,7 +2499,9 @@ void VulkanRendererContext::recordFrameGenGeneration(VkCommandBuffer cb, uint32_
         pre[0].oldLayout=VK_IMAGE_LAYOUT_GENERAL; pre[0].newLayout=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
         pre[0].srcQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED; pre[0].dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
         pre[0].image=dst.img; pre[0].subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
-        pre[0].srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT; pre[0].dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
+        const bool wfg = fgEngineKind_.load(std::memory_order_relaxed) == kFgEngineWfg;
+        pre[0].srcAccessMask = wfg ? VK_ACCESS_TRANSFER_WRITE_BIT : VK_ACCESS_SHADER_WRITE_BIT;
+        pre[0].dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
 
         pre[1].sType=VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
         pre[1].oldLayout=VK_IMAGE_LAYOUT_UNDEFINED; pre[1].newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
@@ -2430,7 +2509,8 @@ void VulkanRendererContext::recordFrameGenGeneration(VkCommandBuffer cb, uint32_
         pre[1].image=swapchainImages[imgIdx]; pre[1].subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
         pre[1].srcAccessMask=0; pre[1].dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
 
-        vk_.CmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        vk_.CmdPipelineBarrier(cb, wfg ? VK_PIPELINE_STAGE_TRANSFER_BIT
+                                      : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0,nullptr, 0,nullptr, 2,pre);
 
         VkImageCopy region{};
@@ -2451,16 +2531,23 @@ void VulkanRendererContext::recordFrameGenGeneration(VkCommandBuffer cb, uint32_
         post[1].oldLayout=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL; post[1].newLayout=VK_IMAGE_LAYOUT_GENERAL;
         post[1].srcQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED; post[1].dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
         post[1].image=dst.img; post[1].subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
-        post[1].srcAccessMask=VK_ACCESS_TRANSFER_READ_BIT; post[1].dstAccessMask=VK_ACCESS_SHADER_WRITE_BIT;
+        post[1].srcAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
+        post[1].dstAccessMask = wfg
+            ? VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
+              VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+            : VK_ACCESS_SHADER_WRITE_BIT;
 
+        VkPipelineStageFlags postDstStages =
+            VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+        if (wfg) postDstStages |= VK_PIPELINE_STAGE_TRANSFER_BIT |
+                                  VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
         if (cursorDrawnPerPresent() && cursorOverlay_.draw) {
             vk_.CmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0,nullptr, 0,nullptr, 1,&post[1]);
+                postDstStages, 0, 0,nullptr, 0,nullptr, 1,&post[1]);
             recordCursorOverlay(cb, imgIdx);
         } else {
             vk_.CmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT|VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                0, 0,nullptr, 0,nullptr, 2,post);
+                postDstStages, 0, 0,nullptr, 0,nullptr, 2,post);
         }
     }
 }
@@ -2582,6 +2669,12 @@ void VulkanRendererContext::frameGenStats(float out[7]) const {
         out[6] = (float)cronyfgEngine_->flowShort();   // effective flow short side
         return;
     }
+    if (fgEngineKind_.load(std::memory_order_relaxed) == kFgEngineWfg) {
+        if (!wfgEngine_) return;
+        out[0] = (float)fgPlan_.generations;
+        out[2] = wfgEngine_->sourceRate();
+        return;
+    }
     if (!lsfgEngine_) return;
     out[0] = (float)lsfgEngine_->acceptedGenerations();
     out[2] = lsfgEngine_->sourceRate();
@@ -2610,12 +2703,13 @@ void VulkanRendererContext::trackPresentedRate(uint32_t presents) {
 void VulkanRendererContext::setFrameGenArmed(bool armed, int multiplier) {
     const bool was = fgArmed_.load(std::memory_order_relaxed);
     const int  wasMult = fgMultiplier_.load(std::memory_order_relaxed);
+    const bool multChanged = wasMult != multiplier;
     fgMultiplier_.store(multiplier, std::memory_order_relaxed);
-    if (wasMult != multiplier) {
+    if (multChanged) {
         fgConfigDirty_.store(true, std::memory_order_relaxed);
         RLOG("lsfg-native: multiplier %d -> %d (armed=%d)", wasMult, multiplier, (int)armed);
     }
-    if (was == armed) return;
+    if (was == armed && (!armed || !multChanged)) return;
 
     fgArmed_.store(armed, std::memory_order_relaxed);
     RLOG("lsfg-native: frame gen %s (multiplier=%d) - recreating swapchain",

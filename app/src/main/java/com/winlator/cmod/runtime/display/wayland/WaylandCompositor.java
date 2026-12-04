@@ -206,10 +206,12 @@ public final class WaylandCompositor {
                                                      boolean fxaa, boolean toon, boolean crt, boolean ntsc);
     public static native void nativeSetLookName(String name);
 
-    // Frame generation. kind is ENGINE_LSFG or ENGINE_DIS; every setter is a store the compositor
-    // thread picks up on its next frame, so they are safe to call before the compositor is up.
+    // Frame generation. ENGINE_DIS is the retained native value for Wayland WFG. ENGINE_LSFG is
+    // kept for API compatibility but is not implemented by this backend. Setters store values for
+    // the compositor thread, so they are safe before the compositor is up.
     public static final int ENGINE_LSFG = 0;
     public static final int ENGINE_DIS = 1;
+    public static final int ENGINE_WFG = ENGINE_DIS;
 
     public static native void nativeSetFrameGenEngine(int kind);
     public static native void nativeSetFrameGenArmed(boolean armed, int multiplier);

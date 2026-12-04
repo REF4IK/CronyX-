@@ -241,7 +241,14 @@ fun XPanelFrameGen(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
     val container = activity.getContainer()
     if (container == null) { onDismiss(); return }
     val lsfgDllAvailable = remember { com.winlator.cmod.core.LsfgNative.isDllAvailable(activity) }
-    var engine by remember { mutableStateOf(if (container.isCronyfg() || !container.isLsfgNative()) "cronyfg" else "lsfg-native") }
+    var engine by remember {
+        mutableStateOf(when {
+            container.isCronyfg() -> "cronyfg"
+            container.isWfgNative() -> "wfg-native"
+            container.isLsfgNative() -> "lsfg-native"
+            else -> "cronyfg"
+        })
+    }
     var multiplier by remember { mutableStateOf(activity.getLastFgMult()) }
     var flowScale by remember { mutableFloatStateOf(container.getFrameGenFlowScale()) }
     var quality by remember { mutableStateOf(container.getFrameGenQuality()) }
@@ -289,9 +296,19 @@ fun XPanelFrameGen(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
             }
             GameSectionTitle("Engine")
             GameChipGroup(
-                options = listOf("CronyFG", "LSFG"),
-                selectedIndex = if (engine == "cronyfg") 0 else 1,
-                onSelect = { engine = if (it == 0) "cronyfg" else "lsfg-native" }
+                options = listOf("CronyFG", "LSFG", "WFG"),
+                selectedIndex = when (engine) {
+                    "cronyfg" -> 0
+                    "wfg-native" -> 2
+                    else -> 1
+                },
+                onSelect = {
+                    engine = when (it) {
+                        0 -> "cronyfg"
+                        2 -> "wfg-native"
+                        else -> "lsfg-native"
+                    }
+                }
             )
             if (engine == "lsfg-native" && !lsfgDllAvailable) {
                 Text(stringResource(R.string.lsfg_not_in_library), color = glassDescColor(), fontSize = 11.sp)
@@ -323,7 +340,7 @@ fun XPanelFrameGen(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
                     selectedIndex = quality.coerceIn(0, 5),
                     onSelect = { quality = it }
                 )
-            } else {
+            } else if (engine == "lsfg-native") {
                 // LSFG по-прежнему использует float-слайдер flowScale.
                 GameSliderRow(
                     label = stringResource(R.string.lsfg_flow_scale),

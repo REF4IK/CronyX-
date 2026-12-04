@@ -661,7 +661,15 @@ fun FrameGenerationDialogCompose(
     val ctx = LocalContext.current
     val container = activity.getContainer() ?: return
     val lsfgDllAvailable = remember { com.winlator.cmod.core.LsfgNative.isDllAvailable(activity) }
-    var engine by remember { mutableStateOf(if (container.isCronyfg() || !container.isLsfgNative()) "cronyfg" else "lsfg-native") }
+    var engine by remember {
+        mutableStateOf(
+            when {
+                container.isWfgNative() -> "wfg-native"
+                container.isCronyfg() || !container.isLsfgNative() -> "cronyfg"
+                else -> "lsfg-native"
+            }
+        )
+    }
 
     var multiplier by remember { mutableStateOf(activity.getLastFgMult()) }
     var flowScale by remember { mutableFloatStateOf(container.getFrameGenFlowScale()) }
@@ -733,7 +741,7 @@ fun FrameGenerationDialogCompose(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    listOf("cronyfg", "lsfg-native").forEachIndexed { idx, value ->
+                    listOf("cronyfg", "lsfg-native", "wfg-native").forEachIndexed { idx, value ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -743,7 +751,13 @@ fun FrameGenerationDialogCompose(
                         ) {
                             RadioButton(selected = engine == value, onClick = null)
                             Spacer(Modifier.width(4.dp))
-                            Text(if (idx == 0) "CronyFG" else "LSFG")
+                            Text(
+                                when (idx) {
+                                    0 -> "CronyFG"
+                                    1 -> "LSFG"
+                                    else -> "WFG"
+                                }
+                            )
                         }
                     }
                 }
