@@ -3613,7 +3613,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
 
-        String wincomponents = shortcut != null ? shortcut.getExtra("wincomponents", container.getWinComponents()) : container.getWinComponents();
+        String wincomponents = getWinComponentsForCurrentShortcut();
 
         if (!wincomponents.equals(container.getExtra("wincomponents"))) {
 
@@ -7036,6 +7036,19 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
 
+    private String getWinComponentsForCurrentShortcut() {
+        String containerWinComponents = container.getWinComponents();
+        if (shortcut == null) return containerWinComponents;
+
+        String shortcutWinComponents = shortcut.getExtra("wincomponents");
+        if (shortcutWinComponents.isEmpty()) return containerWinComponents;
+
+        KeyValueSet mergedComponents = new KeyValueSet(containerWinComponents);
+        for (String[] component : new KeyValueSet(shortcutWinComponents))
+            mergedComponents.put(component[0], component[1]);
+        return mergedComponents.toString();
+    }
+
     private void extractWinComponentFiles() {
 
         Log.d("XServerDisplayActivity", "Extracting WinComponents");
@@ -7053,18 +7066,19 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             JSONObject wincomponentsJSONObject = new JSONObject(FileUtils.readString(this, "wincomponents/wincomponents.json"));
 
             ArrayList<String> dlls = new ArrayList<>();
+            ArrayList<String> vcrun2022Dlls = new ArrayList<>();
 
-            String wincomponents = shortcut != null ? shortcut.getExtra("wincomponents", container.getWinComponents()) : container.getWinComponents();
+            String wincomponents = getWinComponentsForCurrentShortcut();
 
 
 
-            Iterator<String[]> oldWinComponentsIter = new KeyValueSet(container.getExtra("wincomponents", Container.FALLBACK_WINCOMPONENTS)).iterator();
+            KeyValueSet oldWinComponents = new KeyValueSet(container.getExtra("wincomponents", Container.FALLBACK_WINCOMPONENTS));
 
 
 
             for (String[] wincomponent : new KeyValueSet(wincomponents)) {
 
-                if (wincomponent[1].equals(oldWinComponentsIter.next()[1]) && !firstTimeBoot) continue;
+                if (wincomponent[1].equals(oldWinComponents.get(wincomponent[0])) && !firstTimeBoot) continue;
 
                 String identifier = wincomponent[0];
 
@@ -7092,7 +7106,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
                         String dlname = dlnames.getString(i);
 
-                        dlls.add(!dlname.endsWith(".exe") ? dlname+".dll" : dlname);
+                        String dll = !dlname.endsWith(".exe") ? dlname+".dll" : dlname;
+                        dlls.add(dll);
+                        if (identifier.equals("vcrun2022")) vcrun2022Dlls.add(dll);
 
                     }
 
@@ -7108,7 +7124,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
 
-            if (!dlls.isEmpty()) restoreOriginalDllFiles(dlls.toArray(new String[0]));
+            if (!dlls.isEmpty()) restoreOriginalDllFiles(dlls.toArray(new String[0]), vcrun2022Dlls);
 
         }
 
@@ -7121,6 +7137,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
     private void restoreOriginalDllFiles(final String... dlls) {
+        restoreOriginalDllFiles(dlls, new ArrayList<>());
+    }
+
+    private void restoreOriginalDllFiles(final String[] dlls, final ArrayList<String> removeIfMissing) {
 
         File rootDir = imageFs.getRootDir();
 
@@ -7132,17 +7152,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
 
-        if (wineInfo.isArm64EC())
-
-            system32dlls = new File(imageFs.getWinePath() + "/lib/wine/aarch64-windows");
-
-        else
-
-            system32dlls = new File(imageFs.getWinePath() + "/lib/wine/x86_64-windows");
-
-
-
-        syswow64dlls = new File(imageFs.getWinePath() + "/lib/wine/i386-windows");
+        if (wineInfo.isWin64()) {
+            system32dlls = new File(imageFs.getWinePath() + "/lib/wine/" +
+                    (wineInfo.isArm64EC() ? "aarch64-windows" : "x86_64-windows"));
+            syswow64dlls = new File(imageFs.getWinePath() + "/lib/wine/i386-windows");
+        } else {
+            system32dlls = new File(imageFs.getWinePath() + "/lib/wine/i386-windows");
+        }
 
 
 
@@ -7154,13 +7170,16 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
             File dstFile = new File(windowsDir, "system32/" + dll);
 
-            FileUtils.copy(srcFile, dstFile);
+            if (srcFile.isFile()) FileUtils.copy(srcFile, dstFile);
+            else if (removeIfMissing.contains(dll)) dstFile.delete();
 
-            srcFile = new File(syswow64dlls, dll);
+            if (syswow64dlls != null) {
+                srcFile = new File(syswow64dlls, dll);
+                dstFile = new File(windowsDir, "syswow64/" + dll);
 
-            dstFile = new File(windowsDir, "syswow64/" + dll);
-
-            FileUtils.copy(srcFile, dstFile);
+                if (srcFile.isFile()) FileUtils.copy(srcFile, dstFile);
+                else if (removeIfMissing.contains(dll)) dstFile.delete();
+            }
 
         }
 

@@ -159,7 +159,29 @@ public abstract class WineUtils {
     }
 
     public static void setWinComponentRegistryKeys(File systemRegFile, String identifier, boolean useNative, Context context) {
-        if (identifier.equals("directsound")) {
+        if (identifier.equals("vcrun2022")) {
+            try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemRegFile)) {
+                final String keyRoot = "Software\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\";
+                String[] runtimeKeys = {
+                        keyRoot + "x86",
+                        "Software\\Wow6432Node\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x86",
+                        keyRoot + "x64"
+                };
+                for (String key : runtimeKeys) {
+                    if (useNative) {
+                        registryEditor.setStringValue(key, "Version", "v14.44.35211.0");
+                        registryEditor.setDwordValue(key, "Major", 14);
+                        registryEditor.setDwordValue(key, "Minor", 44);
+                        registryEditor.setDwordValue(key, "Bld", 35211);
+                        registryEditor.setDwordValue(key, "Rbld", 0);
+                        registryEditor.setDwordValue(key, "Installed", 1);
+                    } else {
+                        registryEditor.removeKey(key);
+                    }
+                }
+            }
+        }
+        else if (identifier.equals("directsound")) {
             try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemRegFile)) {
                 final String key64 = "Software\\Classes\\CLSID\\{083863F1-70DE-11D0-BD40-00A0C911CE86}\\Instance\\{E30629D1-27E5-11CE-875D-00608CB78066}";
                 final String key32 = "Software\\Classes\\Wow6432Node\\CLSID\\{083863F1-70DE-11D0-BD40-00A0C911CE86}\\Instance\\{E30629D1-27E5-11CE-875D-00608CB78066}";

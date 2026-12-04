@@ -1147,6 +1147,7 @@
     <string name="variable_already_exists">Variable already exists</string>
     <string name="variable_name">Variable Name</string>
     <string name="vcrun2010">Visual C++ 2010</string>
+    <string name="vcrun2022">Visual C++ 2015–2022</string>
     <string name="version">Version</string>
     <string name="version_code">Version Code</string>
     <string name="version_format">Р вЂ™Р ВµРЎР‚РЎРѓР С‘РЎРЏ: %1$s</string>

@@ -609,7 +609,7 @@ fun WinComponentsTab(
     val ctx = LocalContext.current
     val kv = remember(winComponents) { KeyValueSet(winComponents) }
     val directXComponents = listOf("direct3d", "directsound", "directmusic", "directshow", "directplay")
-    val generalComponents = listOf("xaudio", "vcrun2010", "opengl")
+    val generalComponents = listOf("xaudio", "vcrun2010", "vcrun2022", "opengl")
     val options = listOf("Builtin (Wine)", "Native (Windows)")
 
     Column(

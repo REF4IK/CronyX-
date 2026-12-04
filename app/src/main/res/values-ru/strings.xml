@@ -1061,6 +1061,7 @@
     <string name="variable_already_exists">Переменная уже существует</string>
     <string name="variable_name">Имя переменной</string>
     <string name="vcrun2010">Visual C++ 2010</string>
+    <string name="vcrun2022">Visual C++ 2015–2022</string>
     <string name="version">Версия</string>
     <string name="version_code">Код версии</string>
     <string name="version_format">Версия: %1$s</string>
