@@ -679,6 +679,7 @@ fun XPanelFps(onDismiss: () -> Unit, onConfigChanged: () -> Unit) {
             GameCheckRow(stringResource(R.string.fps_counter_show_gpu), showGpu) { showGpu = it }
             GameCheckRow(stringResource(R.string.fps_counter_show_gpu_load), showGpuLoad) { showGpuLoad = it }
             GameCheckRow(stringResource(R.string.fps_counter_show_gpu_temp), showGpuTemp) { showGpuTemp = it }
+            GameCheckRow(stringResource(R.string.fps_counter_show_cpu_load), showCpuLoad) { showCpuLoad = it }
             GameCheckRow(stringResource(R.string.fps_counter_show_cpu_temp), showCpuTemp) { showCpuTemp = it }
             GameCheckRow(stringResource(R.string.fps_counter_show_renderer), showRenderer) { showRenderer = it }
             GameCheckRow(stringResource(R.string.fps_counter_show_neuralscale), showNeuralScale) { showNeuralScale = it }
@@ -701,7 +702,8 @@ fun XPanelFps(onDismiss: () -> Unit, onConfigChanged: () -> Unit) {
                 stringResource(R.string.fps_counter_style_glass),
                 stringResource(R.string.fps_counter_style_winlator_ludashi),
                 stringResource(R.string.fps_counter_style_gamenative),
-                stringResource(R.string.fps_counter_style_mangohud)
+                stringResource(R.string.fps_counter_style_mangohud),
+                stringResource(R.string.fps_counter_style_gamehub)
             )
             GameChipGroup(styles, counterStyle.coerceIn(styles.indices), { counterStyle = it })
             GameSwitchRow(stringResource(R.string.fps_counter_white_fonts), whiteFonts) { whiteFonts = it }

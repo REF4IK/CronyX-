@@ -167,7 +167,8 @@ public class FpsCounterDialog {
                 context.getString(R.string.fps_counter_style_glass),
                 context.getString(R.string.fps_counter_style_winlator_ludashi),
                 context.getString(R.string.fps_counter_style_gamenative),
-                context.getString(R.string.fps_counter_style_mangohud)
+                context.getString(R.string.fps_counter_style_mangohud),
+                context.getString(R.string.fps_counter_style_gamehub)
             };
             ArrayAdapter<String> adapter = new ArrayAdapter<>(
                 context,

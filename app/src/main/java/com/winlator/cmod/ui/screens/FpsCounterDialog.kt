@@ -165,6 +165,7 @@ fun FpsCounterSettingsDialog(
                         stringResource(R.string.fps_counter_show_gpu) to showGpu,
                         stringResource(R.string.fps_counter_show_gpu_load) to showGpuLoad,
                         stringResource(R.string.fps_counter_show_gpu_temp) to showGpuTemp,
+                        stringResource(R.string.fps_counter_show_cpu_load) to showCpuLoad,
                         stringResource(R.string.fps_counter_show_cpu_temp) to showCpuTemp,
                         stringResource(R.string.fps_counter_show_renderer) to showRenderer,
                         stringResource(R.string.fps_counter_show_frame_time_graph) to showFrameTimeGraph,
@@ -197,6 +198,7 @@ fun FpsCounterSettingsDialog(
                                             ctx.getString(R.string.fps_counter_show_gpu) -> showGpu = newVal
                                             ctx.getString(R.string.fps_counter_show_gpu_load) -> showGpuLoad = newVal
                                             ctx.getString(R.string.fps_counter_show_gpu_temp) -> showGpuTemp = newVal
+                                            ctx.getString(R.string.fps_counter_show_cpu_load) -> showCpuLoad = newVal
                                             ctx.getString(R.string.fps_counter_show_cpu_temp) -> showCpuTemp = newVal
                                             ctx.getString(R.string.fps_counter_show_renderer) -> showRenderer = newVal
                                             ctx.getString(R.string.fps_counter_show_frame_time_graph) -> showFrameTimeGraph = newVal
@@ -457,7 +459,8 @@ private fun FpsStyleSelectionRow(
         stringResource(R.string.fps_counter_style_glass),
         stringResource(R.string.fps_counter_style_winlator_ludashi),
         stringResource(R.string.fps_counter_style_gamenative),
-        stringResource(R.string.fps_counter_style_mangohud)
+        stringResource(R.string.fps_counter_style_mangohud),
+        stringResource(R.string.fps_counter_style_gamehub)
     )
     Column(
         modifier = Modifier

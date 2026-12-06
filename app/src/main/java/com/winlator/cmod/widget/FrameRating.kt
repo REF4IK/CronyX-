@@ -63,6 +63,7 @@ class FrameRating @JvmOverloads constructor(
         private const val TARGET_60_FPS_MS = 16.67f
         private const val TARGET_30_FPS_MS = 33.33f
         private const val DEFAULT_SAMPLE_COUNT = 40
+        private const val GAMEHUB_SAMPLE_COUNT = 60
 
         // Native LSFG presented fps (real + generated). Global so it survives
         // HUD recreation and reset(); only the stats readout owns it (0 on stop).
@@ -107,6 +108,7 @@ class FrameRating @JvmOverloads constructor(
     private var gpuFreqState by mutableStateOf("")
     private var batteryPercentState by mutableStateOf("")
     private var ramUsedGiBState by mutableStateOf("")
+    private var ramPercentState by mutableStateOf("")
     private var cpuCoreLoadStates by mutableStateOf(emptyList<Float>())
     private var cpuCoreFreqStates by mutableStateOf(emptyList<Int>())
     private var neuralScaleMetrics by mutableStateOf(emptyList<NeuralScaleMetric>())
@@ -116,6 +118,9 @@ class FrameRating @JvmOverloads constructor(
         repeat(DEFAULT_SAMPLE_COUNT) { add(TARGET_60_FPS_MS) }
     }
     private var nextIndex = 0
+    // Последние 60 интервалов кадров; старые стили используют свой прежний буфер.
+    private val gameHubFrameTimeSamples = mutableStateListOf<Float>()
+    private var gameHubNextIndex by mutableIntStateOf(0)
 
     // Configuration states
     private var isHorizontalLayout by mutableStateOf(false)
@@ -238,6 +243,7 @@ class FrameRating @JvmOverloads constructor(
             FpsCounterConfig.STYLE_WINLATOR_LUDASHI -> FrameRatingWinlatorLudashi(activeModules)
             FpsCounterConfig.STYLE_GAMENATIVE -> FrameRatingGameNative(activeModules)
             FpsCounterConfig.STYLE_MANGOHUD -> FrameRatingMangoHud()
+            FpsCounterConfig.STYLE_GAMEHUB -> FrameRatingGameHub()
             else -> FrameRatingClassic(activeModules, bgColor, strokeColor)
         }
     }
@@ -610,6 +616,54 @@ class FrameRating @JvmOverloads constructor(
             FpsCounterConfig.Module.NEURALSCALE -> 7
             FpsCounterConfig.Module.FRAME_TIME_GRAPH -> 8
         }
+    }
+
+    @Composable
+    private fun FrameRatingGameHub() {
+        val apiColor = ComposeColor(0xFFE65393)
+        val gpuColor = ComposeColor(0xFF45CF68)
+        val cpuColor = ComposeColor(0xFFE2B83E)
+        val ramColor = ComposeColor(0xFF42BAE8)
+        val powerColor = ComposeColor(0xFFB783DC)
+        val temperatureColor = ComposeColor(0xFFED5462)
+        val fpsColor = ComposeColor(0xFFD3E44B)
+        val russian = context.resources.configuration.locales[0].language == "ru"
+        val metrics = buildList {
+            fun metric(visible: Boolean, label: String, value: String, color: ComposeColor) {
+                val text = value.trim()
+                if (visible && text.isNotEmpty() &&
+                    !text.startsWith("unknown", ignoreCase = true) &&
+                    text.lowercase(Locale.ROOT) !in setOf("n/a", "--", "—", "-", "null")) {
+                    add(GameHubMetric(label, text, color))
+                }
+            }
+            metric(showRenderer, "", rendererState, apiColor)
+            // GPU и API окрашены целиком; остальные сегменты — цветная метка и серое значение.
+            metric(showGpu, "", gpuState, apiColor)
+            metric(showGpuLoad, "GPU", gpuLoadState, gpuColor)
+            metric(showCpuLoad, "CPU", cpuLoadState, cpuColor)
+            metric(showRam, "RAM", ramPercentState, ramColor)
+            val power = batteryVoltageState.removeSuffix("W").toFloatOrNull()?.takeIf { it.isFinite() && it >= 0f }
+            metric(showBatteryVoltage, if (russian) "Пит." else "PWR",
+                power?.let { String.format(Locale.ENGLISH, "%.1fW", it) }.orEmpty(), powerColor)
+            val cpuTemp = cpuTempState.removeSuffix("C").removeSuffix("°").toFloatOrNull()?.takeIf { it.isFinite() }
+            metric(showCpuTemp, if (russian) "ЦП" else "CPU",
+                cpuTemp?.let { String.format(Locale.ENGLISH, "%.1f°C", it) }.orEmpty(), temperatureColor)
+            val batteryTemp = batteryTempState.removeSuffix("C").removeSuffix("°").toFloatOrNull()?.takeIf { it.isFinite() }
+            metric(showBatteryTemp, if (russian) "Батарея" else "Battery",
+                batteryTemp?.let { String.format(Locale.ENGLISH, "%.1f°C", it) }.orEmpty(), temperatureColor)
+            metric(showFps, "FPS", fpsState, fpsColor)
+        }
+        GameHubFpsOverlay(
+            metrics = metrics,
+            frameTimeHistory = gameHubFrameTimeSamples,
+            historyStartIndex = { gameHubNextIndex },
+            horizontalLayout = isHorizontalLayout,
+            showGraph = showFrameTimeGraph,
+            backgroundOpacity = backgroundOpacity,
+            whiteFonts = whiteFonts,
+            modifier = Modifier.widthIn(max = maxHudWidth()),
+        )
     }
 
     // ── MangoHud ──
@@ -1333,6 +1387,15 @@ class FrameRating @JvmOverloads constructor(
         return String.format(Locale.ENGLISH, "%.1f", usedGiB)
     }
 
+    private fun getUsedRamPercent(): String {
+        val manager = activityManager ?: return ""
+        val memoryInfo = ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(memoryInfo)
+        if (memoryInfo.totalMem <= 0L) return ""
+        val percent = (memoryInfo.totalMem - memoryInfo.availMem) * 100.0 / memoryInfo.totalMem
+        return "${Math.round(percent.coerceIn(0.0, 100.0))}%"
+    }
+
     fun reset() {
         Log.d(TAG, "Resetting FrameRating")
         renderer = null
@@ -1344,6 +1407,8 @@ class FrameRating @JvmOverloads constructor(
         samples.clear()
         repeat(DEFAULT_SAMPLE_COUNT) { samples.add(TARGET_60_FPS_MS) }
         nextIndex = 0
+        gameHubFrameTimeSamples.clear()
+        gameHubNextIndex = 0
     }
 
     fun setRenderer(renderer: String?) {
@@ -1425,6 +1490,8 @@ class FrameRating @JvmOverloads constructor(
     }
 
     fun updateModuleVisibility() {
+        val wasGameHub = counterStyle == FpsCounterConfig.STYLE_GAMEHUB
+        val graphWasVisible = showFrameTimeGraph
         showFps = config.isModuleVisible(FpsCounterConfig.Module.FPS)
         showRenderer = config.isModuleVisible(FpsCounterConfig.Module.RENDERER)
         showGpu = config.isModuleVisible(FpsCounterConfig.Module.GPU)
@@ -1441,6 +1508,11 @@ class FrameRating @JvmOverloads constructor(
         showBatteryLevel = config.isModuleVisible(FpsCounterConfig.Module.BATTERY_LEVEL)
         showNeuralScale = config.isModuleVisible(FpsCounterConfig.Module.NEURALSCALE)
         counterStyle = config.counterStyle
+        if (counterStyle == FpsCounterConfig.STYLE_GAMEHUB &&
+            (!wasGameHub || graphWasVisible != showFrameTimeGraph)) {
+            gameHubFrameTimeSamples.clear()
+            gameHubNextIndex = 0
+        }
         whiteFonts = config.isWhiteFonts()
         updateBackgroundOpacity()
         updateScaleAndTextSize()
@@ -1562,6 +1634,14 @@ class FrameRating @JvmOverloads constructor(
             val clamped = Math.max(0f, Math.min(MAX_FRAME_TIME_MS, frameTimeMs))
             samples[nextIndex] = clamped
             nextIndex = (nextIndex + 1) % samples.size
+            if (counterStyle == FpsCounterConfig.STYLE_GAMEHUB) {
+                if (gameHubFrameTimeSamples.size < GAMEHUB_SAMPLE_COUNT) {
+                    gameHubFrameTimeSamples.add(frameTimeMs)
+                } else {
+                    gameHubFrameTimeSamples[gameHubNextIndex] = frameTimeMs
+                    gameHubNextIndex = (gameHubNextIndex + 1) % GAMEHUB_SAMPLE_COUNT
+                }
+            }
         }
         lastFrameTimestampNs = frameTimestampNs
 
@@ -1621,6 +1701,7 @@ class FrameRating @JvmOverloads constructor(
         if (config.isModuleVisible(FpsCounterConfig.Module.RAM)) {
             ramState = "${getUsedRAM()} / $totalRAM"
             ramUsedGiBState = getUsedRamGiB()
+            if (counterStyle == FpsCounterConfig.STYLE_GAMEHUB) ramPercentState = getUsedRamPercent()
         }
         if (config.isModuleVisible(FpsCounterConfig.Module.CPU_LOAD)) {
             cpuLoadState = sensorReader.cpuLoad

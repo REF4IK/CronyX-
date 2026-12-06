@@ -12,6 +12,7 @@ public class FpsCounterConfig {
     public static final int STYLE_WINLATOR_LUDASHI = 4;
     public static final int STYLE_GAMENATIVE = 5;
     public static final int STYLE_MANGOHUD = 6;
+    public static final int STYLE_GAMEHUB = 7;
 
     private static final String PREFS_NAME = "fps_counter_config";
     private static final String KEY_ENABLED = "fps_counter_enabled";
