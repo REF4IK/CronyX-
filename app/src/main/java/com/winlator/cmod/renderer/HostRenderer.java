@@ -11,7 +11,9 @@ public interface HostRenderer {
     void forceCleanup();
     void setCursorVisible(boolean visible);
     boolean isCursorVisible();
-    default void setUnviewableWMClasses(String wmClasses) {}
+    default void setUnviewableWMClasses(String wmClasses) {
+        setUnviewableWMClasses(wmClasses != null ? wmClasses.split(";") : (String[]) null);
+    }
     default void setUnviewableWMClasses(String... wmClasses) {}
     default void setFilterMode(int mode) {}
     default void setMagnifierZoom(float zoom) {}

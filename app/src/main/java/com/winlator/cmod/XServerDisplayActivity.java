@@ -1486,35 +1486,40 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         boolean[] winStarted = {false};
 
+        final boolean fileManagerLaunch = shortcut != null && "wfm.exe".equalsIgnoreCase(getExecutable());
+
         final java.util.function.Predicate<Window> isGameWindow = window -> {
+            if (shortcut == null) return window.isApplicationWindow();
+
+            String windowClass = window.getClassName().toLowerCase(java.util.Locale.ROOT);
+
+            String windowTitle = window.getName().toLowerCase(java.util.Locale.ROOT);
+
+            // Hidden Wine shell windows do not count as the game for the HUD.
+            if (window == xServer.windowManager.rootWindow || window.isDesktopWindow()
+                    || windowClass.contains("explorer")
+                    || (!fileManagerLaunch && windowClass.contains("wfm"))
+                    || windowTitle.contains("wine desktop")
+                    || windowTitle.contains("program manager")) return false;
+
             if (!steamLaunch) return window.isApplicationWindow();
-
-            String windowClass = window.getClassName().toLowerCase();
-
-            String windowTitle = window.getName().toLowerCase();
 
             boolean relaxed = window != xServer.windowManager.rootWindow && window.isRenderable()
                     && window.getWidth() >= 320 && window.getHeight() >= 200
                     && (!windowClass.isEmpty() || !windowTitle.isEmpty());
 
             return (window.isApplicationWindow() || relaxed)
-                    && !window.isDesktopWindow()
-                    && !windowClass.contains("explorer")
                     && !windowClass.equals("steam")
                     && !windowClass.contains("steam.exe")
                     && !windowClass.contains("steamwebhelper")
-                    && !windowTitle.contains("wine desktop")
-                    && !windowTitle.contains("program manager")
                     && !windowTitle.equals("steam")
                     && !windowTitle.startsWith("steam ");
         };
 
-        final Runnable revealGame = () -> {
+        final Runnable revealXServer = () -> {
             xServerView.getRenderer().setCursorVisible(true);
             preloaderDialog.closeOnUiThread();
             winStarted[0] = true;
-            appWindowStarted = true;
-            updateFpsCounterVisibility();
         };
 
         // Add the OnWindowModificationListener for dynamic workarounds
@@ -1525,9 +1530,17 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
             public void onUpdateWindowContent(Window window) {
 
-                if (!winStarted[0] && isGameWindow.test(window)) {
-                    if (steamLaunch) Log.d("SteamBoot", "Game window drawn: " + window.getClassName() + " / " + window.getName());
-                    revealGame.run();
+                boolean gameWindow = !appWindowStarted && isGameWindow.test(window);
+
+                // Like Ludashi, unlock XServer on the first app content, even the hidden shell.
+                if (!winStarted[0] && (window.isApplicationWindow() || gameWindow)) {
+                    if (steamLaunch) Log.d("SteamBoot", "XServer startup window drawn: " + window.getClassName() + " / " + window.getName());
+                    revealXServer.run();
+                }
+
+                if (gameWindow) {
+                    appWindowStarted = true;
+                    updateFpsCounterVisibility();
                 }
 
                     
@@ -1557,14 +1570,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             @Override
 
             public void onMapWindow(Window window) {
-
-                if (steamLaunch && !winStarted[0] && isGameWindow.test(window)) {
-
-                    Log.d("SteamBoot", "Game window mapped: " + window.getClassName() + " / " + window.getName());
-
-                    revealGame.run();
-
-                }
 
                 // Log the class name of the mapped window
 

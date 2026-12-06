@@ -42,8 +42,7 @@ internal data class GameHubMetric(val label: String, val value: String, val colo
 @Composable
 internal fun GameHubFpsOverlay(
     metrics: List<GameHubMetric>,
-    frameTimeHistory: List<Float>,
-    historyStartIndex: () -> Int,
+    frameTimeHistory: () -> List<Float>,
     horizontalLayout: Boolean,
     showGraph: Boolean,
     backgroundOpacity: Int,
@@ -71,13 +70,13 @@ internal fun GameHubFpsOverlay(
                     }
                     if (showGraph) {
                         if (metrics.isNotEmpty()) GameHubSeparator()
-                        GameHubFrameTimeGraph(frameTimeHistory, historyStartIndex)
+                        GameHubFrameTimeGraph(frameTimeHistory)
                     }
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     metrics.forEach { metric -> GameHubMetricText(metric, whiteFonts) }
-                    if (showGraph) GameHubFrameTimeGraph(frameTimeHistory, historyStartIndex)
+                    if (showGraph) GameHubFrameTimeGraph(frameTimeHistory)
                 }
             }
         }) { measurables, constraints ->
@@ -130,22 +129,22 @@ private fun GameHubSeparator() {
 }
 
 @Composable
-private fun GameHubFrameTimeGraph(frameTimeHistory: List<Float>, historyStartIndex: () -> Int) {
+private fun GameHubFrameTimeGraph(frameTimeHistory: () -> List<Float>) {
     Canvas(Modifier.size(width = 68.dp, height = 16.dp)) {
-        val count = frameTimeHistory.size
+        // Один неизменяемый снимок на всю отрисовку, включая maxOrNull и чтение точек.
+        val samples = frameTimeHistory()
+        val count = samples.size
         if (count < 2) return@Canvas
 
         val lineWidth = 1.5.dp.toPx()
         val inset = lineWidth / 2
         val graphWidth = (size.width - lineWidth).coerceAtLeast(0f)
         val graphHeight = (size.height - lineWidth).coerceAtLeast(0f)
-        val ceiling = maxOf(50f, frameTimeHistory.maxOrNull() ?: 50f) * 1.1f
+        val ceiling = maxOf(50f, samples.maxOrNull() ?: 50f) * 1.1f
         val step = graphWidth / (count - 1)
-        // Чтение индекса внутри Canvas обновляет только график, без пересборки текста на каждый кадр.
-        val start = historyStartIndex()
         val path = Path()
         repeat(count) { index ->
-            val frameTimeMs = frameTimeHistory[(start + index) % count]
+            val frameTimeMs = samples[index]
             val point = Offset(
                 x = inset + index * step,
                 y = inset + graphHeight * (1f - (frameTimeMs / ceiling).coerceIn(0f, 1f)),

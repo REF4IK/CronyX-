@@ -956,6 +956,14 @@ public class InputControlsView extends View {
         else if (CustomIconManager.isCustomIcon(id)) {
             icon = customIconManager.loadIcon(id);
         }
+        // Built-in icons keep the IDs stored in existing control profiles.
+        else if (id > 0) {
+            try (InputStream stream = getContext().getAssets().open("inputcontrols/icons/" + id + ".png")) {
+                icon = BitmapFactory.decodeStream(stream);
+            } catch (IOException e) {
+                Log.e("InputControlsView", "Failed to load built-in icon: " + id, e);
+            }
+        }
 
         if (icon != null) {
             iconCache.put(id, icon);

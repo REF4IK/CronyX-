@@ -119,8 +119,7 @@ class FrameRating @JvmOverloads constructor(
     }
     private var nextIndex = 0
     // Последние 60 интервалов кадров; старые стили используют свой прежний буфер.
-    private val gameHubFrameTimeSamples = mutableStateListOf<Float>()
-    private var gameHubNextIndex by mutableIntStateOf(0)
+    private val gameHubFrameTimeHistory = GameHubFrameTimeHistory(GAMEHUB_SAMPLE_COUNT)
 
     // Configuration states
     private var isHorizontalLayout by mutableStateOf(false)
@@ -656,8 +655,7 @@ class FrameRating @JvmOverloads constructor(
         }
         GameHubFpsOverlay(
             metrics = metrics,
-            frameTimeHistory = gameHubFrameTimeSamples,
-            historyStartIndex = { gameHubNextIndex },
+            frameTimeHistory = { gameHubFrameTimeHistory.snapshot() },
             horizontalLayout = isHorizontalLayout,
             showGraph = showFrameTimeGraph,
             backgroundOpacity = backgroundOpacity,
@@ -1407,8 +1405,7 @@ class FrameRating @JvmOverloads constructor(
         samples.clear()
         repeat(DEFAULT_SAMPLE_COUNT) { samples.add(TARGET_60_FPS_MS) }
         nextIndex = 0
-        gameHubFrameTimeSamples.clear()
-        gameHubNextIndex = 0
+        gameHubFrameTimeHistory.clear()
     }
 
     fun setRenderer(renderer: String?) {
@@ -1510,8 +1507,7 @@ class FrameRating @JvmOverloads constructor(
         counterStyle = config.counterStyle
         if (counterStyle == FpsCounterConfig.STYLE_GAMEHUB &&
             (!wasGameHub || graphWasVisible != showFrameTimeGraph)) {
-            gameHubFrameTimeSamples.clear()
-            gameHubNextIndex = 0
+            gameHubFrameTimeHistory.clear()
         }
         whiteFonts = config.isWhiteFonts()
         updateBackgroundOpacity()
@@ -1635,12 +1631,7 @@ class FrameRating @JvmOverloads constructor(
             samples[nextIndex] = clamped
             nextIndex = (nextIndex + 1) % samples.size
             if (counterStyle == FpsCounterConfig.STYLE_GAMEHUB) {
-                if (gameHubFrameTimeSamples.size < GAMEHUB_SAMPLE_COUNT) {
-                    gameHubFrameTimeSamples.add(frameTimeMs)
-                } else {
-                    gameHubFrameTimeSamples[gameHubNextIndex] = frameTimeMs
-                    gameHubNextIndex = (gameHubNextIndex + 1) % GAMEHUB_SAMPLE_COUNT
-                }
+                gameHubFrameTimeHistory.add(frameTimeMs)
             }
         }
         lastFrameTimestampNs = frameTimestampNs
