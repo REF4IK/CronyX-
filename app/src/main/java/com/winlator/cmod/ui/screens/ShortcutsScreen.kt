@@ -3,8 +3,6 @@ package com.winlator.cmod.ui.screens
 import com.winlator.cmod.ui.components.GlassSurface
 
 import com.winlator.cmod.ui.components.glassBadgeFill
-import com.winlator.cmod.ui.components.glassAccent
-import com.winlator.cmod.ui.components.glassIsDark
 import com.winlator.cmod.ui.components.GlassSolidPill
 import androidx.compose.foundation.shape.CircleShape
 import com.winlator.cmod.ui.components.GlassChip
@@ -1399,6 +1397,7 @@ fun SteamInfoDialog(
 
     var activeFullScreenScreenshotIndex by remember { mutableStateOf<Int?>(null) }
     var activeTrailerUrl by remember { mutableStateOf<String?>(null) }
+    var showGameActions by remember(shortcut) { mutableStateOf(false) }
 
     val scrollState = rememberScrollState()
 
@@ -1527,6 +1526,7 @@ fun SteamInfoDialog(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
@@ -1534,7 +1534,8 @@ fun SteamInfoDialog(
         Column(modifier = Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .fillMaxWidth()
+                        .weight(1f)
                         .verticalScroll(scrollState)
                 ) {
                     Box(
@@ -1655,112 +1656,9 @@ fun SteamInfoDialog(
 
                     Column(
                         modifier = Modifier
-                            .padding(16.dp)
-                            .navigationBarsPadding(),
+                            .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        GlassSolidPill(
-                            onClick = {
-                                onDismiss()
-                                runShortcut(ctx, shortcut)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    Icons.Filled.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = if (isRussian) "ИГРАТЬ" else "PLAY",
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.2.sp
-                                )
-                            }
-                        }
-
-                        GlassSurface(modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(6.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
-                                    ActionGridItem(
-                                        icon = Icons.Filled.Settings,
-                                        label = if (isRussian) "Настройки" else "Settings",
-                                        onClick = onOpenSettings,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    ActionGridItem(
-                                        icon = Icons.Filled.AddToHomeScreen,
-                                        label = if (isRussian) "На экран" else "Add Shortcut",
-                                        onClick = {
-                                            if (shortcut.getExtra("uuid").isEmpty()) shortcut.genUUID()
-                                            addShortcutToHomeScreen(ctx, shortcut)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    ActionGridItem(
-                                        icon = Icons.Filled.ContentCopy,
-                                        label = if (isRussian) "Клон" else "Clone",
-                                        onClick = onCloneClick,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                Spacer(Modifier.height(4.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
-                                    ActionGridItem(
-                                        icon = Icons.Filled.Cloud,
-                                        label = if (isRussian) "Конфиги" else "Configs",
-                                        onClick = {
-                                            onSearchConfigs(shortcut)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    ActionGridItem(
-                                        icon = Icons.Filled.IosShare,
-                                        label = if (isRussian) "Экспорт" else "Export",
-                                        onClick = { exportShortcutToFrontend(ctx, shortcut) },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    ActionGridItem(
-                                        icon = Icons.Filled.Info,
-                                        label = if (isRussian) "Свойства" else "Properties",
-                                        onClick = onPropertiesClick,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    ActionGridItem(
-                                        icon = Icons.Filled.Delete,
-                                        label = if (isRussian) "Удалить" else "Delete",
-                                        iconTint = MaterialTheme.colorScheme.error,
-                                        onClick = {
-                                            val ok = shortcut.file?.delete() ?: false
-                                            if (ok) {
-                                                disableShortcutOnScreen(ctx, shortcut)
-                                                AppUtils.showToast(ctx, if (isRussian) "Ярлык удален" else "Shortcut removed")
-                                                onRefresh()
-                                                onDismiss()
-                                            } else {
-                                                AppUtils.showToast(ctx, if (isRussian) "Ошибка удаления" else "Failed to remove")
-                                            }
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-
                         if (isLoading) {
                             Box(
                                 modifier = Modifier
@@ -2120,7 +2018,7 @@ fun SteamInfoDialog(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(32.dp).navigationBarsPadding())
+                            Spacer(modifier = Modifier.height(32.dp))
                         } else {
                             Column(
                                 modifier = Modifier.fillMaxWidth().padding(24.dp),
@@ -2151,8 +2049,75 @@ fun SteamInfoDialog(
                         }
                     }
                 }
+                GameDetailBottomBar(
+                    isRussian = isRussian,
+                    onMore = { showGameActions = true },
+                    onPlay = {
+                        onDismiss()
+                        runShortcut(ctx, shortcut)
+                    },
+                )
             }
         }
+
+    if (showGameActions) {
+        GameActionsBottomSheet(
+            isRussian = isRussian,
+            onDismiss = { showGameActions = false },
+            actions = listOf(
+                GameMenuAction(
+                    icon = Icons.Filled.Settings,
+                    label = if (isRussian) "Настройки" else "Settings",
+                    onClick = onOpenSettings,
+                ),
+                GameMenuAction(
+                    icon = Icons.Filled.AddToHomeScreen,
+                    label = if (isRussian) "На экран" else "Add Shortcut",
+                    onClick = {
+                        if (shortcut.getExtra("uuid").isEmpty()) shortcut.genUUID()
+                        addShortcutToHomeScreen(ctx, shortcut)
+                    },
+                ),
+                GameMenuAction(
+                    icon = Icons.Filled.ContentCopy,
+                    label = if (isRussian) "Клон" else "Clone",
+                    onClick = onCloneClick,
+                ),
+                GameMenuAction(
+                    icon = Icons.Filled.Cloud,
+                    label = if (isRussian) "Конфиги" else "Configs",
+                    onClick = { onSearchConfigs(shortcut) },
+                ),
+                GameMenuAction(
+                    icon = Icons.Filled.IosShare,
+                    label = if (isRussian) "Экспорт" else "Export",
+                    onClick = { exportShortcutToFrontend(ctx, shortcut) },
+                ),
+                GameMenuAction(
+                    icon = Icons.Filled.Info,
+                    label = if (isRussian) "Свойства" else "Properties",
+                    onClick = onPropertiesClick,
+                ),
+                GameMenuAction(
+                    icon = Icons.Filled.Delete,
+                    label = if (isRussian) "Удалить" else "Delete",
+                    iconTint = MaterialTheme.colorScheme.error,
+                    onClick = {
+                        val ok = shortcut.file?.delete() ?: false
+                        if (ok) {
+                            disableShortcutOnScreen(ctx, shortcut)
+                            AppUtils.showToast(ctx, if (isRussian) "Ярлык удален" else "Shortcut removed")
+                            onRefresh()
+                            onDismiss()
+                        } else {
+                            AppUtils.showToast(ctx, if (isRussian) "Ошибка удаления" else "Failed to remove")
+                        }
+                    },
+                ),
+            ),
+        )
+    }
+    }
 
     activeFullScreenScreenshotIndex?.let { startIndex ->
         val pagerState = rememberPagerState(
@@ -2289,53 +2254,6 @@ fun SteamInfoDialog(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ActionGridItem(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    iconTint: Color = glassAccent()
-) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(GlassTokens.InnerRadius))
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        // Референс (photo_3 «Еще меню»): иконка в круглой плашке, подпись под ней.
-        Box(
-            modifier = Modifier
-                .size(58.dp)
-                .clip(CircleShape)
-                .background(
-                    if (glassIsDark()) Color.White.copy(alpha = 0.08f)
-                    else Color.Black.copy(alpha = 0.05f),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = iconTint,
-                modifier = Modifier.size(26.dp),
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = glassTitleColor(),
-            maxLines = 2,
-            textAlign = TextAlign.Center,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
