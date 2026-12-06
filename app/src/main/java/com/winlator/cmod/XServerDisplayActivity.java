@@ -1397,7 +1397,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         }
 
-        final boolean steamLaunch = shortcut != null && !shortcut.getExtra("steamAppId").isEmpty();
+        final boolean steamLaunch = SteamLaunch.isSteamShortcut(shortcut);
 
         if (steamLaunch) {
 
@@ -2091,8 +2091,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             try {
                 saveRuntimeSettingsToShortcut();
 
-                if (shortcut != null && "RealSteam".equals(shortcut.getExtra("steamLaunchMode"))
-                        && !shortcut.getExtra("steamAppId").isEmpty()) {
+                if (SteamLaunch.isSteamShortcut(shortcut) && "RealSteam".equals(shortcut.getExtra("steamLaunchMode"))) {
                     SteamCloud.awaitShutdown(this, shortcut);
                 }
 
@@ -2173,7 +2172,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         if (ownsSteamSessionPause) {
             ownsSteamSessionPause = false;
-            if (shortcut != null && !shortcut.getExtra("steamAppId").isEmpty()) {
+            if (SteamLaunch.isSteamShortcut(shortcut)) {
                 SteamSocial.closeGuest();
                 SteamAchievements.stop();
             }

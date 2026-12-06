@@ -14,7 +14,7 @@ object SteamLibrary {
     val artworkVersion get() = artworkRevision.intValue
     private val main by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
     private val invalidateArtwork = Runnable { artworkRevision.intValue++ }
-    @JvmStatic fun shortcutAppId(shortcut: com.winlator.cmod.container.Shortcut): Int? = shortcut.getExtra("steamAppId").toIntOrNull()
+    @JvmStatic fun shortcutAppId(shortcut: com.winlator.cmod.container.Shortcut): Int? = SteamShortcut.appId(shortcut)
     private val images = Executors.newFixedThreadPool(2)
     private val requested = ConcurrentHashMap.newKeySet<String>()
     fun appId(path: String): Int? = path.removePrefix("steam://").takeIf { path.startsWith("steam://") }?.toIntOrNull()

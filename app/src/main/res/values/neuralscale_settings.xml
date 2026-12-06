@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="container_advanced_settings">Advanced settings</string>
     <string name="neuralscale_settings_title">NeuralScale Upscaler</string>
     <string name="neuralscale_mode">Game hook / GPU spoof</string>
     <string name="neuralscale_mode_off">Off</string>

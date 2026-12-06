@@ -24,6 +24,13 @@ import com.winlator.cmod.contentdialog.DXVKConfigDialog
 import com.winlator.cmod.contentdialog.GraphicsDriverConfigDialog
 import com.winlator.cmod.core.MmkvPreferences
 import com.winlator.cmod.core.AppUtils
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -32,8 +39,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +68,9 @@ import com.winlator.cmod.fexcore.FEXCorePreset
 import com.winlator.cmod.fexcore.FEXCorePresetManager
 import com.winlator.cmod.winhandler.WinHandler
 import com.winlator.cmod.runtime.display.wayland.WineWaylandSupport
+import com.winlator.cmod.ui.components.GlassRow
+import com.winlator.cmod.ui.components.GlassSurface
+import com.winlator.cmod.ui.components.glassChevronColor
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -138,6 +150,12 @@ fun ContainerEditScreen(
     var dxwrapper by remember { mutableStateOf(container?.dxWrapper ?: Container.DEFAULT_DXWRAPPER) }
     var dxwrapperConfig by remember { mutableStateOf(container?.getDXWrapperConfig() ?: Container.DEFAULT_DXWRAPPERCONFIG) }
     var neuralScale by remember(container) { mutableStateOf(NeuralScaleSettingsValues.fromContainer(container)) }
+    var advancedSettingsExpanded by rememberSaveable(containerId, isEditMode) { mutableStateOf(false) }
+    val advancedSettingsRotation by animateFloatAsState(
+        targetValue = if (advancedSettingsExpanded) 180f else 0f,
+        animationSpec = tween(220),
+        label = "advancedSettingsChevron",
+    )
     var ddrawrapper by remember { mutableStateOf(container?.dDrawWrapper ?: Container.DEFAULT_DDRAWRAPPER) }
     var openglDriver by remember { mutableStateOf(container?.getExtra("openglDriver", "system") ?: "system") }
     var freedrenoVersion by remember { mutableStateOf(container?.getExtra("freedrenoVersion", "Bundled") ?: "Bundled") }
@@ -708,24 +726,6 @@ fun ContainerEditScreen(
                 }
             }
 
-            SectionCard(title = stringResource(R.string.neuralscale_settings_title), icon = Icons.Filled.AutoAwesome) {
-                NeuralScaleSettingsFields(
-                    mode = neuralScale.mode,
-                    engine = neuralScale.engine,
-                    power = neuralScale.power,
-                    npuSync = neuralScale.npuSync,
-                    sharpness = neuralScale.sharpness,
-                    antiThrottle = neuralScale.antiThrottle,
-                    onModeChange = { neuralScale = neuralScale.copy(mode = it) },
-                    onEngineChange = { neuralScale = neuralScale.copy(engine = it) },
-                    onPowerChange = { neuralScale = neuralScale.copy(power = it) },
-                    onNpuSyncChange = { neuralScale = neuralScale.copy(npuSync = it) },
-                    onSharpnessChange = { neuralScale = neuralScale.copy(sharpness = it) },
-                    onAntiThrottleChange = { neuralScale = neuralScale.copy(antiThrottle = it) },
-                    fpsLimit = Fsr4NpuManager.resolveFpsLimit(container, null),
-                )
-            }
-
             SectionCard(title = stringResource(R.string.compatibility), icon = Icons.Filled.Build) {
                 ContainerSpinnerRowWithDownload(
                     label = stringResource(R.string.wine_version),
@@ -753,6 +753,46 @@ fun ContainerEditScreen(
                     onSelected = { videoDecoder = if (it == "FFmpeg") "ffmpeg" else "gstreamer" },
                 )
                 SwitchRow(stringResource(R.string.software_decoding), videoSoftwareDecoding) { videoSoftwareDecoding = it }
+            }
+
+            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                GlassSurface(modifier = Modifier.fillMaxWidth()) {
+                    GlassRow(
+                        title = stringResource(R.string.container_advanced_settings),
+                        onClick = { advancedSettingsExpanded = !advancedSettingsExpanded },
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.Filled.ExpandMore,
+                                contentDescription = null,
+                                tint = glassChevronColor(),
+                                modifier = Modifier.size(24.dp).rotate(advancedSettingsRotation),
+                            )
+                        },
+                    )
+                }
+                AnimatedVisibility(
+                    visible = advancedSettingsExpanded,
+                    enter = expandVertically(tween(220), expandFrom = Alignment.Top, clip = false) + fadeIn(tween(220)),
+                    exit = shrinkVertically(tween(220), shrinkTowards = Alignment.Top, clip = false) + fadeOut(tween(220)),
+                ) {
+                    SectionCard(title = stringResource(R.string.neuralscale_settings_title), icon = Icons.Filled.AutoAwesome) {
+                        NeuralScaleSettingsFields(
+                            mode = neuralScale.mode,
+                            engine = neuralScale.engine,
+                            power = neuralScale.power,
+                            npuSync = neuralScale.npuSync,
+                            sharpness = neuralScale.sharpness,
+                            antiThrottle = neuralScale.antiThrottle,
+                            onModeChange = { neuralScale = neuralScale.copy(mode = it) },
+                            onEngineChange = { neuralScale = neuralScale.copy(engine = it) },
+                            onPowerChange = { neuralScale = neuralScale.copy(power = it) },
+                            onNpuSyncChange = { neuralScale = neuralScale.copy(npuSync = it) },
+                            onSharpnessChange = { neuralScale = neuralScale.copy(sharpness = it) },
+                            onAntiThrottleChange = { neuralScale = neuralScale.copy(antiThrottle = it) },
+                            fpsLimit = Fsr4NpuManager.resolveFpsLimit(container, null),
+                        )
+                    }
+                }
             }
 
             // ---- Вкладки ----

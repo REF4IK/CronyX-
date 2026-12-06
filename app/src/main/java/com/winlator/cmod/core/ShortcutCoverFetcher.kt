@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.util.Log
 import com.google.gson.GsonBuilder
 import com.winlator.cmod.container.Shortcut
+import com.winlator.cmod.steam.SteamShortcut
 import com.winlator.cmod.steamgrid.SteamGridDBApi
 import com.winlator.cmod.steamgrid.SteamGridGridsResponse
 import com.winlator.cmod.steamgrid.SteamGridGridsResponseDeserializer
@@ -167,7 +168,7 @@ object ShortcutCoverFetcher {
     /**
      * Exact identity for a shortcut:
      *  - the game's own files (steam_appid.txt, appmanifest, emu ini, ...) win;
-     *  - `steamAppId` already stored in Extra Data (Steam library / Steam Info dialog) is
+     *  - the store metadata ID (or legacy `steamAppId`) already stored in Extra Data is
      *    used only after its store name validates against the title, so an old wrong bundle
      *    appId cannot hijack the cover;
      *  - title from the disk footprint (manifest/GOG/PE) or the cleaned shortcut name.
@@ -183,7 +184,7 @@ object ShortcutCoverFetcher {
         val stamp = maxOf(shortcut.file?.lastModified() ?: 0L, exe?.lastModified() ?: 0L)
         TITLE_CACHE[key]?.takeIf { it.stamp == stamp }?.let { return it.appId to it.title }
 
-        val extraAppId = shortcut.getExtra("steamAppId")?.toIntOrNull()?.takeIf { it > 0 }
+        val extraAppId = SteamShortcut.infoAppId(shortcut)
         val identity = exe?.let {
             try {
                 GameTitleParser.identify(it)

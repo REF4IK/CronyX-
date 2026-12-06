@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="container_advanced_settings">Дополнительные настройки</string>
     <string name="neuralscale_settings_title">Апскейлер NeuralScale</string>
     <string name="neuralscale_mode">Перехват игры / подмена GPU</string>
     <string name="neuralscale_mode_off">Выключено</string>

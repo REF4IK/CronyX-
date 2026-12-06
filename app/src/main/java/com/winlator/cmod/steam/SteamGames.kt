@@ -37,10 +37,11 @@ object SteamGames {
         for (container in containers) {
             val known = shortcutLocations[key]?.takeIf { it.first == container.id && it.second.isFile }?.second
             val candidates = if (known != null) listOf(known) else container.desktopDir.listFiles().orEmpty().filter { it.extension == "desktop" }
-            val match = candidates.firstOrNull { file ->
-                runCatching { file.useLines { lines -> lines.any { it.trim() == "steamAppId=$id" } } }.getOrDefault(false)
+            val shortcut = candidates.firstNotNullOfOrNull { file ->
+                val hasId = runCatching { file.useLines { lines -> lines.any { it.trim() == "steamAppId=$id" } } }.getOrDefault(false)
+                if (hasId) Shortcut(container, file).takeIf { SteamShortcut.appId(it) == id } else null
             } ?: continue
-            val shortcut = Shortcut(container, match)
+            val match = shortcut.file
             shortcutLocations[key] = container.id to match
             shortcutCache[key] = CachedShortcut(shortcut, match.lastModified(), match.length(), container.configFile.lastModified())
             return shortcut
@@ -54,13 +55,13 @@ object SteamGames {
         val name = info(context, id).optJSONObject("common")?.optString("name").orEmpty()
             .replace(Regex("[^\\p{L}\\p{N} ._-]"), "_").take(100).ifBlank { "Steam" }
         val preferred = File(container.desktopDir, "$name.desktop")
-        val file = if (!preferred.exists() || Shortcut(container, preferred).getExtra("steamAppId") == id.toString()) preferred else File(container.desktopDir, "$name [$id].desktop")
-        if (!file.exists()) file.writeText("[Desktop Entry]\nName=Steam-$id\nExec=wine C:\\\\unconfigured.exe\nType=Application\n\n[Extra Data]\nsteamAppId=$id\n")
+        val file = if (!preferred.exists() || SteamShortcut.appId(Shortcut(container, preferred)) == id) preferred else File(container.desktopDir, "$name [$id].desktop")
+        if (!file.exists()) file.writeText("[Desktop Entry]\nName=Steam-$id\nExec=wine C:\\\\unconfigured.exe\nType=Application\n\n[Extra Data]\nsteamAppId=$id\nsteamConfigured=0\n")
         return Shortcut(container, file)
     }
     fun uninstall(context: Context, id: Int) {
         check(!SteamSession.gameActive && !SteamSession.downloading) { "Close Steam games and pause downloads before uninstalling" }
-        val shortcuts = ContainerManager(context).loadShortcuts().filter { it.getExtra("steamAppId") == id.toString() }
+        val shortcuts = ContainerManager(context).loadShortcuts().filter { SteamShortcut.appId(it) == id }
         val locked = mutableListOf<Int>()
         try {
             for (container in shortcuts.map { it.container }.distinctBy { it.id }) {

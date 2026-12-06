@@ -89,6 +89,7 @@ import com.winlator.cmod.core.GameTitleMatcher
 import com.winlator.cmod.core.MmkvPreferences
 import com.winlator.cmod.core.ShortcutCoverFetcher
 import com.winlator.cmod.core.SteamImageCache
+import com.winlator.cmod.steam.SteamShortcut
 import com.winlator.cmod.core.gameconfig.GameConfigManager
 import com.winlator.cmod.core.gameconfig.CloudConfigRepoV2
 import com.winlator.cmod.win32.PEParser
@@ -1379,7 +1380,7 @@ fun SteamInfoDialog(
     val isRussian = locale == "ru"
 
     val initialAppId = remember(shortcut) {
-        shortcut.getExtra("steamAppId").toIntOrNull()
+        SteamShortcut.infoAppId(shortcut)
             ?: STEAM_NAME_TO_APP_ID_CACHE[shortcut.name]
             ?: getCachedAppIdByName(ctx, shortcut.name)
     }
@@ -1414,8 +1415,7 @@ fun SteamInfoDialog(
         if (appId <= 0) return
         STEAM_NAME_TO_APP_ID_CACHE[shortcut.name] = appId
         saveCachedAppIdByName(ctx, shortcut.name, appId)
-        shortcut.putExtra("steamAppId", appId.toString())
-        shortcut.saveData()
+        SteamShortcut.saveInfoAppId(shortcut, appId)
     }
 
     fun loadDetails(appId: Int) {
@@ -1434,8 +1434,7 @@ fun SteamInfoDialog(
                 STEAM_GAME_INFO_CACHE.remove(appId)
                 deleteGameInfoFromDiskCache(ctx, appId)
                 // Clear shortcut's cached appId
-                shortcut.putExtra("steamAppId", "")
-                shortcut.saveData()
+                SteamShortcut.saveInfoAppId(shortcut, null)
             }
         }
         isLoading = true
@@ -1452,8 +1451,7 @@ fun SteamInfoDialog(
                 } else {
                     android.util.Log.w("CoverArt", "Fetched game info mismatch: shortcut=${shortcut.name} vs game=${info.name} appId=$appId — re-searching")
                     // Name mismatch — clear cached appId and re-search
-                    shortcut.putExtra("steamAppId", "")
-                    shortcut.saveData()
+                    SteamShortcut.saveInfoAppId(shortcut, null)
                     STEAM_NAME_TO_APP_ID_CACHE.remove(shortcut.name)
                     deleteCachedAppIdByName(ctx, shortcut.name)
                     STEAM_GAME_INFO_CACHE.remove(appId)
@@ -1473,8 +1471,7 @@ fun SteamInfoDialog(
             } else {
                 // appdetails returns null for bundle/package ids (e.g. a DLC bundle stored
                 // by an older version). Resolve a real app by name before giving up.
-                shortcut.putExtra("steamAppId", "")
-                shortcut.saveData()
+                SteamShortcut.saveInfoAppId(shortcut, null)
                 STEAM_NAME_TO_APP_ID_CACHE.remove(shortcut.name)
                 deleteCachedAppIdByName(ctx, shortcut.name)
                 fetchAppIdByName(shortcut.name) { resolvedId ->
@@ -1518,7 +1515,7 @@ fun SteamInfoDialog(
             }
             return@LaunchedEffect
         }
-        val cachedAppId = shortcut.getExtra("steamAppId").toIntOrNull()
+        val cachedAppId = SteamShortcut.infoAppId(shortcut)
             ?: STEAM_NAME_TO_APP_ID_CACHE[shortcut.name]
             ?: getCachedAppIdByName(ctx, shortcut.name)
         if (cachedAppId != null && cachedAppId > 0) {

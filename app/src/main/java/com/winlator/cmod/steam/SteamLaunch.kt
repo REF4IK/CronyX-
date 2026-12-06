@@ -109,7 +109,7 @@ object SteamLaunch {
     private fun writeShortcut(container: Container, id: Int, target: String, args: String, mode: String): File {
         container.desktopDir.mkdirs()
         val file = container.desktopDir.listFiles()?.firstOrNull {
-            it.extension == "desktop" && Shortcut(container, it).getExtra("steamAppId") == id.toString()
+            it.extension == "desktop" && SteamShortcut.appId(Shortcut(container, it)) == id
         } ?: File(container.desktopDir, "Steam-$id.desktop")
         val previous = if (file.isFile) Shortcut(container, file) else null
         val effectiveArgs = if (mode != "RealSteam" && previous?.getExtra("steamLaunchMode") == mode) previous.getExtra("execArgs") else args
@@ -150,13 +150,14 @@ object SteamLaunch {
             throw error
         }
     }
+    @JvmStatic fun isSteamShortcut(shortcut: Shortcut?): Boolean = SteamShortcut.appId(shortcut) != null
     @JvmStatic fun canLaunch(context: Context, shortcut: Shortcut?): Boolean {
-        if (shortcut?.getExtra("steamAppId")?.toIntOrNull() == null) return true
-        return shortcut.getExtra("steamConfigured") == "1" && !SteamNativeCloud.busy && shortcut.getExtra("steamLaunchMode", "RealSteam") == SteamSettings.mode(context, shortcut.getExtra("steamAppId").toInt()) && SteamSettings.enabled(context) && (shortcut.getExtra("steamLaunchMode", "RealSteam") != "RealSteam" || SteamCredentials.load(context) != null)
+        val id = SteamShortcut.appId(shortcut) ?: return true
+        return shortcut!!.getExtra("steamConfigured") == "1" && !SteamNativeCloud.busy && shortcut.getExtra("steamLaunchMode", "RealSteam") == SteamSettings.mode(context, id) && SteamSettings.enabled(context) && (shortcut.getExtra("steamLaunchMode", "RealSteam") != "RealSteam" || SteamCredentials.load(context) != null)
     }
     @JvmStatic fun apply(context: Context, shortcut: Shortcut?, env: EnvVars) {
         val owner = context as? com.winlator.cmod.XServerDisplayActivity
-        val id = shortcut?.getExtra("steamAppId")?.toIntOrNull() ?: run {
+        val id = SteamShortcut.appId(shortcut) ?: run {
             if (owner != null && SteamSession.pauseForCustomGame(context)) owner.markSteamSessionPaused()
             return
         }
