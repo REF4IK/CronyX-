@@ -86,7 +86,6 @@ fun GameRumbleControls(session: GameRumbleSession?) {
     GameRumbleEnableRow(checked = state.enabled, enabled = true) { checked ->
         applyChange { session.setEnabled(checked) }
     }
-    GameRumbleNote(stringResource(R.string.game_rumble_settings_hint))
 
     val targets = listOf(
         GameRumbleOutput.TARGET_OFF to stringResource(R.string.game_rumble_target_off),

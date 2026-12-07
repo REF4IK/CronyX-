@@ -7,7 +7,7 @@
     <string name="game_rumble_target">Vibrate on</string>
     <string name="game_rumble_target_off">Off</string>
     <string name="game_rumble_target_phone">Phone</string>
-    <string name="game_rumble_target_controller">Gamepad</string>
+    <string name="game_rumble_target_controller">External controller</string>
     <string name="game_rumble_target_both">Both</string>
     <string name="game_rumble_intensity">Intensity</string>
     <string name="game_rumble_intensity_value">%1$d%%</string>

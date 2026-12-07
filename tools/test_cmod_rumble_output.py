@@ -50,11 +50,12 @@ STUBS = {
     "com/winlator/cmod/core/MmkvPreferences.java": r"""
 package com.winlator.cmod.core;
 public class MmkvPreferences implements android.content.SharedPreferences {
+    public static final java.util.Map<String,Object> values=new java.util.concurrent.ConcurrentHashMap<>();
     public java.util.Map<String,?> getAll(){return java.util.Collections.emptyMap();}
     public String getString(String k,String v){return v;}
     public java.util.Set<String> getStringSet(String k,java.util.Set<String> v){return v;}
-    public boolean getBoolean(String k,boolean v){return v;}
-    public int getInt(String k,int v){return v;}
+    public boolean getBoolean(String k,boolean v){Object value=values.get(k);return value instanceof Boolean?(Boolean)value:v;}
+    public int getInt(String k,int v){Object value=values.get(k);return value instanceof Integer?(Integer)value:v;}
     public long getLong(String k,long v){return v;}
     public float getFloat(String k,float v){return v;}
     public boolean contains(String k){return false;}
@@ -63,8 +64,8 @@ public class MmkvPreferences implements android.content.SharedPreferences {
     public Editor edit(){return new Editor(){
         public Editor putString(String k,String v){return this;}
         public Editor putStringSet(String k,java.util.Set<String> v){return this;}
-        public Editor putBoolean(String k,boolean v){return this;}
-        public Editor putInt(String k,int v){return this;}
+        public Editor putBoolean(String k,boolean v){values.put(k,v);return this;}
+        public Editor putInt(String k,int v){values.put(k,v);return this;}
         public Editor putLong(String k,long v){return this;}
         public Editor putFloat(String k,float v){return this;}
         public Editor remove(String k){return this;}
@@ -382,6 +383,7 @@ public class RumbleRegression {
         Fixture(int api){this(api,new Vibrator());}
         Fixture(int api,Vibrator phone){
             this.phone=phone;context=new Context(phone);
+            com.winlator.cmod.core.MmkvPreferences.values.clear();
             Probe.session=Probe.dispatcher=null;Build.VERSION.SDK_INT=api;SystemClock.now=(time+=10000);
             InputDevice.devices.clear();manager.motors.put(7,low);manager.motors.put(13,high);
             manager.bind();device.manager=manager;device.vibrator=legacy;InputDevice.devices.put(42,device);
@@ -391,8 +393,13 @@ public class RumbleRegression {
             actor.setTarget(GameRumbleOutput.TARGET_BOTH);actor.setControllerDeviceId(42);return actor;
         }
         GameRumbleSession session()throws Exception{
+            GameRumbleSession value=sessionForDevice(42);
+            // The existing mixed-output scenarios explicitly request both devices.
+            value.setTarget(GameRumbleOutput.TARGET_BOTH);return value;
+        }
+        GameRumbleSession sessionForDevice(int deviceId)throws Exception{
             session=new GameRumbleSession(context);actor=(GameRumbleDispatcher)field(session,"output");
-            Probe.session=session;Probe.dispatcher=actor;session.updateInput(new GamepadState(),true,42,true);return session;
+            Probe.session=session;Probe.dispatcher=actor;session.updateInput(new GamepadState(),true,deviceId,true);return session;
         }
         HandlerThread worker()throws Exception{return (HandlerThread)field(actor,"thread");}
         void flush()throws Exception{
@@ -575,6 +582,50 @@ public class RumbleRegression {
             vector(f,3,100,50000,15000,"active Session vector survives repeated identical settings");
             s.setTarget(0);f.flush();s.touchHaptic();f.flush();s.setTarget(0);f.flush();check(f.silent(),"reapplying TARGET_OFF still performs an explicit stop");
             s.setIntensity(0);f.flush();s.touchHaptic();f.flush();s.setIntensity(0);f.flush();check(f.silent(),"reapplying intensity zero still performs an explicit stop");
+        }
+    }
+    static void routingCases()throws Exception{
+        for(int api:new int[]{26,31,36})try(Fixture f=new Fixture(api)){
+            GameRumbleSession s=f.sessionForDevice(-1);f.flush();
+            check(s.getTarget()==GameRumbleOutput.TARGET_PHONE,"screen controls default to phone API"+api);
+            packet(s,1,50000,17000,1500,SystemClock.now);f.flush();
+            vector(f,1,100,50000,17000,"phone receives game vibration without a controller API"+api);
+            s.updateInput(new GamepadState(),true,42,true);f.flush();
+            check(s.getTarget()==GameRumbleOutput.TARGET_CONTROLLER&&f.silent(),"connecting a controller selects it and stops old output API"+api);
+            packet(s,2,50000,17000,1500,SystemClock.now+1);f.flush();
+            vector(f,2,100,50000,17000,"controller connection routes actual game vibration away from phone API"+api);
+            check(!s.isPhoneRumbling(),"phone bookkeeping follows automatic controller routing API"+api);
+            s.setTarget(GameRumbleOutput.TARGET_BOTH);f.flush();
+            vector(f,3,100,50000,17000,"manual both overrides automatic controller choice API"+api);
+            int phone=f.phone.plays,controller=f.manager.plays,legacy=f.legacy.plays;
+            for(int i=0;i<100;i++)s.updateInput(new GamepadState(),true,42,true);
+            f.flush();check(s.getTarget()==GameRumbleOutput.TARGET_BOTH&&f.phone.plays==phone
+                    &&f.manager.plays==controller&&f.legacy.plays==legacy,"ordinary input preserves manual routing and active effect API"+api);
+            s.updateInput(new GamepadState(),true,-1,true);f.flush();
+            check(s.getTarget()==GameRumbleOutput.TARGET_PHONE&&f.silent(),"disconnect selects phone and clears the previous controller lease API"+api);
+            tick(s,SystemClock.now+1);f.flush();check(f.silent(),"disconnect cannot replay old vibration on phone API"+api);
+            packet(s,3,50000,17000,1500,SystemClock.now+1);f.flush();
+            vector(f,1,100,50000,17000,"fresh game command reaches phone after disconnect API"+api);
+            s.updateInput(new GamepadState(),true,42,true);f.flush();
+            check(s.getTarget()==GameRumbleOutput.TARGET_CONTROLLER,"reconnect selects external controller again API"+api);
+            check(com.winlator.cmod.core.MmkvPreferences.values.get(GameRumbleSession.PREF_TARGET).equals(3),
+                    "automatic hotplug routing does not overwrite the saved manual preference API"+api);
+            s.setTarget(GameRumbleOutput.TARGET_PHONE);f.flush();
+            s.updateInput(null,false,-1,false);s.updateInput(new GamepadState(),true,42,true);f.flush();
+            check(s.getTarget()==GameRumbleOutput.TARGET_PHONE,"temporary input disable preserves manual phone selection API"+api);
+            s.setTarget(GameRumbleOutput.TARGET_OFF);f.flush();
+            s.updateInput(new GamepadState(),true,-1,true);s.updateInput(new GamepadState(),true,42,true);
+            packet(s,4,65535,65535,1500,SystemClock.now+1);f.flush();s.test();f.flush();
+            check(s.getTarget()==GameRumbleOutput.TARGET_OFF&&f.silent(),"hotplug never re-enables explicit Off API"+api);
+        }
+        for(int saved:new int[]{0,1,2,3})for(int device:new int[]{-1,42})try(Fixture f=new Fixture(36)){
+            com.winlator.cmod.core.MmkvPreferences.values.put(GameRumbleSession.PREF_TARGET,saved);
+            GameRumbleSession s=f.sessionForDevice(device);f.flush();
+            int expected=saved==0?0:device<0?1:2;
+            check(s.getTarget()==expected,"startup routes by actual device, including former Both default saved="+saved+" device="+device);
+            s.test();f.flush();
+            vector(f,expected,100,65535,65535,"test uses the automatically selected device saved="+saved+" device="+device);
+            check(s.getReceivedCommandCount()==0,"automatic selection and test do not invent game commands saved="+saved+" device="+device);
         }
     }
     static CombinedVibration stereo(VibrationEffect low,VibrationEffect high){return CombinedVibration.startParallel().addVibrator(7,low).addVibrator(13,high).combine();}
@@ -888,6 +939,7 @@ public class RumbleRegression {
         suites.put("model",RumbleRegression::modelCases);suites.put("fast-output",RumbleRegression::fastOutputCases);suites.put("fast-dispatcher",RumbleRegression::fastDispatcherCases);
         suites.put("binder",RumbleRegression::binderCases);suites.put("lifecycle",RumbleRegression::lifecycleCases);suites.put("long-session",RumbleRegression::longSessionCases);suites.put("random",()->randomCases(seed));
         suites.put("busy-dispatcher",RumbleRegression::busyDispatcherCases);
+        suites.put("routing",RumbleRegression::routingCases);
         if(!selected.equals("all")&&!suites.containsKey(selected))throw new IllegalArgumentException("unknown suite "+selected);
         for(var entry:suites.entrySet())if(selected.equals("all")||selected.equals(entry.getKey()))suite(entry.getKey(),entry.getValue());
         check(Probe.failures.isEmpty(),"all actor Binder calls outside Session/actor monitors and on worker: "+Probe.failures);
@@ -905,7 +957,7 @@ def main():
     parser.add_argument("--work-dir", type=Path)
     parser.add_argument("--android-jar", type=Path, help="Also compile against a real Android SDK android.jar")
     parser.add_argument("--production-dir", type=Path, help="Optional flat directory containing the six Java sources (e.g. a baseline snapshot)")
-    parser.add_argument("--suite", default="all", choices=("all", "baseline-engine", "baseline-dispatcher", "baseline-session", "model", "fast-output", "fast-dispatcher", "binder", "lifecycle", "long-session", "random", "busy-dispatcher"))
+    parser.add_argument("--suite", default="all", choices=("all", "baseline-engine", "baseline-dispatcher", "baseline-session", "model", "fast-output", "fast-dispatcher", "binder", "lifecycle", "long-session", "random", "busy-dispatcher", "routing"))
     parser.add_argument("--seed", type=lambda value: int(value, 0), default=0x434D4F44)
     parser.add_argument("--verbose", action="store_true", help="Print every passing assertion, including stress iterations")
     args = parser.parse_args()

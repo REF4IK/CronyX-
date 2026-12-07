@@ -54,6 +54,8 @@ public final class GameRumbleSession implements AutoCloseable {
     private int target;
     private int intensity;
     private int controllerDeviceId = -1;
+    // Preserve manual routing between device changes, including temporary input disable.
+    private int targetDeviceId = Integer.MIN_VALUE;
     private boolean enabled;
     private boolean closed;
     private boolean paused;
@@ -72,7 +74,7 @@ public final class GameRumbleSession implements AutoCloseable {
         Context application = context.getApplicationContext();
         this.context = application != null ? application : context;
         enabled = preferences.getBoolean(PREF_ENABLED, true);
-        target = Math.max(0, Math.min(3, preferences.getInt(PREF_TARGET, GameRumbleOutput.TARGET_BOTH)));
+        target = Math.max(0, Math.min(3, preferences.getInt(PREF_TARGET, GameRumbleOutput.TARGET_PHONE)));
         intensity = Math.max(0, Math.min(100, preferences.getInt(PREF_INTENSITY, 100)));
         output = new GameRumbleDispatcher(this.context);
         output.setTarget(target);
@@ -143,6 +145,12 @@ public final class GameRumbleSession implements AutoCloseable {
             stopOutputLocked();
             controllerDeviceId = deviceId;
             output.setControllerDeviceId(deviceId);
+        }
+        if (enabled && targetDeviceId != deviceId) {
+            targetDeviceId = deviceId;
+            if (target != GameRumbleOutput.TARGET_OFF) {
+                applyTargetLocked(deviceId >= 0 ? GameRumbleOutput.TARGET_CONTROLLER : GameRumbleOutput.TARGET_PHONE);
+            }
         }
         if (!this.connected || !enabled) {
             mixer.reset();
@@ -287,8 +295,13 @@ public final class GameRumbleSession implements AutoCloseable {
     public synchronized void setTarget(int target) {
         int next = Math.max(0, Math.min(3, target));
         if (this.target == next && next != GameRumbleOutput.TARGET_OFF) return;
-        this.target = next;
-        preferences.edit().putInt(PREF_TARGET, this.target).apply();
+        preferences.edit().putInt(PREF_TARGET, next).apply();
+        applyTargetLocked(next);
+    }
+
+    private void applyTargetLocked(int target) {
+        if (this.target == target && target != GameRumbleOutput.TARGET_OFF) return;
+        this.target = target;
         output.setTarget(this.target);
         stopOutputLocked();
         if (!closed) dispatchLocked(SystemClock.elapsedRealtime());
