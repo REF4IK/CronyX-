@@ -123,6 +123,8 @@ struct VkTable {
 #include <condition_variable>
 #include <chrono>
 #include <memory>
+#include <cstddef>
+#include <cstdint>
 
 // Native (compositor-side) LSFG frame generation — capability gate + engine.
 #include "lsfg/lsfg_probe.h"
@@ -133,7 +135,22 @@ namespace lsfg { class Engine; }
 
 static constexpr uint32_t MAX_FRAMES_IN_FLIGHT = 2;
 
-struct WindowPushConstants { float ndcX0, ndcY0, ndcX1, ndcY1; int useTexAlpha; };
+// Scalar members match window.frag's std430 block; window.vert uses its prefix.
+struct WindowPushConstants {
+    float ndcX0, ndcY0, ndcX1, ndcY1;
+    int32_t useTexAlpha;
+    int32_t spatialUpscaler;
+    float sourceWidth, sourceHeight;
+    float backingWidth, backingHeight;
+    float outputWidth, outputHeight;
+};
+static_assert(offsetof(WindowPushConstants, useTexAlpha) == 16);
+static_assert(offsetof(WindowPushConstants, spatialUpscaler) == 20);
+static_assert(offsetof(WindowPushConstants, sourceWidth) == 24);
+static_assert(offsetof(WindowPushConstants, backingWidth) == 32);
+static_assert(offsetof(WindowPushConstants, outputWidth) == 40);
+static_assert(sizeof(WindowPushConstants) == 48);
+static_assert(sizeof(WindowPushConstants) <= 128, "Vulkan guarantees 128 push-constant bytes");
 
 struct EffectPushConstants {
     float resolutionX, resolutionY;
@@ -212,6 +229,9 @@ public:
     void loadDeviceDispatch();
 
     void setFilterMode(int mode);
+    // 0 = Off (default), 1 = SGSR1 Spatial. Unknown modes select Off.
+    void setSpatialUpscaler(int mode);
+    void setScanoutDisabled(bool disabled);
     void setSwapRB(bool enabled);
     void setPresentMode(VkPresentModeKHR mode);
     std::vector<int> getSupportedPresentModes() const;
@@ -272,12 +292,17 @@ private:
         VkDeviceMemory       mem            = VK_NULL_HANDLE;
         VkImageView          view           = VK_NULL_HANDLE;
         VkDescriptorSet      ds             = VK_NULL_HANDLE;
+        VkDescriptorSet      spatialDS      = VK_NULL_HANDLE;
         VkBuffer             stg            = VK_NULL_HANDLE;
         VkDeviceMemory       stgMem         = VK_NULL_HANDLE;
         void*                mapped         = nullptr;
         VkDeviceSize         cap            = 0;
         int                  w              = 0;
         int                  h              = 0;
+        int                  contentW       = 0;
+        int                  contentH       = 0;
+        bool                 contentExtentValid = false;
+        bool                 spatialFormatSupported = false;
         bool                 dirty          = false;
         bool                 isAHB          = false;
         bool                 needsTransition = false;
@@ -292,12 +317,20 @@ private:
         int             x=0, y=0, w=0, h=0;
         bool            needsTransition = false;
         bool            isAHB          = false;
+        VkDescriptorSet spatialDS      = VK_NULL_HANDLE;
+        int             contentW=0, contentH=0;
+        bool            spatialEligible = false;
     };
 
     ANativeWindow* window;
     int surfaceWidth, surfaceHeight, containerWidth, containerHeight;
     void* adrenotoolsHandle = nullptr;
     int filterMode = 0;
+    std::atomic<int> spatialUpscalerMode_{0};
+    std::atomic<bool> spatialUpscalerDirty_{false};
+    // Protected by renderMutex; combined with activeEffects and SGSR below.
+    bool scanoutDisabledRequested_ = false;
+    void updateScanoutDisabledLocked();
     bool swapRB = false;
     float maxAnisotropy           = 1.0f;
     bool  cubicSupported          = false;
@@ -410,6 +443,7 @@ private:
     uint32_t                 currentFrame = 0;
 
     VkSampler        sampler    = VK_NULL_HANDLE;
+    VkSampler        spatialSampler = VK_NULL_HANDLE;
     VkDescriptorPool winTexPool = VK_NULL_HANDLE;
 
     std::atomic<bool> needsRender{false};
@@ -432,6 +466,8 @@ private:
     void createFramebuffers();
     void createCmdPool();
     void createSampler();
+    void createSpatialSampler();
+    void createSpatialDescriptor(WinTex& wt);
     void createWinTexPool();
     void createCursorPipeline();
     void createCursorDS();
@@ -456,7 +492,7 @@ private:
         VkBuffer cursorUpload, bool hasCursorUpload,
         float ox, float oy, float sx, float sy, float cw, float ch,
         short ptrX, short ptrY, short curHotX, short curHotY,
-        short curW, short curH, bool curVis);
+        short curW, short curH, bool curVis, int spatialUpscaler);
     void renderLoop();
     void renderFrame();
 

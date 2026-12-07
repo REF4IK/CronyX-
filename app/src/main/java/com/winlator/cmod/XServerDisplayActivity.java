@@ -153,6 +153,7 @@ import com.winlator.cmod.core.EnvironmentManager;
 import com.winlator.cmod.core.FileUtils;
 
 import com.winlator.cmod.core.Fsr4NpuManager;
+import com.winlator.cmod.core.SpatialUpscalerConfig;
 
 import com.winlator.cmod.core.GPUInformation;
 
@@ -391,6 +392,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private final Runnable neuralScalePollTick = this::pollNeuralScaleRuntime;
     private volatile Fsr4NpuManager.LiveStatus neuralScaleStatus;
     private volatile String fsr4SessionLaunchMode = Fsr4NpuManager.MODE_OFF;
+    private int spatialUpscalerMode = SpatialUpscalerConfig.MODE_OFF;
     private volatile String fsr4LiveEngine = Fsr4NpuManager.BACKEND_FSR4_1_LITE_GPU;
     private volatile String fsr4LiveNpuSync = Fsr4NpuManager.SYNC_ASYNC;
     private volatile int fsr4LiveSharpnessPct = Fsr4NpuManager.DEFAULT_SHARPNESS_PCT;
@@ -1385,6 +1387,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
         initializeNeuralScaleRuntime();
+        spatialUpscalerMode = SpatialUpscalerConfig.resolveMode(container, shortcut);
 
         String preloaderTitle = null;
 
@@ -2895,6 +2898,36 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
+    }
+
+    public int getSpatialUpscalerMode() {
+        return spatialUpscalerMode;
+    }
+
+    public boolean isSpatialUpscalerSupported() {
+        HostRenderer renderer = xServerView != null ? xServerView.getRenderer() : null;
+        return !waylandMode && renderer instanceof VulkanRenderer
+                && renderer.supportsSpatialUpscaler();
+    }
+
+    public boolean isSpatialUpscalerBlockedByNeuralScale() {
+        return !Fsr4NpuManager.MODE_OFF.equals(fsr4SessionLaunchMode);
+    }
+
+    /** Called once on confirmation; the saved request survives an unsupported or blocked session. */
+    public void setSpatialUpscalerMode(int mode) {
+        if (isExiting || neuralScaleClosed) return;
+        spatialUpscalerMode = SpatialUpscalerConfig.normalizeMode(mode);
+        SpatialUpscalerConfig.saveMode(container, shortcut, spatialUpscalerMode);
+        applySpatialUpscalerMode();
+    }
+
+    private void applySpatialUpscalerMode() {
+        HostRenderer renderer = xServerView != null ? xServerView.getRenderer() : null;
+        if (renderer == null) return;
+        int effectiveMode = isSpatialUpscalerSupported() && !isSpatialUpscalerBlockedByNeuralScale()
+                ? spatialUpscalerMode : SpatialUpscalerConfig.MODE_OFF;
+        renderer.setSpatialUpscaler(effectiveMode);
     }
 
     private void initializeNeuralScaleRuntime() {
@@ -4966,6 +4999,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     private void initX11Backend() {
         lastRustFpsLimit = -1;
+        applySpatialUpscalerMode();
         if (container != null && Container.X11_SERVER_RUST.equals(container.getX11Server())
                 && com.winlator.cmod.xserver.rust.RustXServer.isAvailable()) {
             xServer.setRustBackend(new com.winlator.cmod.xserver.rust.RustXServerController(xServer, container.getDXWrapper()));
@@ -5219,6 +5253,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         xServerView.initRenderer(displayRenderer);
 
         final com.winlator.cmod.renderer.HostRenderer renderer = xServerView.getRenderer();
+        applySpatialUpscalerMode();
         // Vulkan/ASurface/GL РІСЃРµ СЂРµР°Р»РёР·СѓСЋС‚ XServerRenderer вЂ” СЃС‚Р°РІРёРј РЅР°РїСЂСЏРјСѓСЋ,
         // С‡С‚РѕР±С‹ DrawableManager РјРѕРі РІС‹Р·РІР°С‚СЊ getXServerView().
         if (renderer instanceof XServerRenderer) {

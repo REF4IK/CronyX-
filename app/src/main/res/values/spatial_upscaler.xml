@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spatial_upscaler_title">Upscaler</string>
+    <string name="spatial_upscaler_sgsr1">Snapdragon GSR 1 (spatial)</string>
+    <string name="spatial_upscaler_requires_vulkan_x11">Requires the Vulkan renderer with X11.</string>
+    <string name="spatial_upscaler_neuralscale_conflict">Unavailable while NeuralScale is configured for this session. Disable NeuralScale and restart the game to use spatial GSR.</string>
+</resources>

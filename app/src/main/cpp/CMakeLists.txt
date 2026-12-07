@@ -95,9 +95,11 @@ add_custom_command(
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/window_frag.h
     COMMAND ${GLSLANG_VALIDATOR} -V --vn window_frag_code
+            "-I${CMAKE_CURRENT_SOURCE_DIR}/winlator/vulkan_render"
             -x -o ${CMAKE_CURRENT_BINARY_DIR}/window_frag.h
             ${CMAKE_CURRENT_SOURCE_DIR}/winlator/vulkan_render/window.frag
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/winlator/vulkan_render/window.frag
+            ${CMAKE_CURRENT_SOURCE_DIR}/winlator/vulkan_render/sgsr/sgsr1.glsl
     COMMENT "Compiling window.frag -> window_frag.h"
 )
 

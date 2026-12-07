@@ -101,12 +101,7 @@ Java_com_winlator_cmod_renderer_VulkanRenderer_nativeDestroyScanout(JNIEnv*, job
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_renderer_VulkanRenderer_nativeSetScanoutDisabled(JNIEnv*, jobject, jlong handle, jboolean disabled) {
     auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
-    if (r) {
-        r->scanoutDisabled.store(disabled == JNI_TRUE);
-        if (disabled && r->scanoutActive.load()) {
-            r->destroyScanout();
-        }
-    }
+    if (r) r->setScanoutDisabled(disabled == JNI_TRUE);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -189,6 +184,12 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_renderer_VulkanRenderer_nativeSetFilterMode(JNIEnv*, jobject, jlong handle, jint mode) {
     auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
     if (r) r->setFilterMode((int)mode);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_winlator_cmod_renderer_VulkanRenderer_nativeSetSpatialUpscaler(JNIEnv*, jobject, jlong handle, jint mode) {
+    auto* r=reinterpret_cast<VulkanRendererContext*>(handle);
+    if (r) r->setSpatialUpscaler((int)mode);
 }
 
 extern "C" JNIEXPORT void JNICALL

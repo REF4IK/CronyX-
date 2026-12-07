@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spatial_upscaler_title">Апскейлер</string>
+    <string name="spatial_upscaler_sgsr1">Snapdragon GSR 1 (пространственный)</string>
+    <string name="spatial_upscaler_requires_vulkan_x11">Требуется рендерер Vulkan с X11.</string>
+    <string name="spatial_upscaler_neuralscale_conflict">Недоступен, пока NeuralScale настроен для этой сессии. Чтобы использовать пространственный GSR, отключите NeuralScale и перезапустите игру.</string>
+</resources>

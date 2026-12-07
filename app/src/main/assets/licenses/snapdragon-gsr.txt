@@ -1,0 +1,61 @@
+Snapdragon Game Super Resolution 1 (SGSR1)
+
+This application includes an adaptation of Qualcomm's SGSR1 mobile spatial
+upscaler, licensed under BSD-3-Clause. This component is SGSR1, not SGSR2.
+
+Canonical upstream: https://github.com/SnapdragonGameStudios/snapdragon-gsr
+Pinned commit: d926f074bcb9d714e179f1ce0fcb9ee2eeb5074e (2025-10-16)
+Pinned source:
+https://github.com/SnapdragonGameStudios/snapdragon-gsr/blob/d926f074bcb9d714e179f1ce0fcb9ee2eeb5074e/sgsr/v1/include/glsl/sgsr1_shader_mobile.frag
+Source Git blob SHA-1: 7074999ee7cba4989fb807b805c104620166e991
+Source SHA-256: 93e8db987dc79f62e68805f968d63989e5d50daebe4d040e4c7104047ad49139
+Pinned license:
+https://github.com/SnapdragonGameStudios/snapdragon-gsr/blob/d926f074bcb9d714e179f1ce0fcb9ee2eeb5074e/LICENSE
+License SHA-256: bc496633d3db8c6ca1362216ec382d361b69c7d5518acd6bbfd91503febfb3ef
+
+Original shader notice:
+Copyright (c) 2025, Qualcomm Innovation Center, Inc. All rights reserved.
+SPDX-License-Identifier: BSD-3-Clause
+
+Adaptation for Winlator (2026): the standalone GLES shader is a Vulkan GLSL
+include with a function entry point and float32 arithmetic. The official
+12-tap mobile filter, green-channel edge estimation, threshold, adaptive
+weights and sharpening constants are retained. The adapter preserves source
+alpha, bounds all reads to the valid content rectangle (including textures
+with right/bottom padding), and guards degenerate denominators. Uniforms and
+standalone shader interfaces are supplied by the caller. No temporal
+reconstruction or SGSR2 functionality is claimed for this component.
+
+Complete upstream BSD-3-Clause license follows. The original shader's 2025
+notice above and the repository license's 2023 notice below are both retained.
+No Qualcomm endorsement is implied.
+
+Copyright (c) 2023, Qualcomm Innovation Center, Inc. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors
+   may be used to endorse or promote products derived from this software
+   without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+SPDX-License-Identifier: BSD-3-Clause

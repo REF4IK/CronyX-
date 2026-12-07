@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
+#include <cmath>
 #include <inttypes.h>
 #include <dlfcn.h>
 #include <cstdio>
@@ -35,7 +36,7 @@ VulkanRendererContext::VulkanRendererContext(ANativeWindow* win, int cW, int cH,
     createInstance(); createSurface(); pickPhysicalDevice(); createLogicalDevice();
     createSwapchain(); createRenderPass(); createDSLayout();
     createPipeline(true, pipeline);
-    createFramebuffers(); createCmdPool(); createSampler();
+    createFramebuffers(); createCmdPool(); createSampler(); createSpatialSampler();
     createWinTexPool(); createCursorDS(); createCmdBufs(); createSyncObjects();
     createEffectResources();
     isRunning = true;
@@ -50,9 +51,11 @@ VulkanRendererContext::~VulkanRendererContext() {
     vk_.QueueWaitIdle(graphicsQueue);
     for (auto& [id, wt] : texMap) destroyWinTex(wt);
     texMap.clear();
+    cleanupAllAHBCache();
     
     for (auto& wt : deleteQueue) {
         if (wt.ds   != VK_NULL_HANDLE) vk_.FreeDescriptorSets(device, winTexPool, 1, &wt.ds);
+        if (wt.spatialDS != VK_NULL_HANDLE) vk_.FreeDescriptorSets(device, winTexPool, 1, &wt.spatialDS);
         if (wt.view != VK_NULL_HANDLE) vk_.DestroyImageView(device, wt.view, nullptr);
         if (wt.img  != VK_NULL_HANDLE) vk_.DestroyImage(device, wt.img, nullptr);
         if (wt.mem  != VK_NULL_HANDLE) vk_.FreeMemory(device, wt.mem, nullptr);
@@ -63,6 +66,7 @@ VulkanRendererContext::~VulkanRendererContext() {
     destroyEffectResources();
     
     vk_.DestroySampler(device, sampler, nullptr);
+    if (spatialSampler != VK_NULL_HANDLE) vk_.DestroySampler(device, spatialSampler, nullptr);
     vk_.DestroyDescriptorPool(device, winTexPool, nullptr);
     vk_.DestroyPipeline(device, pipeline, nullptr);
     vk_.DestroyPipelineLayout(device, pipeLayout, nullptr);
@@ -575,13 +579,43 @@ void VulkanRendererContext::createSampler() {
 
 void VulkanRendererContext::createWinTexPool() {
 
-    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 512};
+    // Each source can have its normal-filter and fixed-linear SGSR descriptor.
+    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1024};
     VkDescriptorPoolCreateInfo ci{}; ci.sType=VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     ci.flags=VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-    ci.poolSizeCount=1; ci.pPoolSizes=&ps; ci.maxSets=512;
+    ci.poolSizeCount=1; ci.pPoolSizes=&ps; ci.maxSets=1024;
     if (vk_.CreateDescriptorPool(device,&ci,nullptr,&winTexPool)!=VK_SUCCESS) throw std::runtime_error("wintexpool");
 }
 
+
+void VulkanRendererContext::createSpatialSampler() {
+    // SGSR's centre sample is bilinear even when the user's base filter is
+    // nearest/cubic. Keep its immutable sampler separate from normal draws.
+    VkSamplerCreateInfo ci{}; ci.sType=VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    ci.magFilter=ci.minFilter=VK_FILTER_LINEAR;
+    ci.addressModeU=ci.addressModeV=ci.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    ci.mipmapMode=VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    if (vk_.CreateSampler(device,&ci,nullptr,&spatialSampler)!=VK_SUCCESS) {
+        spatialSampler=VK_NULL_HANDLE;
+        RLOG_E("SGSR1: linear sampler unavailable; using the normal window filter");
+    }
+}
+
+void VulkanRendererContext::createSpatialDescriptor(WinTex& wt) {
+    if (spatialSampler==VK_NULL_HANDLE || !wt.spatialFormatSupported) return;
+    VkDescriptorSetAllocateInfo ai{}; ai.sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    ai.descriptorPool=winTexPool; ai.descriptorSetCount=1; ai.pSetLayouts=&dsLayout;
+    if (vk_.AllocateDescriptorSets(device,&ai,&wt.spatialDS)!=VK_SUCCESS) {
+        wt.spatialDS=VK_NULL_HANDLE;
+        RLOG_E("SGSR1: descriptor unavailable; using the normal window filter");
+        return;
+    }
+    VkDescriptorImageInfo image{spatialSampler,wt.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkWriteDescriptorSet wr{}; wr.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    wr.dstSet=wt.spatialDS; wr.dstBinding=0; wr.descriptorCount=1;
+    wr.descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; wr.pImageInfo=&image;
+    vk_.UpdateDescriptorSets(device,1,&wr,0,nullptr);
+}
 
 void VulkanRendererContext::createCursorDS() {
     VkDescriptorSetAllocateInfo ai{}; ai.sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -690,6 +724,9 @@ bool VulkanRendererContext::createWinTexResources(WinTex& wt, int w, int h) {
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,wt.stg,wt.stgMem);
     vk_.MapMemory(device,wt.stgMem,0,stgSz,0,&wt.mapped);
     wt.cap=stgSz; wt.w=w; wt.h=h; wt.needsTransition=true;
+    wt.contentW=w; wt.contentH=h; wt.contentExtentValid=true;
+    wt.spatialFormatSupported=true; // CPU upload is tightly packed B8G8R8A8_UNORM.
+    createSpatialDescriptor(wt);
     return true;
 }
 
@@ -790,6 +827,10 @@ bool VulkanRendererContext::importAHBToWinTex(WinTex& wt, AHardwareBuffer* ahb) 
     wt.isAHB=true;
     wt.w=(int)desc.width;
     wt.h=(int)desc.height;
+    // No HDR/YUV/external-format interpretation is added by this spatial path.
+    wt.spatialFormatSupported = desc.layers==1 &&
+        (fmtP.format==VK_FORMAT_R8G8B8A8_UNORM || fmtP.format==VK_FORMAT_B8G8R8A8_UNORM);
+    createSpatialDescriptor(wt);
     return true;
 }
 
@@ -852,7 +893,7 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
     VkBuffer cursorUpload, bool hasCursorUpload,
     float ox, float oy, float sx, float sy, float cw, float ch,
     short ptrX, short ptrY, short curHotX, short curHotY,
-    short curW, short curH, bool curVis)
+    short curW, short curH, bool curVis, int spatialUpscaler)
 {
     VkCommandBufferBeginInfo bi{}; bi.sType=VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     if (vk_.BeginCommandBuffer(cb,&bi)!=VK_SUCCESS) throw std::runtime_error("begin cb");
@@ -940,6 +981,38 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
 
     bool useEffects = !activeEffects.empty() && effectReadBuf.img != VK_NULL_HANDLE && effectWriteBuf.img != VK_NULL_HANDLE;
 
+    const auto windowPush = [&](const DrawEntry& d, float targetW, float targetH) {
+        WindowPushConstants pc{};
+        pc.ndcX0=(ox+(float)d.x*sx)/cw*2.f-1.f;
+        pc.ndcY0=(oy+(float)d.y*sy)/ch*2.f-1.f;
+        pc.ndcX1=(ox+(float)(d.x+d.w)*sx)/cw*2.f-1.f;
+        pc.ndcY1=(oy+(float)(d.y+d.h)*sy)/ch*2.f-1.f;
+        pc.useTexAlpha=0; // Preserve the existing opaque-window contract.
+        pc.sourceWidth=(float)d.contentW; pc.sourceHeight=(float)d.contentH;
+        pc.backingWidth=(float)d.w; pc.backingHeight=(float)d.h;
+        // Full quad, not its clipped portion. Fit/stretch/zoom are already in
+        // NDC; the viewport may belong to an effect framebuffer.
+        pc.outputWidth=std::abs(pc.ndcX1-pc.ndcX0)*0.5f*targetW;
+        pc.outputHeight=std::abs(pc.ndcY1-pc.ndcY0)*0.5f*targetH;
+        // A single-axis stretch is valid; mixed up/down scaling is not. Ignore
+        // subpixel noise around 1:1 and require a real (> half pixel) increase.
+        constexpr float equalTolerance=0.01f, upscaleThreshold=0.5f;
+        if (spatialUpscaler==1 && d.spatialEligible && d.spatialDS!=VK_NULL_HANDLE &&
+            d.contentW>=2 && d.contentH>=2 &&
+            // The scene quad still covers the full backing allocation. Keep
+            // padded/cropped sources on the baseline path until their geometry
+            // can represent a distinct content rectangle as well.
+            d.contentW==d.w && d.contentH==d.h &&
+            std::isfinite(pc.outputWidth) && std::isfinite(pc.outputHeight) &&
+            pc.outputWidth+equalTolerance>=pc.sourceWidth &&
+            pc.outputHeight+equalTolerance>=pc.sourceHeight &&
+            (pc.outputWidth>pc.sourceWidth+upscaleThreshold ||
+             pc.outputHeight>pc.sourceHeight+upscaleThreshold)) {
+            pc.spatialUpscaler=1;
+        }
+        return pc;
+    };
+
     if (useEffects) {
         // === Effect path: render scene to offscreen, apply effects, copy to swapchain ===
 
@@ -966,13 +1039,9 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
         vk_.CmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         for (auto& d : draws) {
             if (d.ds == VK_NULL_HANDLE) continue;
-            vk_.CmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeLayout, 0, 1, &d.ds, 0, nullptr);
-            WindowPushConstants pc{};
-            pc.ndcX0=(ox+(float)d.x*sx)/cw*2.f-1.f;
-            pc.ndcY0=(oy+(float)d.y*sy)/ch*2.f-1.f;
-            pc.ndcX1=(ox+(float)(d.x+d.w)*sx)/cw*2.f-1.f;
-            pc.ndcY1=(oy+(float)(d.y+d.h)*sy)/ch*2.f-1.f;
-            pc.useTexAlpha = 0;
+            WindowPushConstants pc=windowPush(d,(float)effectW,(float)effectH);
+            VkDescriptorSet ds=pc.spatialUpscaler ? d.spatialDS : d.ds;
+            vk_.CmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeLayout, 0, 1, &ds, 0, nullptr);
             vk_.CmdPushConstants(cb, pipeLayout, VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
             vk_.CmdDraw(cb, 4, 1, 0, 0);
         }
@@ -983,6 +1052,7 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
             cpc.ndcX0=(ox+cx*sx)/cw*2.f-1.f; cpc.ndcY0=(oy+cy*sy)/ch*2.f-1.f;
             cpc.ndcX1=(ox+(cx+curW)*sx)/cw*2.f-1.f; cpc.ndcY1=(oy+(cy+curH)*sy)/ch*2.f-1.f;
             cpc.useTexAlpha = 1;
+            cpc.spatialUpscaler = 0;
             vk_.CmdPushConstants(cb, pipeLayout, VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(cpc), &cpc);
             vk_.CmdDraw(cb, 4, 1, 0, 0);
         }
@@ -1164,13 +1234,9 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
         vk_.CmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         for (auto& d : draws) {
             if (d.ds==VK_NULL_HANDLE) continue;
-            vk_.CmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeLayout, 0, 1, &d.ds, 0, nullptr);
-            WindowPushConstants pc{};
-            pc.ndcX0=(ox+(float)d.x*sx)/cw*2.f-1.f;
-            pc.ndcY0=(oy+(float)d.y*sy)/ch*2.f-1.f;
-            pc.ndcX1=(ox+(float)(d.x+d.w)*sx)/cw*2.f-1.f;
-            pc.ndcY1=(oy+(float)(d.y+d.h)*sy)/ch*2.f-1.f;
-            pc.useTexAlpha = 0;
+            WindowPushConstants pc=windowPush(d,(float)swapchainExt.width,(float)swapchainExt.height);
+            VkDescriptorSet ds=pc.spatialUpscaler ? d.spatialDS : d.ds;
+            vk_.CmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeLayout, 0, 1, &ds, 0, nullptr);
             vk_.CmdPushConstants(cb, pipeLayout, VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
             vk_.CmdDraw(cb, 4, 1, 0, 0);
         }
@@ -1183,6 +1249,7 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
             cpc.ndcX0=(ox+cx*sx)/cw*2.f-1.f; cpc.ndcY0=(oy+cy*sy)/ch*2.f-1.f;
             cpc.ndcX1=(ox+(cx+curW)*sx)/cw*2.f-1.f; cpc.ndcY1=(oy+(cy+curH)*sy)/ch*2.f-1.f;
             cpc.useTexAlpha = 1;
+            cpc.spatialUpscaler = 0;
             vk_.CmdPushConstants(cb, pipeLayout, VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(cpc), &cpc);
             vk_.CmdDraw(cb, 4, 1, 0, 0);
         }
@@ -1337,6 +1404,14 @@ ok=true;}catch(...){}
     const int engineKind = fgEngineKind_.load(std::memory_order_relaxed);
     const bool fgConfigChanged = fgConfigDirty_.exchange(false, std::memory_order_relaxed);
     const bool fgEngineChanged = fgEngineChanged_.exchange(false, std::memory_order_relaxed);
+    // Do not interpolate a newly processed source against another filter's
+    // history. Engine state is reset only on the render thread.
+    if (spatialUpscalerDirty_.exchange(false, std::memory_order_acq_rel)) {
+        if (cronyfgEngine_) cronyfgEngine_->reset();
+        if (wfgEngine_) wfgEngine_->reset();
+        if (lsfgEngine_) lsfgEngine_->reset();
+        fgSourceFrames_=0;
+    }
     if (fgEngineChanged) {
         if (cronyfgEngine_) cronyfgEngine_->reset();
         if (wfgEngine_) wfgEngine_->reset();
@@ -1471,6 +1546,7 @@ ok=true;}catch(...){}
     for (uint32_t k = 0; k < fgPlan_.presents; k++) vk_.ResetCommandBuffer(cmdBufs[cmdSlot(k)],0);
 
     float ox,oy,sx,sy,cw,ch;
+    int spatialUpscaler=0;
     short ptrX,ptrY,curHotX,curHotY,curW,curH; bool curVis;
     VkBuffer curUpload=VK_NULL_HANDLE; bool hasCurUpload=false;
 
@@ -1491,6 +1567,7 @@ ok=true;}catch(...){}
         // all resources queued for that frame are safe to destroy.
         for (auto& wt : pendingDelete[currentFrame]) {
             if (wt.ds  !=VK_NULL_HANDLE) vk_.FreeDescriptorSets(device,winTexPool,1,&wt.ds);
+            if (wt.spatialDS!=VK_NULL_HANDLE) vk_.FreeDescriptorSets(device,winTexPool,1,&wt.spatialDS);
             if (wt.view!=VK_NULL_HANDLE) vk_.DestroyImageView(device,wt.view,nullptr);
             if (wt.img !=VK_NULL_HANDLE) vk_.DestroyImage(device,wt.img,nullptr);
             if (wt.mem !=VK_NULL_HANDLE) vk_.FreeMemory(device,wt.mem,nullptr);
@@ -1506,6 +1583,7 @@ ok=true;}catch(...){}
 
         ox=sceneOffsetX; oy=sceneOffsetY; sx=sceneScaleX; sy=sceneScaleY;
         cw=(float)containerWidth; ch=(float)containerHeight;
+        spatialUpscaler=spatialUpscalerMode_.load(std::memory_order_relaxed);
         ptrX=(short)pointerX.load(); ptrY=(short)pointerY.load();
         curHotX=cursorHotX; curHotY=cursorHotY; curW=cursorTexW; curH=cursorTexH;
         curVis=cursorVisible.load();
@@ -1518,6 +1596,9 @@ ok=true;}catch(...){}
             if (wt.ds==VK_NULL_HANDLE) continue;
             DrawEntry de{wt.img,wt.ds,VK_NULL_HANDLE,re.x,re.y,wt.w,wt.h};
             de.isAHB=wt.isAHB;
+            de.spatialDS=wt.spatialDS;
+            de.contentW=wt.contentW; de.contentH=wt.contentH;
+            de.spatialEligible=wt.contentExtentValid && wt.spatialFormatSupported;
             if (wt.needsTransition) { de.needsTransition=true; wt.needsTransition=false; }
             bool isDirty = dirtyFlags[re.id].load(std::memory_order_acquire);
             if (isDirty && !wt.isAHB && wt.stg!=VK_NULL_HANDLE) {
@@ -1552,7 +1633,7 @@ ok=true;}catch(...){}
     recordCmdBuf(cmdBufs[cmdSlot(0)],imgIdx,frameDraws,
         frameAhbTransitions,framePreUpload,framePostUpload,
         curUpload,hasCurUpload,
-        ox,oy,sx,sy,cw,ch,ptrX,ptrY,curHotX,curHotY,curW,curH,effectiveCurVis);
+        ox,oy,sx,sy,cw,ch,ptrX,ptrY,curHotX,curHotY,curW,curH,effectiveCurVis,spatialUpscaler);
 
     // Each pending present gets its own submit: slot 0 (above) already holds
     // the composite + shared passes + generated frame 0; later generations
@@ -1734,7 +1815,7 @@ void VulkanRendererContext::updateWindowContent(int64_t id, void* px, short w, s
     needsRender.store(true); dirtyCV.notify_one();
 }
 
-void VulkanRendererContext::updateWindowContentAHB(int64_t id, AHardwareBuffer* ahb, short, short, int, int) {
+void VulkanRendererContext::updateWindowContentAHB(int64_t id, AHardwareBuffer* ahb, short w, short h, int, int) {
     if (!ahb) return;
     std::lock_guard<std::mutex> lk(renderMutex);
 
@@ -1794,10 +1875,18 @@ void VulkanRendererContext::updateWindowContentAHB(int64_t id, AHardwareBuffer* 
     wt.mem  = src.mem;
     wt.view = src.view;
     wt.ds   = src.ds;
+    wt.spatialDS=src.spatialDS;
     wt.isAHB = true;
     wt.ahb  = ahb;
     wt.w    = src.w;
     wt.h    = src.h;
+    // Cached allocation extent is not a window's logical content rectangle.
+    // Refresh per-present metadata on cache hits too. Zero/invalid extent
+    // preserves the baseline draw and disables SGSR instead of guessing.
+    wt.contentExtentValid=w>0 && h>0 && w<=src.w && h<=src.h;
+    wt.contentW=std::clamp((int)w,0,src.w);
+    wt.contentH=std::clamp((int)h,0,src.h);
+    wt.spatialFormatSupported=src.spatialFormatSupported;
 
     if (src.needsTransition) {
         wt.needsTransition  = true;
@@ -1856,6 +1945,7 @@ void VulkanRendererContext::removeWindow(int64_t id) {
 void VulkanRendererContext::cleanupAllAHBCache() {
     for (auto& [ahb, wt] : ahbImportCache) {
         if (wt.ds   != VK_NULL_HANDLE) vk_.FreeDescriptorSets(device, winTexPool, 1, &wt.ds);
+        if (wt.spatialDS != VK_NULL_HANDLE) vk_.FreeDescriptorSets(device, winTexPool, 1, &wt.spatialDS);
         if (wt.view != VK_NULL_HANDLE) vk_.DestroyImageView(device, wt.view, nullptr);
         if (wt.img  != VK_NULL_HANDLE) vk_.DestroyImage(device, wt.img, nullptr);
         if (wt.mem  != VK_NULL_HANDLE) vk_.FreeMemory(device, wt.mem, nullptr);
@@ -1917,6 +2007,33 @@ void VulkanRendererContext::setFilterMode(int mode) {
     needsRender.store(true); dirtyCV.notify_one();
 }
 
+void VulkanRendererContext::updateScanoutDisabledLocked() {
+    // Lock order: frameMutex (exclusive), then renderMutex. Java owns restoring
+    // SurfaceControls and resuming content updates/render-list submission.
+    const bool blocked=scanoutDisabledRequested_ || !activeEffects.empty() ||
+        spatialUpscalerMode_.load(std::memory_order_relaxed)!=0;
+    scanoutDisabled.store(blocked,std::memory_order_release);
+    if (blocked && scanoutActive.load()) destroyScanout();
+}
+
+void VulkanRendererContext::setScanoutDisabled(bool disabled) {
+    std::unique_lock<std::shared_mutex> frameLock(frameMutex);
+    std::lock_guard<std::mutex> lk(renderMutex);
+    scanoutDisabledRequested_=disabled;
+    updateScanoutDisabledLocked();
+    needsRender.store(true); dirtyCV.notify_one();
+}
+
+void VulkanRendererContext::setSpatialUpscaler(int mode) {
+    const int next=mode==1 ? 1 : 0;
+    std::unique_lock<std::shared_mutex> frameLock(frameMutex);
+    std::lock_guard<std::mutex> lk(renderMutex);
+    const int previous=spatialUpscalerMode_.exchange(next,std::memory_order_relaxed);
+    updateScanoutDisabledLocked();
+    if (previous!=next) spatialUpscalerDirty_.store(true,std::memory_order_release);
+    needsRender.store(true); dirtyCV.notify_one();
+}
+
 void VulkanRendererContext::setSwapRB(bool enabled) {
     if (swapRB == enabled) return;
     swapRB = enabled;
@@ -1945,9 +2062,11 @@ std::vector<int> VulkanRendererContext::getSupportedPresentModes() const {
 // ============ Effect post-processing ============
 
 void VulkanRendererContext::setEffects(const EffectEntry* entries, int count) {
+    std::unique_lock<std::shared_mutex> frameLock(frameMutex);
     std::lock_guard<std::mutex> lk(renderMutex);
     activeEffects.clear();
     for (int i = 0; i < count; i++) activeEffects.push_back(entries[i]);
+    updateScanoutDisabledLocked();
     RLOG("setEffects: %d effects set", count);
     // Full-res: буферы в размере swapchain. NDC-математика сцены относительная
     // (cw/ch), раскладка от размера вьюпорта не зависит — только детализация.
@@ -1973,8 +2092,10 @@ void VulkanRendererContext::ensureEffectBuffersLocked() {
 }
 
 void VulkanRendererContext::clearEffects() {
+    std::unique_lock<std::shared_mutex> frameLock(frameMutex);
     std::lock_guard<std::mutex> lk(renderMutex);
     activeEffects.clear();
+    updateScanoutDisabledLocked();
     RLOG("clearEffects: all effects removed");
     needsRender.store(true); dirtyCV.notify_one();
 }
@@ -2667,6 +2788,7 @@ void VulkanRendererContext::recordCursorOverlay(VkCommandBuffer cb, uint32_t img
     pc.ndcX1=(c.ox+(cx+c.w)*c.sx)/c.cw*2.f-1.f;
     pc.ndcY1=(c.oy+(cy+c.h)*c.sy)/c.ch*2.f-1.f;
     pc.useTexAlpha=1;
+    pc.spatialUpscaler=0;
     vk_.CmdPushConstants(cb,pipeLayout,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,
                          0,sizeof(pc),&pc);
     vk_.CmdDraw(cb,4,1,0,0);

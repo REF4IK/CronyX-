@@ -64,6 +64,7 @@ import com.winlator.cmod.core.KeyValueSet
 import com.winlator.cmod.core.MmkvPreferences
 import com.winlator.cmod.core.ProcessHelper
 import com.winlator.cmod.core.SensorReader
+import com.winlator.cmod.core.SpatialUpscalerConfig
 import com.winlator.cmod.core.StringUtils
 import com.winlator.cmod.inputcontrols.AccentTheme
 import com.winlator.cmod.inputcontrols.ControlsProfile
@@ -392,6 +393,9 @@ fun XPanelEffects(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
     var enableSharpen by remember { mutableStateOf(preferences.getBoolean("effect_sharpen", false)) }
     var enableSmooth by remember { mutableStateOf(preferences.getBoolean("effect_smooth", false)) }
     var enableHDR by remember { mutableStateOf(preferences.getBoolean("effect_hdr", false)) }
+    var spatialUpscalerMode by remember(activity) {
+        mutableIntStateOf(SpatialUpscalerConfig.normalizeMode(activity.getSpatialUpscalerMode()))
+    }
     // Растяжение экрана: pref >= 0 — сохранённое ползунком значение; иначе текущее состояние рендера
     // (контейнер/ярлык с фиксированным stretch = 1.0, иначе 0).
     var stretchAmount by remember {
@@ -498,7 +502,10 @@ fun XPanelEffects(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
     GamePanelShell(
         footer = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { resetSettings() }) {
+                TextButton(onClick = {
+                    resetSettings()
+                    spatialUpscalerMode = SpatialUpscalerConfig.MODE_OFF
+                }) {
                     Text(stringResource(R.string.reset), color = MaterialTheme.colorScheme.error)
                 }
                 GameFooterOkCancel(
@@ -507,7 +514,11 @@ fun XPanelEffects(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
                         activity.applyScreenStretch(originalStretchAmount)
                         onDismiss()
                     },
-                    onOk = { applyVulkanEffects(); onDismiss() }
+                    onOk = {
+                        applyVulkanEffects()
+                        activity.setSpatialUpscalerMode(spatialUpscalerMode)
+                        onDismiss()
+                    }
                 )
             }
         }
@@ -527,6 +538,12 @@ fun XPanelEffects(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
                     activity.applyScreenStretch(it) // живой предпросмотр
                 },
                 valueRange = 0f..1f
+            )
+            SpatialUpscalerControls(
+                mode = spatialUpscalerMode,
+                supported = activity.isSpatialUpscalerSupported(),
+                blockedByNeuralScale = activity.isSpatialUpscalerBlockedByNeuralScale(),
+                onModeChange = { spatialUpscalerMode = it },
             )
             GameSectionTitle(stringResource(R.string.profile))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

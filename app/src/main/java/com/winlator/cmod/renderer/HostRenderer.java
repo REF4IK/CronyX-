@@ -19,6 +19,8 @@ public interface HostRenderer {
     default void setMagnifierZoom(float zoom) {}
     default void setEffects(int[] types, float[][] paramsArr) {}
     default void clearEffects() {}
+    default boolean supportsSpatialUpscaler() { return false; }
+    default void setSpatialUpscaler(int mode) {}
     default float getMagnifierZoom() { return 1f; }
     default void toggleFullscreen() {}
     default boolean isFullscreen() { return false; }
