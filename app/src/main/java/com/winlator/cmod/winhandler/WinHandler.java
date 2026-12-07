@@ -2,8 +2,13 @@ package com.winlator.cmod.winhandler;
 
 import static com.winlator.cmod.inputcontrols.ExternalController.TRIGGER_IS_AXIS;
 
+import android.content.Context;
 import android.content.SharedPreferences;
+import android.hardware.input.InputManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 
@@ -14,6 +19,7 @@ import com.winlator.cmod.core.StringUtils;
 import com.winlator.cmod.inputcontrols.ControlsProfile;
 import com.winlator.cmod.inputcontrols.ExternalController;
 import com.winlator.cmod.inputcontrols.GamepadState;
+import com.winlator.cmod.inputcontrols.GameRumbleSession;
 import com.winlator.cmod.math.Mathf;
 import com.winlator.cmod.xserver.XServer;
 import com.winlator.cmod.runtime.display.wayland.WaylandCompositor;
@@ -41,16 +47,23 @@ public class WinHandler {
     public static final byte FLAG_INPUT_TYPE_DINPUT = 0x08;
     public static final byte DEFAULT_INPUT_TYPE = FLAG_INPUT_TYPE_XINPUT;
     public static final byte INPUT_TYPE_MIXED = 2;
-    private DatagramSocket socket;
+    private volatile DatagramSocket socket;
     private final ByteBuffer sendData = ByteBuffer.allocate(64).order(ByteOrder.LITTLE_ENDIAN);
     private final ByteBuffer receiveData = ByteBuffer.allocate(64).order(ByteOrder.LITTLE_ENDIAN);
     private final DatagramPacket sendPacket = new DatagramPacket(sendData.array(), 64);
     private final DatagramPacket receivePacket = new DatagramPacket(receiveData.array(), 64);
     private final ArrayDeque<Runnable> actions = new ArrayDeque<>();
     private boolean initReceived = false;
-    private boolean running = false;
+    private volatile boolean running = false;
     private OnGetProcessInfoListener onGetProcessInfoListener;
-    private ExternalController currentController;
+    private volatile ExternalController currentController;
+    private final InputManager inputManager;
+    private volatile boolean controllerTrackingStopped;
+    private final InputManager.InputDeviceListener inputDeviceListener = new InputManager.InputDeviceListener() {
+        @Override public void onInputDeviceAdded(int deviceId) { onControllerDevicesChanged(); }
+        @Override public void onInputDeviceRemoved(int deviceId) { onControllerDeviceRemoved(deviceId); }
+        @Override public void onInputDeviceChanged(int deviceId) { onControllerDevicesChanged(); }
+    };
     private InetAddress localhost;
     private byte inputType = DEFAULT_INPUT_TYPE;
     private final XServerDisplayActivity activity;
@@ -58,7 +71,7 @@ public class WinHandler {
     private SharedPreferences preferences;
     private byte triggerType;
 
-    private boolean xinputDisabled; // Used for exclusive mouse control
+    private volatile boolean xinputDisabled; // Used for exclusive mouse control
     private boolean xinputDisabledInitialized = false;
 
 
@@ -191,14 +204,22 @@ public class WinHandler {
     public WinHandler(XServerDisplayActivity activity) {
         this.activity = activity;
         preferences = new com.winlator.cmod.core.MmkvPreferences();
+        triggerType = (byte) preferences.getInt("trigger_type", TRIGGER_IS_AXIS);
+        xinputDisabled = preferences.getBoolean("xinput_toggle", false);
+        inputManager = (InputManager) activity.getSystemService(Context.INPUT_SERVICE);
+        if (inputManager != null) {
+            inputManager.registerInputDeviceListener(inputDeviceListener, new Handler(Looper.getMainLooper()));
+        }
     }
     private boolean sendPacket(int port) {
+        final DatagramSocket sendingSocket = socket;
+        if (sendingSocket == null || sendingSocket.isClosed()) return false;
         try {
             int size = sendData.position();
             if (size == 0) return false;
             sendPacket.setAddress(localhost);
             sendPacket.setPort(port);
-            socket.send(sendPacket);
+            sendingSocket.send(sendPacket);
             return true;
         }
         catch (IOException e) {
@@ -392,30 +413,45 @@ public class WinHandler {
         }
     }
 
-    private void startSendThread() {
-        Executors.newSingleThreadExecutor().execute(() -> {
-            while (running) {
+    private boolean isSocketActive(DatagramSocket currentSocket) {
+        return running && !controllerTrackingStopped && socket == currentSocket && !currentSocket.isClosed();
+    }
+
+    private void startSendThread(DatagramSocket sendingSocket) {
+        new Thread(() -> {
+            while (isSocketActive(sendingSocket)) {
                 synchronized (actions) {
-                    while (initReceived && !actions.isEmpty()) actions.poll().run();
+                    while (isSocketActive(sendingSocket) && initReceived && !actions.isEmpty()) actions.poll().run();
+                    if (!isSocketActive(sendingSocket)) return;
                     try {
                         actions.wait();
                     }
-                    catch (InterruptedException e) {}
+                    catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
                 }
             }
-        });
+        }, "WinHandler-TX").start();
     }
 
     public void stop() {
-        running = false;
-
-        if (socket != null) {
-            socket.close();
+        final DatagramSocket stoppedSocket;
+        synchronized (this) {
+            running = false;
+            stoppedSocket = socket;
             socket = null;
+            if (!controllerTrackingStopped) {
+                controllerTrackingStopped = true;
+                if (inputManager != null) inputManager.unregisterInputDeviceListener(inputDeviceListener);
+                setCurrentController(null);
+            }
         }
+        if (stoppedSocket != null) stoppedSocket.close();
+        activity.publishGameRumbleInput();
 
         synchronized (actions) {
-            actions.notify();
+            actions.notifyAll();
         }
     }
 
@@ -441,6 +477,7 @@ public class WinHandler {
                 if (!xinputDisabledInitialized) {
                     xinputDisabled = preferences.getBoolean("xinput_toggle", false);
                 }
+                activity.publishGameRumbleInput();
 
                 // Load the flag to use legacy input method
                 useLegacyInputMethod = preferences.getBoolean("useLegacyInputMethod", false);
@@ -482,17 +519,15 @@ public class WinHandler {
                 if (xinputDisabled) return;
                 boolean isXInput = receiveData.get() == 1;
                 boolean notify = receiveData.get() == 1;
-                final ControlsProfile profile = activity.getInputControlsView().getProfile();
+                final ControlsProfile profile = activity.getInputControlsView() != null
+                        ? activity.getInputControlsView().getProfile() : null;
                 boolean useVirtualGamepad = profile != null && profile.isVirtualGamepad();
 
-                if (!useVirtualGamepad && (currentController == null || !currentController.isConnected())) {
-                    currentController = ExternalController.getController(0);
-                    if (currentController != null) {
-                        currentController.setTriggerType(triggerType);
-                    }
-                }
+                if (!useVirtualGamepad) refreshCurrentController(null);
+                activity.publishGameRumbleInput();
 
-                final boolean enabled = currentController != null || useVirtualGamepad;
+                final ExternalController selectedController = currentController;
+                final boolean enabled = selectedController != null || useVirtualGamepad;
 
                 if (enabled && notify) {
                     if (!gamepadClients.contains(port)) gamepadClients.add(port);
@@ -505,7 +540,7 @@ public class WinHandler {
                     sendData.put(RequestCodes.GET_GAMEPAD);
 
                     if (enabled) {
-                        sendData.putInt(!useVirtualGamepad ? currentController.getDeviceId() : profile.id);
+                        sendData.putInt(!useVirtualGamepad ? selectedController.getDeviceId() : profile.id);
 
                         if (useLegacyInputMethod) {
                             // Use legacy DInput mapper type
@@ -515,7 +550,7 @@ public class WinHandler {
                             sendData.put(inputType);
                         }
 
-                        byte[] bytes = (useVirtualGamepad ? profile.getName() : currentController.getName()).getBytes();
+                        byte[] bytes = (useVirtualGamepad ? profile.getName() : selectedController.getName()).getBytes();
                         sendData.putInt(bytes.length);
                         sendData.put(bytes);
                     } else {
@@ -529,11 +564,16 @@ public class WinHandler {
             case RequestCodes.GET_GAMEPAD_STATE: {
                 if (xinputDisabled) return;
                 int gamepadId = receiveData.getInt();
-                final ControlsProfile profile = activity.getInputControlsView().getProfile();
+                final ControlsProfile profile = activity.getInputControlsView() != null
+                        ? activity.getInputControlsView().getProfile() : null;
                 boolean useVirtualGamepad = profile != null && profile.isVirtualGamepad();
-                final boolean enabled = currentController != null || useVirtualGamepad;
 
-                if (currentController != null && currentController.getDeviceId() != gamepadId) currentController = null;
+                final ExternalController controller = currentController;
+                final boolean matchingController = controller != null && controller.getDeviceId() == gamepadId;
+                if (controller != null && !matchingController && !isGameRumbleBridgePrepared()) setCurrentController(null);
+                activity.publishGameRumbleInput();
+                final ExternalController selectedController = matchingController ? controller : null;
+                final boolean enabled = selectedController != null || useVirtualGamepad;
 
                 addAction(() -> {
                     sendData.rewind();
@@ -545,7 +585,7 @@ public class WinHandler {
                         if (useVirtualGamepad) {
                             profile.getGamepadState().writeTo(sendData);
                         } else {
-                            currentController.state.writeTo(sendData);
+                            selectedController.state.writeTo(sendData);
                         }
                     }
 
@@ -554,8 +594,11 @@ public class WinHandler {
                 break;
             }
             case RequestCodes.RELEASE_GAMEPAD: {
-                currentController = null;
                 gamepadClients.clear();
+                if (!isGameRumbleBridgePrepared()) {
+                    setCurrentController(null);
+                    activity.publishGameRumbleInput();
+                }
                 break;
             }
             case RequestCodes.CURSOR_POS_FEEDBACK: {
@@ -587,18 +630,30 @@ public class WinHandler {
             catch (UnknownHostException ex) {}
         }
 
-        running = true;
-        startSendThread();
-        Executors.newSingleThreadExecutor().execute(() -> {
+        synchronized (this) {
+            if (running || controllerTrackingStopped) return;
+            running = true;
+        }
+        new Thread(() -> {
+            DatagramSocket createdSocket = null;
             try {
-                socket = new DatagramSocket(null);
-                socket.setReuseAddress(true);
-                socket.bind(new InetSocketAddress((InetAddress)null, SERVER_PORT));
+                synchronized (this) {
+                    if (!running || controllerTrackingStopped) return;
+                }
+                createdSocket = new DatagramSocket(null);
+                createdSocket.setReuseAddress(true);
+                synchronized (this) {
+                    if (!running || controllerTrackingStopped) return;
+                    createdSocket.bind(new InetSocketAddress((InetAddress)null, SERVER_PORT));
+                    socket = createdSocket;
+                }
+                startSendThread(createdSocket);
 
-                while (running) {
-                    socket.receive(receivePacket);
+                while (isSocketActive(createdSocket)) {
+                    createdSocket.receive(receivePacket);
 
                     synchronized (actions) {
+                        if (!isSocketActive(createdSocket)) break;
                         receiveData.rewind();
                         byte requestCode = receiveData.get();
                         handleRequest(requestCode, receivePacket.getPort());
@@ -606,14 +661,27 @@ public class WinHandler {
                 }
             }
             catch (IOException e) {}
-        });
+            finally {
+                if (createdSocket != null) createdSocket.close();
+                synchronized (this) {
+                    if (socket == createdSocket) socket = null;
+                    running = false;
+                }
+                synchronized (actions) {
+                    actions.notifyAll();
+                }
+            }
+        }, "WinHandler-RX").start();
     }
 
     public void sendGamepadState() {
+        activity.publishGameRumbleInput();
         if (!initReceived || gamepadClients.isEmpty() || xinputDisabled ) return; // Add this check
-        final ControlsProfile profile = activity.getInputControlsView().getProfile();
+        final ControlsProfile profile = activity.getInputControlsView() != null
+                ? activity.getInputControlsView().getProfile() : null;
         final boolean useVirtualGamepad = profile != null && profile.isVirtualGamepad();
-        final boolean enabled = currentController != null || useVirtualGamepad;
+        final ExternalController selectedController = currentController;
+        final boolean enabled = selectedController != null || useVirtualGamepad;
 
         for (final int port : gamepadClients) {
             addAction(() -> {
@@ -622,8 +690,8 @@ public class WinHandler {
                 sendData.put((byte)(enabled ? 1 : 0));
 
                 if (enabled) {
-                    sendData.putInt(!useVirtualGamepad ? currentController.getDeviceId() : profile.id);
-                    GamepadState state = useVirtualGamepad ? profile.getGamepadState() : currentController.state;
+                    sendData.putInt(!useVirtualGamepad ? selectedController.getDeviceId() : profile.id);
+                    GamepadState state = useVirtualGamepad ? profile.getGamepadState() : selectedController.state;
 
                     // Combine gyro input with thumbstick input
                     state.thumbRX = Mathf.clamp(state.thumbRX + gyroX, -1.0f, 1.0f); // Apply clamping
@@ -640,7 +708,17 @@ public class WinHandler {
     public void setXInputDisabled(boolean disabled) {
         this.xinputDisabled = disabled;
         this.xinputDisabledInitialized = true; // Mark as initialized
+        activity.publishGameRumbleInput();
         Log.d("WinHandler", "XInput Disabled set to: " + xinputDisabled);
+    }
+
+    public boolean isXInputDisabled() {
+        return xinputDisabled;
+    }
+
+    private boolean isGameRumbleBridgePrepared() {
+        final GameRumbleSession session = activity.getGameRumbleSession();
+        return session != null && session.isBridgePrepared();
     }
 
 
@@ -655,9 +733,11 @@ public class WinHandler {
 //    }
 
     public boolean onGenericMotionEvent(MotionEvent event) {
+        ensureControllerForEvent(event.getDevice());
         boolean handled = false;
-        if (currentController != null && currentController.getDeviceId() == event.getDeviceId()) {
-            handled = currentController.updateStateFromMotionEvent(event);
+        final ExternalController controller = currentController;
+        if (controller != null && controller.getDeviceId() == event.getDeviceId()) {
+            handled = controller.updateStateFromMotionEvent(event);
             if (handled) sendGamepadState();
 
             // Check if gyroTriggerButton is L2 or R2, and process accordingly
@@ -697,7 +777,9 @@ public class WinHandler {
 
 
     public boolean onKeyEvent(KeyEvent event) {
+        ensureControllerForEvent(event.getDevice());
         boolean handled = false;
+        final ExternalController controller = currentController;
 
         if (event.getKeyCode() == gyroTriggerButton) {
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
@@ -710,9 +792,9 @@ public class WinHandler {
                 isGyroActive = false;
 
                 // Reset the analog stick to center when the gyro activator is released
-                if (currentController != null) {
-                    currentController.state.thumbRX = 0.0f; // Reset X axis
-                    currentController.state.thumbRY = 0.0f; // Reset Y axis
+                if (controller != null) {
+                    controller.state.thumbRX = 0.0f; // Reset X axis
+                    controller.state.thumbRY = 0.0f; // Reset Y axis
                 }
 
                 // Immediately send the updated gamepad state
@@ -720,13 +802,13 @@ public class WinHandler {
             }
         }
 
-        if (currentController != null && currentController.getDeviceId() == event.getDeviceId() && event.getRepeatCount() == 0) {
+        if (controller != null && controller.getDeviceId() == event.getDeviceId() && event.getRepeatCount() == 0) {
             int action = event.getAction();
 
             if (action == KeyEvent.ACTION_DOWN) {
-                handled = currentController.updateStateFromKeyEvent(event);
+                handled = controller.updateStateFromKeyEvent(event);
             } else if (action == KeyEvent.ACTION_UP) {
-                handled = currentController.updateStateFromKeyEvent(event);
+                handled = controller.updateStateFromKeyEvent(event);
             }
 
             if (handled) sendGamepadState();
@@ -741,6 +823,7 @@ public class WinHandler {
 
     public void setInputType(byte inputType) {
         this.inputType = inputType;
+        activity.publishGameRumbleInput();
     }
 
     public ExternalController getCurrentController() {
@@ -755,21 +838,59 @@ public class WinHandler {
     }
 
     public void initializeController() {
-        currentController = ExternalController.getController(0);
-        if (currentController != null) {
-            currentController.setContext(activity); // Ensure context is set
-            // Enforce mappings upon initialization
-//            for (byte originalButton : ExternalController.buttonMappings.keySet()) {
-//                currentController.setButtonMapping(originalButton, ExternalController.buttonMappings.get(originalButton));
-//            }
-//
-//
-//            SharedPreferences preferences = PreferenceManager.getDefaultSharedPreferences(activity.getBaseContext());
-//            triggerType = (byte) preferences.getInt("trigger_type", TRIGGER_IS_AXIS);
-//            currentController.setTriggerType(triggerType); // Ensure triggerType is set
+        triggerType = (byte) preferences.getInt("trigger_type", TRIGGER_IS_AXIS);
+        refreshCurrentController(null);
+        activity.publishGameRumbleInput();
+    }
 
-            Log.d("WinHandler", "Force mappings applied on initialization.");
+    private void onControllerDevicesChanged() {
+        if (controllerTrackingStopped) return;
+        refreshCurrentController(null);
+        sendGamepadState();
+    }
+
+    private void onControllerDeviceRemoved(int deviceId) {
+        synchronized (this) {
+            if (controllerTrackingStopped) return;
+            if (currentController != null && currentController.getDeviceId() == deviceId) setCurrentController(null);
         }
+        onControllerDevicesChanged();
+    }
+
+    private void ensureControllerForEvent(InputDevice device) {
+        if (ExternalController.isGameController(device) && refreshCurrentController(device)) {
+            activity.publishGameRumbleInput();
+        }
+    }
+
+    private synchronized boolean refreshCurrentController(InputDevice preferredDevice) {
+        if (controllerTrackingStopped) return false;
+        final ExternalController controller = currentController;
+        if (controller != null) {
+            InputDevice device = InputDevice.getDevice(controller.getDeviceId());
+            if (ExternalController.isGameController(device) && device.getDescriptor().equals(controller.getId())) {
+                controller.setTriggerType(triggerType);
+                return false;
+            }
+        }
+
+        ExternalController replacement = controller != null ? ExternalController.getController(controller.getId()) : null;
+        if (replacement == null && ExternalController.isGameController(preferredDevice)) {
+            replacement = ExternalController.getController(preferredDevice.getId());
+        }
+        if (replacement == null) replacement = ExternalController.getController(0);
+        setCurrentController(replacement);
+        return controller != replacement;
+    }
+
+    private synchronized void setCurrentController(ExternalController controller) {
+        if (currentController == controller) return;
+        if (currentController != null) currentController.unregisterListener();
+        if (controller != null) {
+            controller.setContext(activity);
+            controller.setTriggerType(triggerType);
+        }
+        currentController = controller;
     }
 
 

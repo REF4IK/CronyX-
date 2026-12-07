@@ -1,0 +1,7 @@
+LIBRARY xinput9_1_0
+EXPORTS
+    DllMain @1 PRIVATE
+    XInputGetCapabilities=CmodXInputGetCapabilities910 @2
+    XInputGetDSoundAudioDeviceGuids=CmodXInputGetDSoundAudioDeviceGuids @3
+    XInputGetState=CmodXInputGetState @4
+    XInputSetState=CmodXInputSetState @5

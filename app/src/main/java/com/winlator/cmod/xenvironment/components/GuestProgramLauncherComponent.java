@@ -9,14 +9,19 @@ import androidx.preference.PreferenceManager;
 
 import com.winlator.cmod.box86_64.Box86_64Preset;
 import com.winlator.cmod.box86_64.Box86_64PresetManager;
+import com.winlator.cmod.container.Container;
+import com.winlator.cmod.container.Shortcut;
 import com.winlator.cmod.core.Callback;
 import com.winlator.cmod.core.DefaultVersion;
 import com.winlator.cmod.core.EnvVars;
 import com.winlator.cmod.core.Fsr4NpuManager;
+import com.winlator.cmod.core.GameInputBridgeInstaller;
+import com.winlator.cmod.core.GameLocalInputBridge;
 import com.winlator.cmod.core.ProcessHelper;
 import com.winlator.cmod.core.TarCompressorUtils;
 import com.winlator.cmod.fexcore.FEXCorePreset;
 import com.winlator.cmod.fexcore.FEXCorePresetManager;
+import com.winlator.cmod.inputcontrols.GameRumbleSession;
 import com.winlator.cmod.xconnector.UnixSocketConfig;
 import com.winlator.cmod.xenvironment.EnvironmentComponent;
 import com.winlator.cmod.xenvironment.ImageFs;
@@ -36,6 +41,7 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
     private Callback<Integer> terminationCallback;
     private static final Object lock = new Object();
     protected static final Object GUEST_LAUNCH_LOCK = new Object();
+    private final GameRumbleSession gameRumbleSession = GameRumbleSession.getActive();
     private static final WineProcessLaunchBarrier launchBarrier = new WineProcessLaunchBarrier(
             new WineProcessLaunchBarrier.ProcFs(new File("/proc"), Process.myUid(), Process.myPid(), directory -> {
                 try { return android.system.Os.stat(directory.getPath()).st_uid; }
@@ -105,6 +111,104 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         return true;
     }
 
+    /** Runs under the launch barrier, after the final user environment has been merged. */
+    protected final void prepareGameInput(EnvVars envVars, boolean arm64ec, Container container, Shortcut shortcut) {
+        checkGameInputLaunch();
+        ImageFs imageFs = environment.getImageFs();
+        boolean enabled = gameRumbleSession != null && gameRumbleSession.isEnabled();
+        for (String key : new String[]{"CMOD_INPUT_FILE", "CMOD_INPUT_TOKEN", "CMOD_INPUT_PORT"}) envVars.remove(key);
+        EnvVars preparedEnv = new EnvVars();
+        preparedEnv.putAll(envVars);
+        final File prefix;
+        try {
+            prefix = resolveGameInputPrefix(imageFs.getRootDir(), envVars.get("WINEPREFIX"), isProotLaunch());
+        } catch (IOException error) {
+            throw new IllegalStateException("Cannot resolve the game Wine prefix", error);
+        }
+        try {
+            GameInputBridgeInstaller.prepare(environment.getContext(),
+                    prefix, arm64ec,
+                    new File(imageFs.getWinePath()), preparedEnv, enabled);
+            GameLocalInputBridge.prepare(environment.getContext(), container, shortcut, enabled);
+            checkGameInputLaunch();
+            if (gameRumbleSession != null) {
+                if (enabled && isProotLaunch()) {
+                    gameRumbleSession.prepare(preparedEnv, new File(imageFs.getTmpDir(), "cmod-input-sessions"),
+                            "/usr/tmp/cmod-input-sessions");
+                } else if (enabled) {
+                    gameRumbleSession.prepare(preparedEnv);
+                } else {
+                    gameRumbleSession.stopGuest();
+                }
+            }
+            checkGameInputLaunch();
+            envVars.clear();
+            envVars.putAll(preparedEnv);
+        } catch (IOException error) {
+            if (gameRumbleSession != null) gameRumbleSession.setPreparationError(error.getMessage());
+            recoverGameInput(prefix, arm64ec, container, shortcut, preparedEnv, error);
+            if (com.winlator.cmod.BuildConfig.DEBUG) Log.w("GameRumble", "Bridge unavailable; original input restored", error);
+        } catch (RuntimeException | LinkageError error) {
+            if (gameRumbleSession != null) gameRumbleSession.stopGuest();
+            recoverGameInput(prefix, arm64ec, container, shortcut, preparedEnv, error);
+            throw error;
+        }
+        checkGameInputLaunch();
+    }
+
+    protected final void checkGameInputLaunch() {
+        checkGuestLaunchInterrupted();
+        if (gameRumbleSession != null && gameRumbleSession.isClosed()) {
+            throw new IllegalStateException("Wine launch cancelled: game activity closed");
+        }
+    }
+
+    static File resolveGameInputPrefix(File root, String configured, boolean proot) throws IOException {
+        if (configured == null || configured.isEmpty()) return new File(root, "home/xuser/.wine").getCanonicalFile();
+        File prefix = new File(configured);
+        if (proot && (configured.startsWith("/") || prefix.isAbsolute())) {
+            String rootPath = root.getCanonicalPath();
+            String candidate = prefix.getCanonicalPath();
+            // Accept an already translated host path, otherwise resolve inside the guest root.
+            if (candidate.equals(rootPath) || candidate.startsWith(rootPath + File.separator)) return prefix.getCanonicalFile();
+            return new File(root, configured.substring(1)).getCanonicalFile();
+        }
+        File workingDirectory = proot ? new File(root, "home/xuser") : root;
+        return (prefix.isAbsolute() ? prefix : new File(workingDirectory, configured)).getCanonicalFile();
+    }
+
+    private void recoverGameInput(File prefix, boolean arm64ec, Container container, Shortcut shortcut,
+                                  EnvVars envVars, Throwable original) {
+        // Recovery must finish even when cancellation set the interrupt flag. Restore it before returning.
+        boolean interrupted = Thread.interrupted();
+        try {
+            ImageFs imageFs = environment.getImageFs();
+            Throwable failure = null;
+            try {
+                GameInputBridgeInstaller.prepare(environment.getContext(), prefix, arm64ec,
+                        new File(imageFs.getWinePath()), envVars, false);
+            } catch (IOException | RuntimeException | LinkageError error) {
+                failure = error;
+            }
+            try {
+                GameLocalInputBridge.prepare(environment.getContext(), container, shortcut, false);
+            } catch (IOException | RuntimeException | LinkageError error) {
+                if (failure == null) failure = error;
+                else if (failure != error) failure.addSuppressed(error);
+            }
+            if (failure != null) {
+                if (failure != original) failure.addSuppressed(original);
+                throw new IllegalStateException("Game input bridge recovery failed", failure);
+            }
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+    }
+
+    protected final void stopGameInput() {
+        if (gameRumbleSession != null) gameRumbleSession.stopGuest();
+    }
+
     /** Block the Android/Bionic layer even if its manifest survives in the shared imagefs. */
     protected static void disableBionicFsr4Layer(EnvVars envVars, String reason) {
         envVars.put("WINLATOR_FSR4_DISABLE_LAYER", "1");
@@ -171,6 +275,7 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
 
     @Override
     public void stop() {
+        stopGameInput();
         synchronized (lock) {
             if (pid != -1) {
                 captureGuestBeforeStop();
@@ -304,6 +409,8 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         }
         disableBionicFsr4Layer(envVars, "PRoot/glibc guest ABI is unsupported; continuing guest launch");
 
+        prepareGameInput(envVars, false, null, null);
+
         boolean bindSHM = envVars.get("WINEESYNC").equals("1");
 
         String command = nativeLibraryDir+"/libproot.so";
@@ -332,7 +439,7 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         envVars.put("PROOT_LOADER", nativeLibraryDir+"/libproot-loader.so");
         if (!wow64Mode) envVars.put("PROOT_LOADER_32", nativeLibraryDir+"/libproot-loader32.so");
 
-        checkGuestLaunchInterrupted();
+        checkGameInputLaunch();
         return ProcessHelper.exec(command, envVars.toStringArray(), rootDir, (status) -> {
             synchronized (lock) {
                 pid = -1;

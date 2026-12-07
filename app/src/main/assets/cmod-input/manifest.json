@@ -1,0 +1,101 @@
+{
+    "version":  1,
+    "files":  [
+                  {
+                      "path":  "x86/xinput1_1.dll",
+                      "sha256":  "134d36be8a9f7ee619cd39161477a79716a4100f4bd4e7310ef6917122b1db4c"
+                  },
+                  {
+                      "path":  "x86/xinput1_2.dll",
+                      "sha256":  "ed46d133df10aac13ac41865e2558c16f31a89293e3149aa0351ee93d5297cd3"
+                  },
+                  {
+                      "path":  "x86/xinput1_3.dll",
+                      "sha256":  "af3bb595564f77b869fb11b67a3731b107f85eb36938fe6225024d18307e515e"
+                  },
+                  {
+                      "path":  "x86/xinput1_4.dll",
+                      "sha256":  "f8384a748fbf9d9f024cfd7c432dd3d2f6590928eaab05ae4a890c1448eec048"
+                  },
+                  {
+                      "path":  "x86/xinput9_1_0.dll",
+                      "sha256":  "7e8dd23510eca8a1900a9f69d84cf8230feb38236eb9bc41923bc1f4eea5e282"
+                  },
+                  {
+                      "path":  "x86/xinputuap.dll",
+                      "sha256":  "cf8d7dde8b2caff7718f7e1ee09b8b1ddd42284e3458931a4abb334caf513d38"
+                  },
+                  {
+                      "path":  "x86/dinput8.dll",
+                      "sha256":  "1d84eb681b471c3aa6c35b24d3b2049c1ec284d65db482786fada7bd505a6ec6"
+                  },
+                  {
+                      "path":  "x86/dinput.dll",
+                      "sha256":  "4e9a2af5c960d22317e7d672dad5c2ebe9557b58e48101f1315202a5078baa47"
+                  },
+                  {
+                      "path":  "x64/xinput1_1.dll",
+                      "sha256":  "a902cd10017424121a2c7fe562db11731531956545691a2d383712e29ed73060"
+                  },
+                  {
+                      "path":  "x64/xinput1_2.dll",
+                      "sha256":  "c7ad6e45919eaa5c645c65ec3d160525455f6bb3809f60b299fc433d83f0196e"
+                  },
+                  {
+                      "path":  "x64/xinput1_3.dll",
+                      "sha256":  "647c13b42e3e46ec0cfa344066bea638d6e881bb2d960512183a2e20e637b825"
+                  },
+                  {
+                      "path":  "x64/xinput1_4.dll",
+                      "sha256":  "0488be45da33710fceb23a96d55929ee6a42f3010c04ba2508adc47ca366d251"
+                  },
+                  {
+                      "path":  "x64/xinput9_1_0.dll",
+                      "sha256":  "836ef60cddebc4914d4e620fb1f2968e1a113958bd8124e8ec3d8ade57d733d4"
+                  },
+                  {
+                      "path":  "x64/xinputuap.dll",
+                      "sha256":  "f7dd525cf77d59b8ab2a2c60906907481d2db9ee2ce10a0c29b1ea9749e7a8ec"
+                  },
+                  {
+                      "path":  "x64/dinput8.dll",
+                      "sha256":  "fddd6486bb8dd1dc33d8a0a4606dd6c8abadc716bc069800db17584ac52036d0"
+                  },
+                  {
+                      "path":  "x64/dinput.dll",
+                      "sha256":  "049319cf26d1444700eb5c48b192cc92479d0b5d9419dce94fa55562b2db9dbe"
+                  },
+                  {
+                      "path":  "arm64x/xinput1_1.dll",
+                      "sha256":  "9344d37715a2ae9fc741f113931003a53498900e69bb000e4922f8e06f9acf27"
+                  },
+                  {
+                      "path":  "arm64x/xinput1_2.dll",
+                      "sha256":  "3d309115f42569fbd75b6f973d3f834eb901abcdc0e0b911e993f7f017aa92dd"
+                  },
+                  {
+                      "path":  "arm64x/xinput1_3.dll",
+                      "sha256":  "0fce35c3efd3523f368b39be2598a640acabd56d683396c8e507c1b3f46514e6"
+                  },
+                  {
+                      "path":  "arm64x/xinput1_4.dll",
+                      "sha256":  "cf731b27b985e7632d2420d5b2449a4746f4a82657048f3cf832efc5e43d46a8"
+                  },
+                  {
+                      "path":  "arm64x/xinput9_1_0.dll",
+                      "sha256":  "7881dab8555bcdaa674e77485cf990c416eac3a3a1056683fd9efe55ec9d89df"
+                  },
+                  {
+                      "path":  "arm64x/xinputuap.dll",
+                      "sha256":  "014e49feb8e450c9172acdb608f4750483f0b14cb84156a59ecb5e7b220bb08e"
+                  },
+                  {
+                      "path":  "arm64x/dinput8.dll",
+                      "sha256":  "8dd83f6016eb47e3c73dd6efc67f9c36203f01aeefc8112373237402b0bcc314"
+                  },
+                  {
+                      "path":  "arm64x/dinput.dll",
+                      "sha256":  "790ce5c8249e00d1bc16123ceccf605dd71798611680e5599a1a8858f535b2e5"
+                  }
+              ]
+}

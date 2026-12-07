@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="game_rumble_title">Vibration in games</string>
+    <string name="game_rumble_enabled">Game vibration</string>
+    <string name="game_rumble_loading">Loading game vibration settings…</string>
+    <string name="game_rumble_settings_hint">These settings apply to all games and save immediately. Unchecking stops the current vibration immediately. Enabling or fully disabling this feature takes effect on the next game launch. Output and intensity change immediately. Select Off to stop vibration now.</string>
+    <string name="game_rumble_target">Vibrate on</string>
+    <string name="game_rumble_target_off">Off</string>
+    <string name="game_rumble_target_phone">Phone</string>
+    <string name="game_rumble_target_controller">Gamepad</string>
+    <string name="game_rumble_target_both">Both</string>
+    <string name="game_rumble_intensity">Intensity</string>
+    <string name="game_rumble_intensity_value">%1$d%%</string>
+    <string name="game_rumble_test">Test</string>
+    <string name="game_rumble_test_hint">This test only checks vibration on the selected devices. It does not check whether game commands are being received.</string>
+    <string name="game_rumble_test_requested">A short vibration was requested. Check the selected devices for vibration.</string>
+    <string name="game_rumble_test_failed">Could not start the device test.</string>
+    <string name="game_rumble_settings_failed">Could not apply the vibration settings.</string>
+    <string name="game_rumble_controller_missing">No gamepad is selected or connected. Connect a gamepad and press a button on it.</string>
+    <string name="game_rumble_controller_unsupported">Android does not provide vibration for this gamepad. Gamepad vibration is unavailable.</string>
+    <string name="game_rumble_waiting">Waiting for a game command</string>
+    <string name="game_rumble_commands_received">Game commands received: %1$d</string>
+    <string name="game_rumble_preparation_failed">Game vibration is not connected. Restart the game or turn this feature off.</string>
+</resources>

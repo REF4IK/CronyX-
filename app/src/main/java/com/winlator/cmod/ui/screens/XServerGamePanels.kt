@@ -230,6 +230,7 @@ fun XPanelInput(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
             }
             GameSwitchRow(stringResource(R.string.enable_quick_access_panel), enableQuickAccess) { enableQuickAccess = it }
             GameSwitchRow(stringResource(R.string.relative_mouse_movement), relativeMouse) { relativeMouse = it }
+            GameRumbleControls(activity.gameRumbleSession)
         }
     }
 }

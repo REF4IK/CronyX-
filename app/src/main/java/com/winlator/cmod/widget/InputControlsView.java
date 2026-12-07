@@ -779,7 +779,11 @@ public class InputControlsView extends View {
                             handled = true;
 
                             // Trigger haptic feedback for input controls
-                            if (hapticsEnabled) {
+                            com.winlator.cmod.inputcontrols.GameRumbleSession rumble =
+                                    com.winlator.cmod.inputcontrols.GameRumbleSession.getActive();
+                            if (hapticsEnabled && rumble != null) {
+                                rumble.touchHaptic();
+                            } else if (hapticsEnabled) {
                                 Vibrator vibrator = (Vibrator) getContext().getSystemService(Context.VIBRATOR_SERVICE);
                                 if (vibrator != null && vibrator.hasVibrator()) {
                                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {

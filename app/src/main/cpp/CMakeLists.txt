@@ -19,6 +19,10 @@ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O2 -Wno-unused-function -Wimplicit-function
 # KGSL memstore busy counter fallback for Adreno (see gpuusage/kgsl_busy.c)
 add_library(gpuusage SHARED gpuusage/kgsl_busy.c)
 
+# Own game-input snapshot writer; the Windows API adapters are built separately.
+add_library(cmodinput SHARED crony-input/snapshot.c)
+target_compile_features(cmodinput PRIVATE c_std_11)
+
 # Windows + c++_shared workaround: pre-copy libc++_shared.so during configure
 # to avoid parallel Ninja copy conflicts (AccessDeniedException)
 if(WIN32 AND CMAKE_ANDROID_NDK)

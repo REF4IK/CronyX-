@@ -1,0 +1,16 @@
+LIBRARY xinput1_4
+EXPORTS
+    DllMain @1 PRIVATE
+    XInputGetState=CmodXInputGetState @2
+    XInputSetState=CmodXInputSetState @3
+    XInputGetCapabilities=CmodXInputGetCapabilities @4
+    XInputEnable=CmodXInputEnable @5
+    XInputGetBatteryInformation=CmodXInputGetBatteryInformation @7
+    XInputGetKeystroke=CmodXInputGetKeystroke @8
+    XInputGetAudioDeviceIds=CmodXInputGetAudioDeviceIds @10
+    XInputGetStateEx=CmodXInputGetStateEx @100 NONAME
+    XInputWaitForGuideButton=CmodXInputWaitForGuideButton @101 NONAME
+    XInputCancelGuideButtonWait=CmodXInputCancelGuideButtonWait @102 NONAME
+    XInputPowerOffController=CmodXInputPowerOffController @103 NONAME
+    XInputGetBaseBusInformation=CmodXInputGetBaseBusInformation @104 NONAME
+    XInputGetCapabilitiesEx=CmodXInputGetCapabilitiesEx @108 NONAME

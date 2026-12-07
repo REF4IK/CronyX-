@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="game_rumble_title">Вибрация в играх</string>
+    <string name="game_rumble_enabled">Игровая вибрация</string>
+    <string name="game_rumble_loading">Загрузка настроек игровой вибрации…</string>
+    <string name="game_rumble_settings_hint">Общие настройки сохраняются сразу. Снятие флажка сразу останавливает текущую вибрацию. Включение и полное отключение функции применяются при следующем запуске игры. Устройство и интенсивность меняются сразу. Чтобы остановить вибрацию сейчас, выберите «Выкл».</string>
+    <string name="game_rumble_target">Устройство вибрации</string>
+    <string name="game_rumble_target_off">Выкл</string>
+    <string name="game_rumble_target_phone">Телефон</string>
+    <string name="game_rumble_target_controller">Геймпад</string>
+    <string name="game_rumble_target_both">Оба</string>
+    <string name="game_rumble_intensity">Интенсивность</string>
+    <string name="game_rumble_intensity_value">%1$d%%</string>
+    <string name="game_rumble_test">Тест</string>
+    <string name="game_rumble_test_hint">Тест проверяет только вибрацию выбранных устройств. Получение команд игры он не проверяет.</string>
+    <string name="game_rumble_test_requested">Запрошен короткий импульс. Проверьте вибрацию выбранных устройств.</string>
+    <string name="game_rumble_test_failed">Не удалось запустить тест устройства.</string>
+    <string name="game_rumble_settings_failed">Не удалось применить настройки вибрации.</string>
+    <string name="game_rumble_controller_missing">Геймпад не выбран или не подключён. Подключите его и нажмите любую кнопку.</string>
+    <string name="game_rumble_controller_unsupported">Android не предоставляет вибрацию этого геймпада. Вибрация геймпада недоступна.</string>
+    <string name="game_rumble_waiting">Ожидание команды игры</string>
+    <string name="game_rumble_commands_received">Получено команд игры: %1$d</string>
+    <string name="game_rumble_preparation_failed">Игровая вибрация не подключена. Перезапустите игру или отключите эту функцию.</string>
+</resources>

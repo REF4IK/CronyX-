@@ -109,6 +109,7 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
 
     @Override
     public void stop() {
+        stopGameInput();
         synchronized (lock) {
             if (pid != -1) {
                 captureGuestBeforeStop();
@@ -267,7 +268,8 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
             FileUtils.chmod(box64File, 0755);
         }
 
-        checkGuestLaunchInterrupted();
+        prepareGameInput(envVars, false, shortcut != null ? shortcut.container : null, shortcut);
+        checkGameInputLaunch();
         return ProcessHelper.exec(command, envVars.toStringArray(), rootDir, (status) -> {
             synchronized (lock) {
                 pid = -1;
@@ -476,6 +478,7 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
     }
 
     public void stopWineServer() {
+        stopGameInput();
         if (pid == -1) {
             Log.d("GlibcProgramLauncherComponent", "wineserver is not running.");
             return; // Exit if wineserver is not running

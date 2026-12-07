@@ -56,6 +56,8 @@ import android.os.Looper;
 
 import android.util.Log;
 
+import android.view.InputDevice;
+
 import android.view.KeyEvent;
 
 import android.view.Menu;
@@ -185,6 +187,10 @@ import com.winlator.cmod.fexcore.FEXCoreManager;
 import com.winlator.cmod.inputcontrols.ControlsProfile;
 
 import com.winlator.cmod.inputcontrols.ExternalController;
+
+import com.winlator.cmod.inputcontrols.GamepadState;
+
+import com.winlator.cmod.inputcontrols.GameRumbleSession;
 
 import com.winlator.cmod.inputcontrols.InputControlsManager;
 
@@ -447,6 +453,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private OnExtractFileListener onExtractFileListener;
 
     private WinHandler winHandler;
+
+    private GameRumbleSession gameRumbleSession;
+
+    private volatile boolean gameRumbleResumed;
 
     private WineRequestHandler wineRequestHandler;
 
@@ -774,6 +784,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         // Initialize the WinHandler after context is set up
 
         winHandler = new WinHandler(this);
+
+        gameRumbleSession = new GameRumbleSession(this);
+        syncGameRumblePause();
 
         winHandler.initializeController();
 
@@ -1909,6 +1922,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         super.onResume();
 
+        gameRumbleResumed = true;
+        syncGameRumblePause();
+        publishGameRumbleInput();
+
         boolean gyroEnabled = preferences.getBoolean("gyro_enabled", true);
 
 
@@ -1955,6 +1972,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     public void onPause() {
 
         super.onPause();
+
+        gameRumbleResumed = false;
+        syncGameRumblePause();
 
         if (!isInPictureInPictureMode()) {
             stopNeuralScalePolling();
@@ -2080,6 +2100,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private void exit() {
         if (isExiting) return;
         isExiting = true;
+        closeGameRumbleSession();
         closeNeuralScaleRuntime();
 
         // РџРѕРєР°Р·С‹РІР°РµРј СЌРєСЂР°РЅ РІС‹С…РѕРґР° (РѕР±Р»РѕР¶РєР° в†’ СЃС‚СЂРµР»РєР° РІР»РµРІРѕ в†’ Windows)
@@ -2162,6 +2183,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     protected void onDestroy() {
 
+        closeGameRumbleSession();
+        if (winHandler != null) winHandler.stop();
         closeNeuralScaleRuntime();
         stopLsfgStatsReadout();
         detachWaylandSession();
@@ -2363,6 +2386,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         super.onStop();
 
+        gameRumbleResumed = false;
+        syncGameRumblePause();
+
         stopNeuralScalePolling();
         stopLsfgStatsReadout();
 
@@ -2433,6 +2459,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     public void finish() {
 
+        closeGameRumbleSession();
+
         if (!isFinishing()) {
 
             returnToSteamLibraryIfNeeded();
@@ -2447,6 +2475,15 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     public boolean isPaused() {
         return isPaused;
+    }
+
+    private void syncGameRumblePause() {
+        if (gameRumbleSession != null) gameRumbleSession.setPaused(!gameRumbleResumed || isPaused);
+    }
+
+    private void closeGameRumbleSession() {
+        gameRumbleResumed = false;
+        if (gameRumbleSession != null) gameRumbleSession.close();
     }
 
     public void closeXServerMenu() {
@@ -2524,12 +2561,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 break;
 
             case R.id.main_menu_pause:
-                if (isPaused) {
-                    ProcessHelper.resumeAllWineProcesses();
-                } else {
-                    ProcessHelper.pauseAllWineProcesses();
-                }
                 isPaused = !isPaused;
+                syncGameRumblePause();
+                if (isPaused) {
+                    ProcessHelper.pauseAllWineProcesses();
+                } else {
+                    ProcessHelper.resumeAllWineProcesses();
+                }
+                publishGameRumbleInput();
                 closeXServerMenu();
                 break;
 
@@ -4327,6 +4366,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 String result = null;
                 try {
                     if (neuralScaleClosed || Thread.currentThread().isInterrupted()) return;
+                    if (gameRumbleSession != null) gameRumbleSession.stopGuest();
                     launcher.stop();
                     if (neuralScaleClosed || Thread.currentThread().isInterrupted()) return;
                     // The new launcher's barrier confirms all previous Wine processes stopped.
@@ -4952,6 +4992,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         new Thread(() -> {
             if (bionicLauncher != null) bionicLauncher.setTerminationCallback(null);
             try {
+                if (gameRumbleSession != null) gameRumbleSession.stopGuest();
                 ProcessHelper.terminateAllWineProcesses();
                 if (environment != null) environment.stopEnvironmentComponents();
                 endWaylandSession();
@@ -5966,6 +6007,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         inputControlsView.setProfile(profile);
 
+        publishGameRumbleInput();
+
 
 
         touchpadView.setSensitivity(profile.getCursorSpeed() * globalCursorSpeed);
@@ -6003,6 +6046,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         inputControlsView.setVisibility(View.GONE);
 
         inputControlsView.setProfile(null);
+
+        publishGameRumbleInput();
 
 
 
@@ -7325,6 +7370,46 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         return winHandler;
 
+    }
+
+    public GameRumbleSession getGameRumbleSession() {
+        return gameRumbleSession;
+    }
+
+    public void publishGameRumbleInput() {
+        final GameRumbleSession session = gameRumbleSession;
+        if (session == null) return;
+        final WinHandler input = winHandler;
+        final boolean enabled = input != null && !input.isXInputDisabled();
+        if (!enabled) {
+            session.updateInput(null, false, -1, false);
+            return;
+        }
+
+        final ExternalController physical = input.getCurrentController();
+        InputDevice liveDevice = null;
+        if (physical != null) {
+            InputDevice device = InputDevice.getDevice(physical.getDeviceId());
+            if (ExternalController.isGameController(device) && device.getDescriptor().equals(physical.getId())) {
+                liveDevice = device;
+            } else {
+                // A reconnect can precede the hotplug callback; never reuse an old numeric ID.
+                for (int deviceId : InputDevice.getDeviceIds()) {
+                    device = InputDevice.getDevice(deviceId);
+                    if (ExternalController.isGameController(device) && device.getDescriptor().equals(physical.getId())) {
+                        liveDevice = device;
+                        break;
+                    }
+                }
+            }
+        }
+
+        final InputControlsView view = inputControlsView;
+        final ControlsProfile profile = view != null ? view.getProfile() : null;
+        final boolean virtual = profile != null && profile.isVirtualGamepad();
+        final boolean connected = virtual || liveDevice != null;
+        final GamepadState state = virtual ? profile.getGamepadState() : liveDevice != null ? physical.state : null;
+        session.updateInput(state, connected, liveDevice != null ? liveDevice.getId() : -1, true);
     }
 
 

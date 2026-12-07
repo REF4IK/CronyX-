@@ -1,0 +1,10 @@
+LIBRARY xinputuap
+EXPORTS
+    DllMain @1 PRIVATE
+    XInputEnable=CmodXInputEnable @2
+    XInputGetAudioDeviceIds=CmodXInputGetAudioDeviceIds @3
+    XInputGetBatteryInformation=CmodXInputGetBatteryInformation @4
+    XInputGetCapabilities=CmodXInputGetCapabilities @5
+    XInputGetKeystroke=CmodXInputGetKeystroke @6
+    XInputGetState=CmodXInputGetState @7
+    XInputSetState=CmodXInputSetState @8

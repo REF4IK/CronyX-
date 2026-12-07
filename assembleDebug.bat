@@ -113,6 +113,14 @@ echo NDK_DIR=%NDK_DIR%
 echo GRADLE_OPTS=%GRADLE_OPTS%
 echo ========================================
 
+rem Build our guest Windows input DLLs before Gradle packages assets.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%PROJECT_DIR%\tools\build_cmod_input.ps1"
+set "ERR=%ERRORLEVEL%"
+if not "%ERR%"=="0" (
+  echo CMOD INPUT BUILD FAILED with exit code %ERR%
+  exit /b %ERR%
+)
+
 call "%PROJECT_DIR%\gradlew.bat" :app:assembleDebug --no-configuration-cache
 set "ERR=%ERRORLEVEL%"
 

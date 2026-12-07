@@ -39,6 +39,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.winlator.cmod.ui.components.UpdateCheckDialog
+import com.winlator.cmod.inputcontrols.GameRumbleSession
+import com.winlator.cmod.ui.theme.observeBoolean
 
 /**
  * Полный перенос SettingsFragment.java на Jetpack Compose.
@@ -74,6 +76,7 @@ fun SettingsScreen(
     var cursorLock by remember { mutableStateOf(prefs.getBoolean("cursor_lock", true)) }
     var xinputToggle by remember { mutableStateOf(prefs.getBoolean("xinput_toggle", false)) }
     var legacyMode by remember { mutableStateOf(prefs.getBoolean("legacy_mode_enabled", false)) }
+    val gameRumbleEnabled by prefs.observeBoolean(GameRumbleSession.PREF_ENABLED, true)
     var gyroEnabled by remember { mutableStateOf(prefs.getBoolean("gyro_enabled", false)) }
     var gyroMode by remember { mutableStateOf(prefs.getInt("gyro_mode", 0)) }
     var gyroTriggerButton by remember { mutableStateOf(prefs.getInt("gyro_trigger_button", android.view.KeyEvent.KEYCODE_BUTTON_L1)) }
@@ -397,6 +400,21 @@ fun SettingsScreen(
                     title = stringResource(com.winlator.cmod.R.string.trigger_type),
                     subtitle = trigLabel(triggerType),
                     onClick = { showTriggerDialog = true }
+                )
+                SettingsDivider()
+                SettingsCheckRow(
+                    icon = Icons.Filled.Vibration,
+                    title = stringResource(com.winlator.cmod.R.string.game_rumble_enabled),
+                    subtitle = stringResource(com.winlator.cmod.R.string.game_rumble_settings_hint),
+                    checked = gameRumbleEnabled,
+                    onCheckedChange = { enabled ->
+                        val session = GameRumbleSession.getActive()
+                        if (session != null) {
+                            session.setEnabled(enabled)
+                        } else {
+                            prefs.edit().putBoolean(GameRumbleSession.PREF_ENABLED, enabled).apply()
+                        }
+                    },
                 )
                 SettingsDivider()
                 SettingsCheckRow(
@@ -793,14 +811,21 @@ private fun SettingsClickRow(icon: ImageVector, title: String, subtitle: String,
 }
 
 @Composable
-private fun SettingsCheckRow(icon: ImageVector, title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun SettingsCheckRow(icon: ImageVector, title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, subtitle: String? = null) {
     Row(
         Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) }.glassGroupDivider().padding(horizontal = GlassTokens.RowPaddingH, vertical = GlassTokens.RowPaddingV),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(16.dp))
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        if (subtitle == null) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        } else {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         GlassSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

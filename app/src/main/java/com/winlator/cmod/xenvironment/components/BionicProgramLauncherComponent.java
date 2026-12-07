@@ -351,6 +351,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 
     @Override
     public void stop() {
+        stopGameInput();
         synchronized (lock) {
             if (pid != -1) {
                 captureGuestBeforeStop();
@@ -588,7 +589,8 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             }
         }
 
-        checkGuestLaunchInterrupted();
+        prepareGameInput(envVars, wineInfo.isArm64EC(), container, shortcut);
+        checkGameInputLaunch();
         return ProcessHelper.exec(command, envVars.toStringArray(), rootDir, (status) -> {
             synchronized (lock) {
                 pid = -1;
