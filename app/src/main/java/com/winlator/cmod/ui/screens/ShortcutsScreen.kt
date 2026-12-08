@@ -82,6 +82,7 @@ import com.winlator.cmod.container.Container
 import com.winlator.cmod.container.ContainerManager
 import com.winlator.cmod.container.Shortcut
 import com.winlator.cmod.core.AppUtils
+import com.winlator.cmod.core.LaunchDebugConfig
 import com.winlator.cmod.core.FileUtils
 import com.winlator.cmod.core.GameTitleMatcher
 import com.winlator.cmod.core.MmkvPreferences
@@ -880,11 +881,13 @@ private fun ShortcutLargeCard(
     }
 }
 
-private fun runShortcut(ctx: android.content.Context, shortcut: Shortcut) {
+private fun runShortcut(ctx: android.content.Context, shortcut: Shortcut, debugMode: Boolean = false) {
     try {
         val intent = Intent(ctx, XServerDisplayActivity::class.java)
         intent.putExtra("container_id", shortcut.container.id)
         intent.putExtra("shortcut_path", shortcut.file?.absolutePath ?: "")
+        intent.putExtra(LaunchDebugConfig.EXTRA_DEBUG_MODE, debugMode)
+        if (debugMode) intent.putExtra("debug_report_game_key", com.winlator.cmod.core.LaunchReportManager.gameKey(shortcut.container.id, shortcut))
         ctx.startActivity(intent)
     } catch (e: Exception) {
         AppUtils.showToast(ctx, "Cannot start: ${e.message}")
@@ -1398,6 +1401,7 @@ fun SteamInfoDialog(
     var activeFullScreenScreenshotIndex by remember { mutableStateOf<Int?>(null) }
     var activeTrailerUrl by remember { mutableStateOf<String?>(null) }
     var showGameActions by remember(shortcut) { mutableStateOf(false) }
+    var showLaunchReport by remember(shortcut) { mutableStateOf(false) }
 
     val scrollState = rememberScrollState()
 
@@ -2099,6 +2103,19 @@ fun SteamInfoDialog(
                     onClick = onPropertiesClick,
                 ),
                 GameMenuAction(
+                    icon = Icons.Filled.BugReport,
+                    label = stringResource(R.string.launch_debug_mode),
+                    onClick = {
+                        onDismiss()
+                        runShortcut(ctx, shortcut, debugMode = true)
+                    },
+                ),
+                GameMenuAction(
+                    icon = Icons.Filled.Description,
+                    label = stringResource(R.string.launch_report_menu),
+                    onClick = { showLaunchReport = true },
+                ),
+                GameMenuAction(
                     icon = Icons.Filled.Delete,
                     label = if (isRussian) "Удалить" else "Delete",
                     iconTint = MaterialTheme.colorScheme.error,
@@ -2118,6 +2135,12 @@ fun SteamInfoDialog(
         )
     }
     }
+
+    if (showLaunchReport) LaunchReportDialog(
+        onDismiss = { showLaunchReport = false },
+        containerId = shortcut.container.id,
+        gameKey = com.winlator.cmod.core.LaunchReportManager.gameKey(shortcut.container.id, shortcut)
+    )
 
     activeFullScreenScreenshotIndex?.let { startIndex ->
         val pagerState = rememberPagerState(

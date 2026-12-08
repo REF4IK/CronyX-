@@ -54,6 +54,7 @@ import com.winlator.cmod.container.Container
 import com.winlator.cmod.container.ContainerManager
 import com.winlator.cmod.core.AppUtils
 import com.winlator.cmod.core.DefaultVersion
+import com.winlator.cmod.core.LaunchDebugConfig
 import com.winlator.cmod.core.StringUtils
 import com.winlator.cmod.core.WineInfo
 import com.winlator.cmod.contentdialog.DXVKConfigDialog
@@ -88,6 +89,7 @@ fun ContainersScreen(
     var confirmAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var confirmTitle by remember { mutableStateOf("") }
     var showStorageInfoContainer by remember { mutableStateOf<Container?>(null) }
+    var reportContainerId by remember { mutableStateOf<Int?>(null) }
 
     fun reload() {
         manager.reload()
@@ -132,6 +134,8 @@ fun ContainersScreen(
                         contentsManager = contentsManager,
                         adrenotoolsManager = adrenotoolsManager,
                         onRun = { runContainer(ctx, container) },
+                        onDebugRun = { runContainer(ctx, container, debugMode = true) },
+                        onLaunchReport = { reportContainerId = container.id },
                         onEdit = { onEditContainer(container.id) },
                         onDuplicate = {
                             confirmTitle = ctx.getString(R.string.do_you_want_to_duplicate_this_container)
@@ -211,15 +215,19 @@ fun ContainersScreen(
             onDismiss = { showStorageInfoContainer = null }
         )
     }
+    reportContainerId?.let { id ->
+        LaunchReportDialog(onDismiss = { reportContainerId = null }, containerId = id)
+    }
 }
 
-private fun runContainer(ctx: android.content.Context, container: Container) {
+private fun runContainer(ctx: android.content.Context, container: Container, debugMode: Boolean = false) {
     if (!XrActivity.isEnabled(ctx)) {
         val intent = Intent(ctx, XServerDisplayActivity::class.java)
         intent.putExtra("container_id", container.id)
+        intent.putExtra(LaunchDebugConfig.EXTRA_DEBUG_MODE, debugMode)
         ctx.startActivity(intent)
     } else {
-        XrActivity.openIntent(ctx as Activity, container.id, null)
+        XrActivity.openIntent(ctx as Activity, container.id, null, debugMode)
     }
 }
 
@@ -304,6 +312,8 @@ fun ContainerCard(
     contentsManager: ContentsManager,
     adrenotoolsManager: AdrenotoolsManager,
     onRun: () -> Unit,
+    onDebugRun: () -> Unit,
+    onLaunchReport: () -> Unit,
     onEdit: () -> Unit,
     onDuplicate: () -> Unit,
     onRemove: () -> Unit,
@@ -430,7 +440,17 @@ fun ContainerCard(
                                         shape = RoundedCornerShape(GlassTokens.InnerRadius)
                                     )
                             ) {
-                                Column(Modifier.width(IntrinsicSize.Max)) {
+                                Column(Modifier.width(IntrinsicSize.Max).heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+                                    DropdownMenuItem(
+                                        leadingIcon = { Icon(Icons.Filled.BugReport, null, tint = MaterialTheme.colorScheme.primary) },
+                                        text = { Text(stringResource(R.string.launch_debug_mode)) },
+                                        onClick = { menuOpen = false; onDebugRun() }
+                                    )
+                                    DropdownMenuItem(
+                                        leadingIcon = { Icon(Icons.Filled.Description, null, tint = MaterialTheme.colorScheme.primary) },
+                                        text = { Text(stringResource(R.string.launch_report_menu)) },
+                                        onClick = { menuOpen = false; onLaunchReport() }
+                                    )
                                     DropdownMenuItem(
                                         leadingIcon = { Icon(Icons.Filled.Folder, null, tint = MaterialTheme.colorScheme.primary) },
                                         text = { Text(stringResource(R.string.container_file_manager)) },

@@ -153,6 +153,7 @@ import com.winlator.cmod.core.EnvironmentManager;
 import com.winlator.cmod.core.FileUtils;
 
 import com.winlator.cmod.core.Fsr4NpuManager;
+import com.winlator.cmod.core.LaunchReportManager;
 import com.winlator.cmod.core.SpatialUpscalerConfig;
 
 import com.winlator.cmod.core.GPUInformation;
@@ -467,6 +468,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
     private DebugDialog debugDialog;
+    private LaunchReportManager.Session launchReport;
+    private boolean debugMode;
 
     private short taskAffinityMask = 0;
 
@@ -672,6 +675,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     public void onCreate(Bundle savedInstanceState) {
 
         super.onCreate(savedInstanceState);
+
+        debugMode = getIntent().getBooleanExtra(com.winlator.cmod.core.LaunchDebugConfig.EXTRA_DEBUG_MODE, false);
+        launchReport = LaunchReportManager.begin(this,
+                savedInstanceState != null ? savedInstanceState.getString("launch_report_id") : null, debugMode);
+        if (launchReport != null)
+            launchReport.request(getIntent().getStringExtra("shortcut_name"), getIntent().getIntExtra("container_id", 0),
+                    getIntent().getStringExtra("debug_report_game_key"));
 
         AppUtils.hideSystemUI(this);
 
@@ -930,7 +940,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
 
-        boolean enableLogs = preferences.getBoolean("enable_wine_debug", false) || preferences.getBoolean("enable_box86_64_logs", false);
+        boolean enableLogs = debugMode || preferences.getBoolean("enable_wine_debug", false) || preferences.getBoolean("enable_box86_64_logs", false);
 
         Menu menu = navigationView.getMenu();
 
@@ -1072,6 +1082,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
                 Log.e("XServerDisplayActivity", "Failed to retrieve container with ID: " + containerId);
 
+                if (launchReport != null) launchReport.stage("launch_rejected", "Container not found: " + containerId);
+
                 finish();  // Gracefully exit the activity to avoid crashing
 
                 return;
@@ -1093,6 +1105,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                     Log.d("XServerDisplayActivity", "Shortcut loaded: name=" + shortcut.name + ", path=" + shortcut.path);
 
                     if (!SteamLaunch.canLaunch(this, shortcut)) {
+                        if (launchReport != null) launchReport.stage("launch_rejected", "Steam launch prerequisites are not satisfied");
                         Toast.makeText(this, "Configure the Steam game first, then enable Steam and sign in if required.", Toast.LENGTH_LONG).show();
                         finish();
                         return;
@@ -1204,7 +1217,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
             ProcessHelper.removeAllDebugCallbacks();
 
-            if (enableLogs) {
+            LaunchReportManager.attach(launchReport);
+
+            // Debug launches use the bounded, redacted report writer instead of the legacy raw file.
+            if (enableLogs && !debugMode) {
 
                 LogView.setFilename(getExecutable());
 
@@ -1388,6 +1404,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         initializeNeuralScaleRuntime();
         spatialUpscalerMode = SpatialUpscalerConfig.resolveMode(container, shortcut);
+        updateLaunchReportConfiguration(screenSize);
 
         String preloaderTitle = null;
 
@@ -1533,6 +1550,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         };
 
         final Runnable revealXServer = () -> {
+            if (launchReport != null) launchReport.stage("first_application_frame");
             xServerView.getRenderer().setCursorVisible(true);
             preloaderDialog.closeOnUiThread();
             winStarted[0] = true;
@@ -1555,6 +1573,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 }
 
                 if (gameWindow) {
+                    if (launchReport != null) launchReport.stage("game_window_observed");
                     appWindowStarted = true;
                     updateFpsCounterVisibility();
                 }
@@ -1722,10 +1741,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 if (!isGenerateWineprefix()) {
 
                     preloaderDialog.setStageOnUiThread(getString(R.string.stage_preparing_wine));
+                    if (launchReport != null) launchReport.stage("preparing_wine");
 
                     setupWineSystemFiles();
 
                     preloaderDialog.setStageOnUiThread(getString(R.string.stage_extracting_driver));
+                    if (launchReport != null) launchReport.stage("preparing_graphics");
 
                     extractGraphicsDriverFiles();
                     if (waylandMode && !resolveCompositorDriver()) {
@@ -1744,6 +1765,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 //                    container.saveData();
 
                     preloaderDialog.setStageOnUiThread(getString(R.string.stage_configuring_audio));
+                    if (launchReport != null) launchReport.stage("preparing_audio");
 
                     changeWineAudioDriver();
 
@@ -1758,10 +1780,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 try {
 
                     preloaderDialog.setStageOnUiThread(getString(R.string.stage_starting_x_server));
+                    if (launchReport != null) launchReport.stage("starting_environment");
 
                     setupXEnvironment();
 
                     preloaderDialog.setStageOnUiThread(getString(R.string.stage_waiting_launch));
+                    if (launchReport != null && !appWindowStarted) launchReport.stage("waiting_for_window");
 
                     if (steamLaunch) preloaderDialog.setStageOnUiThread(getString(R.string.steam_launch_waiting));
 
@@ -1907,6 +1931,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
 
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        if (launchReport != null) outState.putString("launch_report_id", launchReport.id);
+        super.onSaveInstanceState(outState);
+    }
 
     @Override
 
@@ -2103,6 +2133,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private void exit() {
         if (isExiting) return;
         isExiting = true;
+        if (launchReport != null) launchReport.stage("exit_requested");
         closeGameRumbleSession();
         closeNeuralScaleRuntime();
 
@@ -2186,6 +2217,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     protected void onDestroy() {
 
+        if (launchReport != null && !isChangingConfigurations()) {
+            launchReport.stage("activity_destroyed");
+        }
+
         closeGameRumbleSession();
         if (winHandler != null) winHandler.stop();
         closeNeuralScaleRuntime();
@@ -2221,6 +2256,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         }
 
         super.onDestroy();
+
+        if (launchReport != null && !isChangingConfigurations()) launchReport.finish("closed");
 
     }
 
@@ -3760,6 +3797,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private void setupXEnvironment() throws PackageManager.NameNotFoundException {
 
         if (neuralScaleClosed || Thread.currentThread().isInterrupted()) return;
+        if (xServer != null) updateLaunchReportConfiguration(xServer.screenInfo.toString());
         neuralScaleRuntimeReady = false;
         neuralScaleHandler.post(() -> {
             if (neuralScaleClosed) return;
@@ -3821,7 +3859,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         String wineDebugChannels = preferences.getString("wine_debug_channels", SettingsFragment.DEFAULT_WINE_DEBUG_CHANNELS);
 
-        envVars.put("WINEDEBUG", enableWineDebug && !wineDebugChannels.isEmpty()
+        envVars.put("WINEDEBUG", debugMode ? com.winlator.cmod.core.LaunchDebugConfig.WINE_DEBUG_CHANNELS
+                : enableWineDebug && !wineDebugChannels.isEmpty()
 
                 ? "+" + wineDebugChannels.replace(",", ",+")
 
@@ -4375,6 +4414,48 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         return debugDialog;
     }
 
+    public boolean isDebugMode() {
+        return debugMode;
+    }
+
+    private void updateLaunchReportConfiguration(String screenSize) {
+        if (launchReport == null) return;
+        try {
+            java.util.Map<String, String> fields = new java.util.LinkedHashMap<>();
+            fields.put("display.resolution", screenSize);
+            fields.put("display.backend", waylandMode ? "wayland" : "x11");
+            if (xServerView != null && xServerView.getRenderer() != null)
+                fields.put("display.hostRenderer", xServerView.getRenderer().getClass().getSimpleName());
+            fields.put("graphics.driver", graphicsDriver);
+            fields.put("graphics.configuration", graphicsDriverConfigRaw);
+            if (graphicsDriverConfig != null) {
+                fields.put("graphics.driverVersion", graphicsDriverConfig.get("version"));
+                fields.put("graphics.vulkanVersion", graphicsDriverConfig.get("vulkanVersion"));
+            }
+            fields.put("graphics.opengl", openglDriver);
+            fields.put("graphics.openglVersion", openGlVersion);
+            fields.put("graphics.wrapper", dxwrapper);
+            fields.put("graphics.wrapperConfiguration", dxwrapperConfig != null ? dxwrapperConfig.toString() : "");
+            if (dxwrapperConfig != null) {
+                fields.put("graphics.dxvkVersion", dxwrapperConfig.get("version"));
+                fields.put("graphics.vkd3dVersion", dxwrapperConfig.get("vkd3dVersion"));
+            }
+            fields.put("graphics.ddraw", ddrawrapper);
+            fields.put("audio.driver", audioDriver);
+            fields.put("wine.debugEnabled", String.valueOf(debugMode || preferences.getBoolean("enable_wine_debug", false)));
+            fields.put("box64.debugEnabled", String.valueOf(debugMode || preferences.getBoolean("enable_box86_64_logs", false)));
+            fields.put("requested.spatialUpscaler", String.valueOf(spatialUpscalerMode));
+            fields.put("requested.fpsLimit", String.valueOf(desiredFpsLimit));
+            if (container != null) {
+                for (String key : new String[]{"frameGenEnabled", "frameGenEngine", "frameGenMultiplier", "frameGenTargetRate",
+                        "fsr4NpuMode", "fsr4NpuEngine", "fsr4NpuPower", "controlsProfile", "disableXinput"}) {
+                    fields.put("requested." + key, shortcut != null ? shortcut.getExtra(key, container.getExtra(key)) : container.getExtra(key));
+                }
+            }
+            launchReport.configuration(container, shortcut, wineInfo, fields);
+        } catch (Exception e) { Log.w("LaunchReport", "Cannot describe launch configuration", e); }
+    }
+
     public void composeRestartWineserver(TextView outputView) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             neuralScaleHandler.post(() -> composeRestartWineserver(outputView));
@@ -4404,6 +4485,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                     if (neuralScaleClosed || Thread.currentThread().isInterrupted()) return;
                     // The new launcher's barrier confirms all previous Wine processes stopped.
                     // Rebuild once; restartWineServer() followed by setup launched the guest twice.
+                    if (launchReport != null) launchReport.stage("restarting_guest");
                     setupXEnvironment();
                     if (!neuralScaleClosed && !Thread.currentThread().isInterrupted()) {
                         result = "Wineserver restarted.\n";
@@ -5121,6 +5203,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
                 @Override
                 public void onGameSurface(boolean present, String gpuName) {
+                    if (present && !waylandGameSurfacePresent && launchReport != null)
+                        launchReport.stage("game_window_observed", "Wayland");
                     waylandGameSurfacePresent = present;
                     waylandGameGpuName = present ? gpuName : null;
                     appWindowStarted = present;
@@ -5160,6 +5244,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     }
 
     private void onWaylandFirstFrame() {
+        if (launchReport != null) launchReport.stage("first_frame_observed", "Wayland");
         preloaderDialog.closeOnUiThread();
         appWindowStarted = true;
         updateFpsCounterVisibility();

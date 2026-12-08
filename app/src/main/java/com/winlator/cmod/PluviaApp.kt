@@ -59,6 +59,7 @@ class PluviaApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        com.winlator.cmod.core.LaunchReportManager.initialize(this)
 
         MMKV.initialize(this)
         MMKV.defaultMMKV(MMKV.MULTI_PROCESS_MODE, null)
@@ -99,8 +100,16 @@ class PluviaApp : Application(), ImageLoaderFactory {
             }
         })
 
+        val androidCrashHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            com.winlator.cmod.core.LaunchReportManager.recordCrash(thread, throwable)
             Log.e("PluviaApp", "CRASH in thread ${thread.name}", throwable)
+            if (androidCrashHandler != null) {
+                androidCrashHandler.uncaughtException(thread, throwable)
+            } else {
+                android.os.Process.killProcess(android.os.Process.myPid())
+                kotlin.system.exitProcess(10)
+            }
         }
     }
 

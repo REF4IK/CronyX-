@@ -591,7 +591,8 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 
         prepareGameInput(envVars, wineInfo.isArm64EC(), container, shortcut);
         checkGameInputLaunch();
-        return ProcessHelper.exec(command, envVars.toStringArray(), rootDir, (status) -> {
+        com.winlator.cmod.core.LaunchReportManager.guestEnvironment(container, envVars, "bionic");
+        int launchedPid = ProcessHelper.exec(command, envVars.toStringArray(), rootDir, (status) -> {
             synchronized (lock) {
                 pid = -1;
             }
@@ -600,6 +601,8 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
                     terminationCallback.call(status);
             }
         });
+        com.winlator.cmod.core.LaunchReportManager.guestPid(container, launchedPid);
+        return launchedPid;
     }
 
     private void addBox64EnvVars(EnvVars envVars, boolean enableLogs) {

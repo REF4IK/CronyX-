@@ -130,7 +130,7 @@ fun XServerMenuOverlay(
 ) {
     val preferences = remember { MmkvPreferences() }
     val enableLogs = remember {
-        preferences.getBoolean("enable_wine_debug", false) || preferences.getBoolean("enable_box86_64_logs", false)
+        activity.isDebugMode || preferences.getBoolean("enable_wine_debug", false) || preferences.getBoolean("enable_box86_64_logs", false)
     }
 
     var isPaused by remember { mutableStateOf(activity.isPaused) }

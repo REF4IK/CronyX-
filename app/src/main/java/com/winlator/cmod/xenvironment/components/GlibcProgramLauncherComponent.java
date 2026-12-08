@@ -270,7 +270,8 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
 
         prepareGameInput(envVars, false, shortcut != null ? shortcut.container : null, shortcut);
         checkGameInputLaunch();
-        return ProcessHelper.exec(command, envVars.toStringArray(), rootDir, (status) -> {
+        com.winlator.cmod.core.LaunchReportManager.guestEnvironment(shortcut != null ? shortcut.container : null, envVars, "glibc");
+        int launchedPid = ProcessHelper.exec(command, envVars.toStringArray(), rootDir, (status) -> {
             synchronized (lock) {
                 pid = -1;
             }
@@ -283,6 +284,8 @@ public class GlibcProgramLauncherComponent extends GuestProgramLauncherComponent
                 Log.d("execGuestProgram", "Skipping termination callback because Winetricks is running.");
             }
         });
+        com.winlator.cmod.core.LaunchReportManager.guestPid(shortcut != null ? shortcut.container : null, launchedPid);
+        return launchedPid;
     }
 
 

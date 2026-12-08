@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -1125,6 +1126,12 @@ fun XPanelWinetricks(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
 
 @Composable
 fun XPanelLogs(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
+    var showLaunchReport by remember { mutableStateOf(false) }
+    if (showLaunchReport) LaunchReportDialog(
+        onDismiss = { showLaunchReport = false },
+        containerId = activity.container?.id ?: -1,
+        gameKey = com.winlator.cmod.core.LaunchReportManager.activeGameKey()
+    )
     val lines = remember { mutableStateListOf<String>() }
     var paused by remember { mutableStateOf(DebugDialog.getPaused()) }
     val listState = rememberLazyListState()
@@ -1177,6 +1184,9 @@ fun XPanelLogs(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
                         if (paused) "Resume" else "Pause",
                         tint = glassAccent()
                     )
+                }
+                IconButton(onClick = { showLaunchReport = true }) {
+                    Icon(Icons.Filled.BugReport, stringResource(R.string.launch_report_title), tint = glassAccent())
                 }
                 Spacer(Modifier.weight(1f))
                 GlassSolidPill(

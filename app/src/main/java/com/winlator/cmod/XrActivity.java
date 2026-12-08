@@ -161,9 +161,14 @@ public class XrActivity extends XServerDisplayActivity implements TextWatcher {
     }
 
     public static void openIntent(Activity context, int containerId, String path) {
+        openIntent(context, containerId, path, false);
+    }
+
+    public static void openIntent(Activity context, int containerId, String path, boolean debugMode) {
         // 0. Create the launch intent
         Intent intent = new Intent(context, XrActivity.class);
         intent.putExtra("container_id", containerId);
+        intent.putExtra(com.winlator.cmod.core.LaunchDebugConfig.EXTRA_DEBUG_MODE, debugMode);
         if (path != null) {
             intent.putExtra("shortcut_path", path);
         }

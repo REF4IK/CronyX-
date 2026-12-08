@@ -432,6 +432,7 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
             for (String path : bindingPaths) command += " --bind="+(new File(path)).getAbsolutePath();
         }
 
+        com.winlator.cmod.core.LaunchReportManager.guestEnvironment(null, envVars, "proot");
         command += " /usr/bin/env "+envVars.toEscapedString()+" box64 "+guestExecutable;
 
         envVars.clear();
@@ -440,12 +441,14 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         if (!wow64Mode) envVars.put("PROOT_LOADER_32", nativeLibraryDir+"/libproot-loader32.so");
 
         checkGameInputLaunch();
-        return ProcessHelper.exec(command, envVars.toStringArray(), rootDir, (status) -> {
+        int launchedPid = ProcessHelper.exec(command, envVars.toStringArray(), rootDir, (status) -> {
             synchronized (lock) {
                 pid = -1;
             }
             if (terminationCallback != null) terminationCallback.call(status);
         });
+        com.winlator.cmod.core.LaunchReportManager.guestPid(null, launchedPid);
+        return launchedPid;
     }
 
     private void extractBox86_64Files() {
