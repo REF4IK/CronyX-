@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="steam_workshop_connect_title">Steam Workshop</string>
+    <string name="steam_workshop_connect_game">Game: %1$s</string>
+    <string name="steam_workshop_connect_no_games">No installed Steam games found. Choose a Workshop folder or install the game first.</string>
+    <string name="steam_workshop_connect_folder">Workshop folder</string>
+    <string name="steam_workshop_connect_folder_help">Each item is saved in its own folder named after its Workshop ID. Some games require moving or enabling mods in their own settings.</string>
+    <string name="steam_workshop_connect_choose_folder">Choose folder</string>
+    <string name="steam_workshop_connect_default_folder">Default folder</string>
+    <string name="steam_workshop_connect_folder_error">Choose a directly writable filesystem folder.</string>
+    <string name="steam_workshop_connect_loading">Loading subscriptions…</string>
+    <string name="steam_workshop_connect_load_error">Could not load Workshop subscriptions. Check your Steam connection and retry.</string>
+    <string name="steam_workshop_connect_refresh">Refresh subscriptions</string>
+    <string name="steam_workshop_connect_empty">No subscriptions for this game. Subscribe in Steam Community, then refresh this list.</string>
+    <string name="steam_workshop_connect_community">Browse and subscribe</string>
+    <string name="steam_workshop_connect_community_help">Subscribe or unsubscribe in Steam Community. Return here and refresh to download your subscriptions.</string>
+    <string name="steam_workshop_connect_open_item">Community page</string>
+    <string name="steam_workshop_connect_link_error">Could not open Steam Community.</string>
+    <string name="steam_workshop_connect_community_only">This item has no downloadable depot manifest. Open its Community page for installation instructions.</string>
+    <string name="steam_workshop_connect_download">Download</string>
+    <string name="steam_workshop_connect_download_again">Download again</string>
+    <string name="steam_workshop_connect_installed">Downloaded</string>
+    <string name="steam_workshop_connect_preparing">Preparing download…</string>
+    <string name="steam_workshop_connect_downloading">Downloading…</string>
+    <string name="steam_workshop_connect_verifying">Verifying files…</string>
+    <string name="steam_workshop_connect_cancelling">Cancelling…</string>
+    <string name="steam_workshop_connect_cancelled">Download cancelled. Partial files are kept; you can retry.</string>
+    <string name="steam_workshop_connect_complete">Workshop item downloaded.</string>
+    <string name="steam_workshop_connect_download_error">Workshop download failed. Check your connection and access to this item, then retry.</string>
+    <string name="steam_workshop_connect_record_error">Files downloaded, but the installation record could not be saved. Check free storage and retry.</string>
+    <string name="steam_workshop_connect_native_error">Workshop is unavailable in this native Steam library.</string>
+    <string name="steam_workshop_connect_sign_in">Connect to Steam and close running games to use Workshop.</string>
+    <string name="steam_workshop_connect_busy">Wait for the current Steam download, installation move or Cloud operation to finish.</string>
+    <string name="steam_workshop_connect_updated">Updated: %1$s</string>
+    <string name="steam_workshop_connect_progress">%1$s / %2$s</string>
+    <string name="steam_workshop_connect_cancel">Cancel download</string>
+    <string name="steam_workshop_connect_close">Close</string>
+</resources>

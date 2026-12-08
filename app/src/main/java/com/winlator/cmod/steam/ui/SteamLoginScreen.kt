@@ -8,12 +8,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PersonOutline
-import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -26,12 +26,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.winlator.cmod.R
 import com.winlator.cmod.steam.SteamSession
+import com.winlator.cmod.steam.SteamSettings
 import com.winlator.cmod.steam.SteamUiSnapshot
 import com.winlator.cmod.steam.steamStatusText
 import com.winlator.cmod.steam.SteamQrCode
@@ -48,16 +49,18 @@ import com.winlator.cmod.ui.uiStr
 /** Вход: аккаунт / QR / Steam Guard — стеклянная карточка поверх градиента. */
 @Composable
 fun SteamLoginScreen(state: SteamUiSnapshot, onBack: () -> Unit) {
+    val context = LocalContext.current
     var username by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var visible by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
     var qr by rememberSaveable { mutableStateOf(false) }
+    var rememberSession by rememberSaveable { mutableStateOf(SteamSettings.rememberSession(context)) }
     DisposableEffect(Unit) {
         onDispose { if (!SteamSession.savedAccount && SteamSession.signingIn) SteamSession.cancelLogin() }
     }
     LaunchedEffect(qr, state.ready) {
-        if (qr && state.ready && !SteamSession.signingIn) SteamSession.loginQr()
+        if (qr && state.ready && !SteamSession.signingIn) SteamSession.loginQr(rememberSession)
     }
     Box(
         Modifier.fillMaxSize().background(SteamFallbackGradient()),
@@ -102,18 +105,36 @@ fun SteamLoginScreen(state: SteamUiSnapshot, onBack: () -> Unit) {
                             }
                         }
                     }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = rememberSession,
+                            enabled = !state.busy,
+                            onCheckedChange = { value ->
+                                rememberSession = value
+                                SteamSettings.setRememberSession(context, value)
+                            },
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(uiStr(R.string.steam_auth_remember_me), color = glassTitleColor())
+                            if (!rememberSession) Text(
+                                uiStr(R.string.steam_auth_temporary_help),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     when {
                         qr -> {
-                            SteamQrCode(SteamSession.qrUrl, 220.dp)
-                            Text(uiStr(R.string.steam_qr_scan), style = MaterialTheme.typography.titleMedium, color = glassTitleColor())
+                            SteamQrCode(state.qrUrl, 220.dp)
+                            Text(uiStr(if (state.authRemoteInteraction) R.string.steam_auth_qr_scanned else R.string.steam_qr_scan), style = MaterialTheme.typography.titleMedium, color = glassTitleColor())
                             Text(
-                                uiStr(R.string.steam_qr_help),
+                                uiStr(if (state.authRemoteInteraction) R.string.steam_auth_qr_scanned_help else R.string.steam_qr_help),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             GlassPill(
-                                onClick = { SteamSession.cancelLogin(); SteamSession.loginQr() },
+                                onClick = { SteamSession.cancelLogin(); SteamSession.loginQr(rememberSession) },
                                 enabled = state.ready && !state.gameActive,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -166,7 +187,7 @@ fun SteamLoginScreen(state: SteamUiSnapshot, onBack: () -> Unit) {
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             GlassSolidPill(
-                                onClick = { SteamSession.login(username, password); password = ""; visible = false },
+                                onClick = { SteamSession.login(username, password, rememberSession); password = ""; visible = false },
                                 enabled = state.ready && !state.busy && username.isNotBlank() && password.isNotEmpty(),
                                 modifier = Modifier.fillMaxWidth().height(52.dp),
                             ) {

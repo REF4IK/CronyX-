@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="steam_download_connect_queue_count">Downloads: %1$d</string>
+    <string name="steam_download_connect_install">Installation</string>
+    <string name="steam_download_connect_update">Update</string>
+    <string name="steam_download_connect_verify">Verify and repair files</string>
+    <string name="steam_download_connect_queued">Queued</string>
+    <string name="steam_download_connect_wait_game">Waiting for the game to close</string>
+    <string name="steam_download_connect_wait_connection">Waiting for Steam sign-in</string>
+    <string name="steam_download_connect_pausing">Pausing…</string>
+    <string name="steam_download_connect_cancelling">Cancelling…</string>
+    <string name="steam_download_connect_failed">Download failed. Resume to retry.</string>
+    <string name="steam_download_connect_size">%1$d / %2$d MB</string>
+    <string name="steam_download_connect_running">Downloading %1$s…</string>
+    <string name="steam_download_connect_complete">%1$s is ready</string>
+    <string name="steam_download_connect_paused">%1$s paused</string>
+    <string name="steam_download_connect_cancel_kept">Download cancelled. Installed game kept.</string>
+    <string name="steam_download_connect_cancel_installed_confirm">Cancel the update or verification of %1$s? The game stays installed. Files already written will remain on disk.</string>
+    <string name="steam_download_connect_enable_idle">Close the game and enable Steam first.</string>
+    <string name="steam_download_connect_account_required">Sign in to the account that started this download.</string>
+    <string name="steam_download_connect_cloud_busy">Wait for Steam Cloud sync to finish before downloading.</string>
+    <string name="steam_download_connect_content_busy">Wait for the Steam content operation to finish.</string>
+    <string name="steam_download_connect_install_first">Install the game first.</string>
+    <string name="steam_download_connect_shared_queue">Another queued Steam game uses this directory.</string>
+    <string name="steam_download_connect_session_changed">The Steam session changed.</string>
+    <string name="steam_download_connect_install_changed">The Steam installation changed. Cancel this task and try again.</string>
+    <string name="steam_download_connect_depot_denied">Steam did not grant access to every selected depot.</string>
+    <string name="steam_download_connect_refresh_failed">Could not refresh Steam metadata. The update was not marked complete. Resume to retry.</string>
+    <string name="steam_download_connect_manifests_changed">Steam content changed. Cancel this task and start the update again. This update was not marked complete.</string>
+    <string name="steam_download_connect_finish_failed">Could not finish the Steam download.</string>
+    <string name="steam_download_connect_failure">Download failed: %1$s</string>
+    <string name="steam_download_connect_pause_timeout">The Steam download did not pause in time. The game was not started.</string>
+    <string name="steam_download_connect_pause_before_game">Pause the download and wait for it to stop before launching a game.</string>
+    <string name="steam_download_connect_invalid_request">Invalid Steam download.</string>
+    <string name="steam_download_connect_unsafe_path">Unsafe Steam download directory.</string>
+    <string name="steam_download_connect_no_pending_path">The Steam download directory was not recorded.</string>
+    <string name="steam_download_connect_shared_path">Another installed Steam game uses this directory.</string>
+    <string name="steam_download_connect_create_path_failed">Cannot create the Steam download directory.</string>
+    <string name="steam_download_connect_create_record_failed">Cannot create the Steam records directory.</string>
+</resources>

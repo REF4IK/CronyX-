@@ -1,0 +1,23 @@
+<resources>
+    <string name="steam_cloud_backup_history">Восстановить локальную копию</string>
+    <string name="steam_cloud_backup_history_help">Здесь хранятся копии перед ручной загрузкой из Cloud и восстановлением. Выберите копию для восстановления её файлов.</string>
+    <string name="steam_cloud_backup_empty">Для этой игры, учётной записи Steam и контейнера локальных копий пока нет.</string>
+    <string name="steam_cloud_backup_before_download">Перед загрузкой из Cloud</string>
+    <string name="steam_cloud_backup_before_restore">Перед локальным восстановлением</string>
+    <string name="steam_cloud_restore_files">Файлов в копии: %1$d</string>
+    <string name="steam_cloud_restore_confirm_title">Восстановить эту копию?</string>
+    <string name="steam_cloud_restore_confirm">Восстановить %1$d файлов из копии от %2$s в контейнер «%3$s»? Текущие файлы останутся в отдельной локальной копии. Остальные сохранения останутся на месте. Проверьте локальные сейвы перед отправкой в Steam Cloud.</string>
+    <string name="steam_cloud_restore_done">Восстановлено файлов: %1$d. Предыдущие локальные файлы остались в истории.</string>
+    <string name="steam_cloud_restore_failed">Не удалось восстановить локальную копию. Текущие сохранения сохранены.</string>
+    <string name="steam_cloud_container_busy">Закройте контейнер или дождитесь завершения операции с сохранениями.</string>
+    <string name="steam_cloud_exit_wait">Ожидание завершения Steam Cloud — до 75 секунд…</string>
+    <string name="steam_cloud_exit_title">Загрузка в Cloud не подтверждена</string>
+    <string name="steam_cloud_exit_timeout">Steam не завершил выход за 75 секунд. Локальные сейвы сохранены. Перед игрой на другом устройстве откройте Steam Cloud на странице игры и проверьте сохранения.</string>
+    <string name="steam_cloud_exit_unconfirmed">Гостевой клиент Steam не подтвердил итоговую загрузку в Cloud. Локальные сейвы сохранены. Перед игрой на другом устройстве откройте Steam Cloud на странице игры и проверьте сохранения.</string>
+    <string name="steam_cloud_exit_continue">Вернуться в библиотеку</string>
+    <string name="steam_cloud_auto_backup_wait">Резервное копирование локальных сохранений…</string>
+    <string name="steam_cloud_auto_backup_failed">Автобэкап сохранений не завершён: %1$s. Предыдущая копия сохранена.</string>
+    <string name="local_save_restore_confirm_title">Восстановить эту копию игры?</string>
+    <string name="local_save_restore_confirm">Восстановить «%1$s» поверх текущих сохранений игры? Перед этим текущие файлы будут сохранены в отдельной копии.</string>
+    <string name="local_save_restore_done">Восстановлено файлов: %1$d. Текущие сохранения сохранены в отдельной копии.</string>
+</resources>

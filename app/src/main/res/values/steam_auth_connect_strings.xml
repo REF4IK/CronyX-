@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="steam_auth_remember_me">Remember me</string>
+    <string name="steam_auth_temporary_help">This login lasts until the Steam session is stopped. Login tokens are kept only in memory.</string>
+    <string name="steam_auth_qr_scanned">QR code scanned</string>
+    <string name="steam_auth_qr_scanned_help">Confirm this sign-in in the Steam mobile app.</string>
+    <string name="steam_auth_invalid_identity">Steam returned an invalid or mismatched account ID. Sign in again.</string>
+    <string name="steam_auth_failed">Steam sign-in failed. Try again.</string>
+    <string name="steam_auth_exit_game_sign_out">Exit the running game before signing out of Steam.</string>
+</resources>

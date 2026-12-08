@@ -1,184 +1,203 @@
 package com.winlator.cmod.steam.ui
 
-import android.os.Bundle
-import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import android.content.Intent
+import android.net.Uri
+import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.winlator.cmod.R
-import com.winlator.cmod.steam.ImmersiveSteamActivity
 import com.winlator.cmod.steam.SteamSocial
 import com.winlator.cmod.steam.SteamFriendAvatar
+import com.winlator.cmod.steam.observeSteam
 import com.winlator.cmod.ui.components.glassFieldColors
-import com.winlator.cmod.ui.theme.WinZTheme
 import com.winlator.cmod.ui.uiStr
+import kotlinx.coroutines.delay
 
-class SteamFriendsActivity : ImmersiveSteamActivity() {
-    override fun onCreate(state: Bundle?) {
-        super.onCreate(state)
-        setContent { WinZTheme(forceDark = true) { SteamFriendsScreen(onBack = { finish() }) } }
-    }
-}
-
-/** Друзья + чат (SteamSocial StateFlows) в стиле Big Picture (photooo/4.png). */
+/** Owns UI state only. The service/launcher keeps sole ownership of the Steam connection. */
 @Composable
-fun SteamFriendsScreen(modifier: Modifier = Modifier, onBack: (() -> Unit)? = null) {
+fun SteamFriendsScreen(
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    initialFriendId: Long = 0,
+    showAddFriend: Boolean = false,
+    compact: Boolean = false,
+    requestSerial: Int = 0,
+) {
     val context = LocalContext.current
+    val session = observeSteam()
     val friends by SteamSocial.friends.collectAsState()
     val messages by SteamSocial.messages.collectAsState()
+    val unread by SteamSocial.unread.collectAsState()
+    val recent by SteamSocial.recentChats.collectAsState()
+    val typing by SteamSocial.typing.collectAsState()
     val status by SteamSocial.status.collectAsState()
-    var selected by remember { mutableLongStateOf(0L) }
-    var draft by remember(selected) { mutableStateOf("") }
-    LaunchedEffect(Unit) { SteamSocial.appEvent(context) }
-    LaunchedEffect(selected) { if (selected != 0L) SteamSocial.history(context, selected) }
+    val relay by SteamSocial.relayConnected.collectAsState()
+    var selected by rememberSaveable { mutableLongStateOf(initialFriendId.coerceAtLeast(0)) }
+    var bucket by rememberSaveable { mutableIntStateOf(0) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var addFriend by rememberSaveable { mutableStateOf(showAddFriend) }
+    var menu by remember { mutableStateOf(false) }
+    var remove by remember { mutableStateOf<SteamSocial.Friend?>(null) }
+    val current = friends.firstOrNull { it.id == selected } ?: SteamSocial.Friend(selected, selected.toString(), 0, 0)
+    val canManage = SteamSocial.canManage(context)
+    val canChat = SteamSocial.enabled(context) && if (session.gameActive) relay else session.signedIn
+    val typingTime = typing[selected]
+    val isTyping by produceState(false, selected, typingTime) {
+        val remaining = ((typingTime ?: 0) + 6000 - SystemClock.elapsedRealtime()).coerceAtLeast(0)
+        value = typingTime != null && remaining > 0
+        if (value) { delay(remaining); value = false }
+    }
+
+    LaunchedEffect(initialFriendId, requestSerial) {
+        if (initialFriendId > 0 || requestSerial > 0) selected = initialFriendId
+    }
+    LaunchedEffect(showAddFriend, requestSerial) {
+        if (showAddFriend || requestSerial > 0) addFriend = showAddFriend
+    }
+    LaunchedEffect(session.signedIn, session.gameActive) { SteamSocial.appEvent(context) }
+    LaunchedEffect(selected, session.signedIn, session.gameActive) { if (selected > 0) SteamSocial.history(context, selected) }
+    if (selected > 0 && SteamSocial.enabled(context)) SteamConversationPresence(selected)
+    BackHandler(enabled = selected > 0 || onBack != null) { if (selected > 0) selected = 0 else onBack?.invoke() }
+
     Box(modifier.fillMaxSize()) {
-        BpBackdrop()
-        Column(Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (selected != 0L || onBack != null) {
-                BpIconButton(Icons.AutoMirrored.Outlined.ArrowBack, uiStr(R.string.ui_back), onClick = { if (selected != 0L) selected = 0L else onBack?.invoke() })
+        if (!compact) BpBackdrop()
+        Column(Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (selected > 0) IconButton(onClick = { selected = 0 }) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, uiStr(R.string.ui_back), tint = BpColors.Text)
+                } else if (onBack != null && !compact) IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, uiStr(R.string.ui_back), tint = BpColors.Text)
+                }
+                Column(Modifier.weight(1f).padding(start = if (selected == 0L && (onBack == null || compact)) 12.dp else 0.dp)) {
+                    Text(if (selected > 0) current.name else uiStr(R.string.steam_friends), color = BpColors.Text,
+                        style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (selected > 0) Text(if (isTyping) uiStr(R.string.steam_social_typing) else steamFriendStatus(current),
+                        color = BpColors.Dim, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (selected == 0L) {
+                    IconButton(onClick = { SteamSocial.status.value = ""; SteamSocial.appEvent(context) }, enabled = canManage) {
+                        Icon(Icons.Outlined.Refresh, uiStr(R.string.steam_social_refresh), tint = BpColors.Dim)
+                    }
+                    IconButton(onClick = { addFriend = true }, enabled = canManage) {
+                        Icon(Icons.Outlined.Add, uiStr(R.string.steam_bp_add_friends), tint = BpColors.BlueText)
+                    }
+                } else {
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, uiStr(R.string.steam_bp_open_profile), tint = BpColors.Text) }
+                        DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem(text = { Text(uiStr(R.string.steam_bp_open_profile)) }, onClick = {
+                                menu = false
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://steamcommunity.com/profiles/$selected"))) }
+                            })
+                            if (current.relationship == 3) DropdownMenuItem(text = { Text(uiStr(R.string.steam_social_remove)) }, enabled = canManage, onClick = { menu = false; remove = current })
+                        }
+                    }
+                }
+                if (compact && onBack != null) IconButton(onClick = onBack) { Icon(Icons.Outlined.Close, uiStr(R.string.steam_social_close), tint = BpColors.Text) }
             }
-            Text(
-                friends.firstOrNull { it.id == selected }?.name ?: uiStr(R.string.steam_friends),
-                Modifier.weight(1f).padding(end = 12.dp),
-                style = MaterialTheme.typography.titleMedium, color = BpColors.Text,
-            )
-        }
-        if (!SteamSocial.enabled(context)) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(uiStr(R.string.steam_social_disabled), color = BpColors.Dim)
-            }
-        } else {
-            if (status.isNotBlank()) Text(status, Modifier.padding(horizontal = 16.dp), fontSize = 12.sp, color = BpColors.Dim)
-            if (selected == 0L) {
-                SteamProfileCard()
-                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (friends.isEmpty()) item { Text(uiStr(R.string.steam_friends_empty), Modifier.padding(12.dp), color = BpColors.Dim) }
-                    items(friends, key = { it.id }) { friend ->
-                        BpGlassPanel(
-                            Modifier.fillMaxWidth().clickable { selected = friend.id },
-                            shape = RoundedCornerShape(20.dp),
-                        ) {
-                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                SteamFriendAvatar(friend)
-                                Column(Modifier.weight(1f)) {
-                                    Text(friend.name, color = BpColors.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                                    Text(
-                                        if (friend.app > 0) uiStr(R.string.steam_friend_ingame)
-                                        else if (friend.state > 0) uiStr(R.string.steam_ui_connected)
-                                        else uiStr(R.string.steam_ui_offline),
-                                        color = if (friend.state > 0 || friend.app > 0) BpColors.BlueText else BpColors.Dim,
-                                        fontSize = 12.sp,
-                                    )
+            if (!SteamSocial.enabled(context)) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                    Text(uiStr(R.string.steam_social_disabled), color = BpColors.Dim)
+                }
+            } else {
+                if (status.isNotBlank()) Text(status, Modifier.fillMaxWidth().padding(horizontal = 12.dp), color = BpColors.Dim, fontSize = 11.sp, maxLines = if (compact) 2 else 3, overflow = TextOverflow.Ellipsis)
+                if (session.gameActive && !relay) Text(uiStr(R.string.steam_social_relay_unavailable), Modifier.padding(horizontal = 12.dp), color = BpColors.Dim, fontSize = 11.sp, maxLines = 3)
+                if (!session.gameActive && !session.signedIn) Text(uiStr(R.string.steam_social_connect_first), Modifier.padding(horizontal = 12.dp), color = BpColors.Dim, fontSize = 12.sp)
+                if (selected == 0L) {
+                    OutlinedTextField(query, { query = it.take(100) }, Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                        placeholder = { Text(uiStr(R.string.steam_social_search)) }, singleLine = true, colors = glassFieldColors(), shape = RoundedCornerShape(14.dp))
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(R.string.steam_social_all, R.string.steam_social_recent, R.string.steam_social_requests).forEachIndexed { index, title ->
+                            FilterChip(selected = bucket == index, onClick = { bucket = index }, label = {
+                                val count = if (index == 2) friends.count { it.relationship in setOf(2, 4) } else 0
+                                Text(uiStr(title) + if (count > 0) " ($count)" else "", fontSize = 12.sp)
+                            })
+                        }
+                    }
+                    val all = if (bucket == 1) recent.keys.map { id -> friends.firstOrNull { it.id == id } ?: SteamSocial.Friend(id, id.toString(), 0, 0, relationship = 0) } else friends
+                    val visible = all.filter { friend ->
+                        (when (bucket) { 0 -> friend.relationship == 3; 2 -> friend.relationship in setOf(2, 4); else -> true }) &&
+                            (query.isBlank() || friend.name.contains(query, true) || friend.id.toString().contains(query))
+                    }.sortedWith(if (bucket == 1) compareByDescending { recent[it.id] ?: 0 } else compareByDescending<SteamSocial.Friend> { unread[it.id] ?: 0 }.thenByDescending { it.app > 0 }.thenByDescending { it.state > 0 }.thenBy { it.name.lowercase() })
+                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (visible.isEmpty()) item { Text(uiStr(if (bucket == 2) R.string.steam_social_no_requests else R.string.steam_social_no_results), Modifier.padding(10.dp), color = BpColors.Dim) }
+                        items(visible, key = { it.id }) { friend ->
+                            BpGlassPanel(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                                Row(Modifier.fillMaxWidth().clickable { selected = friend.id }.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SteamFriendAvatar(friend)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(friend.name, color = BpColors.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(when (friend.relationship) { 2 -> uiStr(R.string.steam_social_request_received); 4 -> uiStr(R.string.steam_social_request_sent); else -> steamFriendStatus(friend) },
+                                            color = BpColors.Dim, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        messages[friend.id]?.lastOrNull()?.let { message -> Text(steamChatPreview(message.text), color = BpColors.Dim, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                    }
+                                    val count = unread[friend.id] ?: 0
+                                    if (count > 0) Badge { Text(count.toString()) }
+                                }
+                                if (friend.relationship in setOf(2, 4)) Row(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (friend.relationship == 2) BpButton(uiStr(R.string.steam_social_accept), enabled = canManage) {
+                                        SteamSocial.addFriend(context, friend.id) { if (it) SteamSocial.status.value = uiStr(R.string.steam_social_queued) }
+                                    }
+                                    BpButton(uiStr(if (friend.relationship == 2) R.string.steam_social_decline else R.string.steam_social_cancel_request), enabled = canManage) {
+                                        SteamSocial.removeFriend(context, friend.id) { if (it) SteamSocial.status.value = uiStr(R.string.steam_social_queued) }
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            } else {
-                val chat = messages[selected].orEmpty()
-                LazyColumn(Modifier.weight(1f), reverseLayout = true, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(chat.asReversed(), key = { it.key }) { message ->
-                        BpGlassPanel(
-                            shape = RoundedCornerShape(18.dp),
-                            tint = if (message.self) BpColors.Accent.copy(alpha = 0.16f) else Color.Transparent,
-                        ) {
-                            Text(
-                                (if (message.self) uiStr(R.string.steam_chat_you) + ": " else "") + message.text,
-                                Modifier.padding(12.dp), color = BpColors.Text, fontSize = 14.sp,
-                            )
+                } else {
+                    if (current.app > 0) SteamFriendGameActions(current, allowLibrary = !session.gameActive)
+                    val chat = messages[selected].orEmpty()
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = true, contentPadding = PaddingValues(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(chat.asReversed(), key = { it.key }) { message ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.self) Arrangement.End else Arrangement.Start) {
+                                BpGlassPanel(Modifier.widthIn(max = 560.dp).fillMaxWidth(if (compact) 0.92f else 0.84f), shape = RoundedCornerShape(16.dp), tint = if (message.self) BpColors.Accent.copy(alpha = 0.16f) else Color.Transparent) {
+                                    SteamChatMessageBody(message)
+                                }
+                            }
                         }
                     }
-                }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).navigationBarsPadding(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        draft, { draft = it.take(2048) },
-                        Modifier.weight(1f),
-                        label = { Text(uiStr(R.string.steam_chat_message), color = BpColors.Dim) },
-                        maxLines = 3,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = glassFieldColors(),
-                    )
-                    IconButton(enabled = draft.isNotBlank(), onClick = { if (SteamSocial.send(context, selected, draft)) draft = "" }) {
-                        Icon(Icons.AutoMirrored.Outlined.Send, uiStr(R.string.steam_chat_send), tint = BpColors.BlueText)
-                    }
+                    SteamChatComposer(selected, canChat, canManage)
                 }
             }
         }
     }
+    if (addFriend) SteamAddFriendDialog(onDismiss = { addFriend = false })
+    remove?.let { friend ->
+        AlertDialog(onDismissRequest = { remove = null }, title = { Text(uiStr(R.string.steam_social_remove)) },
+            text = { Text(uiStr(R.string.steam_social_remove_confirm, friend.name)) },
+            confirmButton = { TextButton(onClick = { SteamSocial.removeFriend(context, friend.id); remove = null }) { Text(uiStr(R.string.steam_social_remove)) } },
+            dismissButton = { TextButton(onClick = { remove = null }) { Text(uiStr(R.string.cancel)) } })
     }
 }
 
-/** Карточка профиля (4.png): аватар, имя, «В сети» синим, счётчик игр, белая кнопка профиля. */
+/** Fits the caller's constraints, including the 410dp game menu. No Activity or service startup. */
 @Composable
-private fun SteamProfileCard() {
-    val context = LocalContext.current
-    val user = com.winlator.cmod.steam.rememberSteamUserSnapshot(context)
-    val hash = user.profile.optString("avatarHash")
-    val steamId = remember { com.winlator.cmod.steam.SteamCredentials.load(context)?.optLong("id") ?: 0L }
-    BpGlassPanel(Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = RoundedCornerShape(22.dp), tint = BpColors.Accent.copy(alpha = 0.05f)) {
-        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(
-                Modifier.size(56.dp).clip(RoundedCornerShape(16.dp))
-                    .background(BpColors.CardLight).border(1.dp, BpColors.Blue.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (hash.matches(Regex("[a-fA-F0-9]{40}")) && hash.any { it != '0' }) {
-                    SteamArt("https://avatars.akamai.steamstatic.com/${hash}_medium.jpg", Modifier.fillMaxSize())
-                } else {
-                    Icon(Icons.Outlined.Person, null, Modifier.size(28.dp), tint = BpColors.Dim)
-                }
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    user.profile.optString("playerName").ifBlank { uiStr(R.string.steam_ui_profile) },
-                    color = BpColors.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                )
-                Text(uiStr(R.string.steam_ui_connected), color = BpColors.BlueText, fontSize = 13.sp)
-                Text(
-                    "${user.owned.size} " + uiStr(R.string.steam_ui_games).lowercase(),
-                    color = BpColors.Dim, fontSize = 12.sp,
-                )
-            }
-            if (steamId > 0) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(BpColors.Accent.copy(alpha = 0.18f))
-                        .border(1.dp, BpColors.Accent.copy(alpha = 0.45f), RoundedCornerShape(50))
-                        .clickable {
-                            runCatching {
-                                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://steamcommunity.com/profiles/$steamId")))
-                            }
-                        }
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                ) {
-                    Text(uiStr(R.string.steam_bp_open_profile), color = BpColors.PillSelectedText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                }
-            }
-        }
+fun SteamGameChatPanel(onClose: () -> Unit) {
+    Box(Modifier.widthIn(max = 410.dp).heightIn(max = 410.dp)) {
+        SteamFriendsScreen(Modifier.fillMaxSize(), onBack = onClose, compact = true)
     }
 }

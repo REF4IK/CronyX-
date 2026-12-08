@@ -35,7 +35,8 @@ class AchievementWatcher {
 
     companion object {
         internal fun affectedFiles(touched: File, targets: List<File>): List<File> = targets.filter {
-            it.absolutePath == touched.absolutePath || it.absolutePath.startsWith(touched.absolutePath + File.separator)
+            it.absolutePath == touched.absolutePath || it.absolutePath.startsWith(touched.absolutePath + File.separator) ||
+                (it.name == "stats" && touched.absolutePath.startsWith(it.absolutePath + File.separator))
         }
         private const val TAG = "BH_STEAM_ACHV"
         private const val ACHIEVEMENTS_FILE = "achievements.json"
@@ -69,6 +70,8 @@ class AchievementWatcher {
 
     private var appContext: Context? = null
     private var appId: Int = 0
+    private var account = 0L
+    private var achievementFiles: List<File> = emptyList()
     // apiNames already earned when the game launched — never re-toasted (grows as we surface new ones).
     private val earned = HashSet<String>()
     // Absolute achievements.json files we track (across both GSE spellings).
@@ -86,26 +89,34 @@ class AchievementWatcher {
      * for genuine-Steam shortcuts. Idempotent-ish: a second call restarts fresh. Never throws.
      */
     @Synchronized
-    fun start(ctx: Context, appId: Int, containerRootDir: File?) {
+    fun start(ctx: Context, appId: Int, containerRootDir: File?, account: Long = SteamUserData.accountId(ctx)) {
         try {
             stop()
             if (appId <= 0 || containerRootDir == null) return
             this.appContext = ctx.applicationContext
             this.appId = appId
+            this.account = account
 
             val roaming = File(
                 containerRootDir,
                 ".wine/drive_c/users/${ImageFs.USER}/AppData/Roaming",
             )
-            candidates = listOf(
+            achievementFiles = listOf(
                 // Primary path shared with the launch-time seeder (defined once in gseAchievementsFile).
                 gseAchievementsFile(containerRootDir, appId),
                 File(roaming, "Goldberg SteamEmu Saves/$appId/$ACHIEVEMENTS_FILE"),
             )
+            candidates = achievementFiles + achievementFiles.map { File(it.parentFile, "stats") }
 
             // Snapshot what's already earned so relaunching a game doesn't re-toast owned achievements.
             earned.clear()
-            for (f in candidates) earned.addAll(readEarned(f))
+            for (f in achievementFiles) {
+                if (f == achievementFiles.first() || f.parentFile?.isDirectory == true) {
+                    SteamAchievements.bindStore(ctx.applicationContext, f.parentFile!!, account, appId)
+                    SteamAchievements.captureLocal(ctx.applicationContext, appId, f, account)
+                }
+                earned.addAll(readEarned(f))
+            }
 
             scheduler = Executors.newSingleThreadScheduledExecutor { r ->
                 Thread(r, "BH-AchvWatch").apply { isDaemon = true }
@@ -133,8 +144,10 @@ class AchievementWatcher {
         scheduler = null
         earned.clear()
         candidates = emptyList()
+        achievementFiles = emptyList()
         appContext = null
         appId = 0
+        account = 0L
     }
 
     // ── Watching ──────────────────────────────────────────────────────────────
@@ -148,7 +161,7 @@ class AchievementWatcher {
     @Synchronized
     private fun armForFile(jsonFile: File) {
         if (!started || scheduler == null) return // stopped (or a late re-arm after stop)
-        val watchDir = deepestExistingDir(jsonFile.parentFile) ?: return
+        val watchDir = deepestExistingDir(if (jsonFile.name == "stats") jsonFile else jsonFile.parentFile) ?: return
         val watchPath = watchDir.absolutePath
         if (!watchedDirs.add(watchPath)) return // already watching this dir — nothing deeper appeared yet
         val obs = object : FileObserver(watchPath, MASK) {
@@ -202,7 +215,11 @@ class AchievementWatcher {
         try {
             // Union of every candidate store (a game uses one, but be forgiving).
             val now = HashSet<String>()
-            for (f in candidates) now.addAll(readEarned(f))
+            if (account <= 0 || SteamUserData.accountId(ctx) != account) return
+            for (f in achievementFiles) {
+                now.addAll(readEarned(f))
+                if (f.parentFile?.isDirectory == true) SteamAchievements.captureLocal(ctx, id, f, account)
+            }
 
             val fresh = now.filter { it !in earned }
             if (fresh.isEmpty()) return
@@ -213,7 +230,6 @@ class AchievementWatcher {
                     // Shared resolve+toast so the Goldberg and SteamLudashi pill paths can't drift; the
                     // queueUnlock below is the Goldberg path's own record hook (unchanged).
                     val name = SteamAchievements.surfaceUnlockPill(ctx, id, api)
-                    SteamAchievements.queueUnlock(ctx, id, api)
                     Log.i(TAG, "unlocked: $api ($name)")
                 } catch (t: Throwable) {
                     Log.w(TAG, "surface failed for $api", t)

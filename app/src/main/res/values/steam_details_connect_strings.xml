@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="steam_details_install_options">Installation options</string>
+    <string name="steam_details_options_pending">Apply the selected version, language and DLC to the installed game.</string>
+    <string name="steam_details_beta_password">Beta access password</string>
+    <string name="steam_details_unlock_beta">Unlock beta: %1$s</string>
+    <string name="steam_details_unlock">Unlock</string>
+    <string name="steam_details_beta_failed">Steam could not unlock this beta. Check the password and connection, then retry.</string>
+    <string name="steam_details_dlc_title">DLC and additional content</string>
+    <string name="steam_details_dlc_selection">DLC: %1$d selected</string>
+    <string name="steam_details_dlc_hint">Choose owned content for the next install or update. Steam licenses are checked again before downloading. Content already included in the base game may have no separate download. Deselecting content leaves previously downloaded files on disk.</string>
+    <string name="steam_details_dlc_connect">Connect Steam to check ownership and select DLC.</string>
+    <string name="steam_details_dlc_error">DLC licenses could not be confirmed. Refresh to retry.</string>
+    <string name="steam_details_dlc_empty">No DLC is listed for this game.</string>
+    <string name="steam_details_dlc_owned">Owned · license confirmed</string>
+    <string name="steam_details_dlc_not_owned">Not owned</string>
+    <string name="steam_details_dlc_unknown">Ownership unconfirmed</string>
+    <string name="steam_details_retry_ownership">Retry ownership check</string>
+    <string name="steam_details_done">Done</string>
+    <string name="steam_details_retry">Retry</string>
+    <string name="steam_details_metadata_error">Steam installation metadata could not be refreshed.</string>
+    <string name="steam_details_verify">Verify installed files</string>
+    <string name="steam_details_update">Check for updates</string>
+    <string name="steam_details_workshop">Steam Workshop</string>
+    <string name="steam_details_achievements">Achievements</string>
+    <string name="steam_details_all_achievements">View all achievements</string>
+    <string name="steam_details_pause_before_play">Pause the active Steam download before playing or configuring this game.</string>
+    <string name="steam_details_queue_install">Add installation to queue</string>
+    <string name="steam_details_queued">Queued</string>
+    <string name="steam_details_local_posts">Local entries on this device</string>
+    <string name="steam_details_save_local">Save on this device</string>
+    <string name="steam_details_write_local_post">Write a local entry</string>
+</resources>

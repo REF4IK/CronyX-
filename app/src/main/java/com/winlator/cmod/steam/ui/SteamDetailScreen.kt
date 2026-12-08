@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
@@ -38,6 +37,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.Star
@@ -91,6 +91,7 @@ import com.winlator.cmod.steam.SteamSession
 import com.winlator.cmod.steam.SteamSettings
 import com.winlator.cmod.steam.SteamStoreMetadata
 import com.winlator.cmod.steam.SteamUiSnapshot
+import com.winlator.cmod.steam.SteamDownloadState
 import com.winlator.cmod.steam.SteamUserData
 import com.winlator.cmod.steam.rememberSteamGameSnapshot
 import com.winlator.cmod.steam.rememberSteamUserSnapshot
@@ -100,6 +101,7 @@ import com.winlator.cmod.ui.components.glassFillBrush
 import com.winlator.cmod.ui.uiStr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -116,6 +118,14 @@ private fun readableSize(bytes: Long): String = if (bytes >= 1073741824L) "%.1f 
 private enum class DetailTab { ACTIVITY, PERSONAL, COMMUNITY, ABOUT }
 
 private data class CommunityItem(val name: String, val thumb: String, val url: String, val video: Boolean)
+
+private data class DetailMetadata(
+    val pics: JSONObject = JSONObject(),
+    val store: JSONObject = JSONObject(),
+    val installedInfo: JSONObject = JSONObject(),
+    val loading: Boolean = true,
+    val failed: Boolean = false,
+)
 
 /**
  * Страница игры Big Picture (photooo/6-10):
@@ -148,9 +158,12 @@ fun SteamDetailScreen(
     var favorite by remember(id, SteamGames.version) { mutableStateOf(prefs.getBoolean("favorite-$id", false)) }
     var mode by remember(id, SteamGames.version) { mutableStateOf(SteamSettings.mode(context, id)) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var branchMenu by remember { mutableStateOf(false) }
-    var languageMenu by remember { mutableStateOf(false) }
     var gearMenu by remember { mutableStateOf(false) }
+    var showDlc by remember(id) { mutableStateOf(false) }
+    var showWorkshop by remember(id) { mutableStateOf(false) }
+    var showAchievements by remember(id) { mutableStateOf(false) }
+    var showMoveInstall by remember(id) { mutableStateOf(false) }
+    var metadataRetry by remember(id) { mutableIntStateOf(0) }
     var feedLang by remember { mutableStateOf(prefs.getString("feed-lang", "russian") ?: "russian") }
 
     BackHandler { onClose() }
@@ -158,9 +171,18 @@ fun SteamDetailScreen(
     val user = rememberSteamUserSnapshot(context)
     val avatarHash = user.profile.optString("avatarHash")
     val clock = rememberClockText()
-    val screenWidth = LocalConfiguration.current.screenWidthDp
 
-    val installed = remember(id, SteamGames.version) { File(context.filesDir, "steam-library/$id.json").isFile }
+    val gamesVersion = SteamGames.version
+    val installed = remember(id, gamesVersion) { File(context.filesDir, "steam-library/$id.json").isFile }
+    // The singleton active ID cannot represent a second request waiting behind it.
+    val queueItems by produceState(SteamSession.downloadQueueSnapshot(), id) {
+        while (true) {
+            val current = SteamSession.downloadQueueSnapshot()
+            if (current != value) value = current
+            delay(400)
+        }
+    }
+    val downloadItem = queueItems.firstOrNull { it.id == id }
     val snapshot = rememberSteamGameSnapshot(context, id)
     val ach = snapshot.achievements
 
@@ -170,27 +192,28 @@ fun SteamDetailScreen(
     val hero = rememberSteamArtBitmap(id, "hero") ?: rememberSteamArtBitmap(id, "banner")
     val cover = rememberSteamArtBitmap(id, "cover")
 
-    val data by produceState(Pair(JSONObject(), JSONObject()), id, state.signedIn, installed) {
+    val data by produceState(DetailMetadata(), id, state.signedIn, installed, gamesVersion, metadataRetry) {
+        value = DetailMetadata()
         value = withContext(Dispatchers.IO) {
-            Pair(
-                runCatching { if (installed) SteamGames.info(context, id) else if (state.signedIn) SteamSession.info(id) else JSONObject() }.getOrDefault(JSONObject()),
-                runCatching { SteamStoreMetadata.fetch(id) }.getOrDefault(JSONObject()),
-            )
+            val record = if (installed) runCatching { SteamGames.info(context, id) }.getOrDefault(JSONObject()) else JSONObject()
+            val live = if (state.signedIn && !state.gameActive) runCatching { SteamSession.info(id) }.getOrNull() else null
+            DetailMetadata(live ?: record, runCatching { SteamStoreMetadata.fetch(id) }.getOrDefault(JSONObject()), record,
+                loading = false, failed = state.signedIn && live == null)
         }
     }
-    val pics = data.first
-    val store = data.second
+    val pics = data.pics
+    val store = data.store
     val title = snapshot.info.optJSONObject("common")?.optString("name").orEmpty().ifBlank {
         pics.optJSONObject("common")?.optString("name").orEmpty().ifBlank { "App $id" }
     }
-    val branch = remember(id, installed, SteamGames.version) { if (installed) SteamInstallOptions.branch(context, id) else "public" }
-    val installLanguage = remember(id, installed, SteamGames.version) { if (installed) SteamInstallOptions.language(context, id) else "english" }
-    val branches = remember(pics) { SteamCatalog.branches(pics) }
-    val languages = remember(pics) { SteamCatalog.languages(pics) }
-    val downloadSize = remember(pics, branch, installLanguage) {
-        runCatching { SteamCatalog.depots(pics, branch, installLanguage).sumOf { it.size } }.getOrDefault(0L)
+    val selection by rememberSteamInstallSelection(id, state.signedIn)
+    val downloadSize = remember(pics, selection) {
+        if (selection.dlc.isNotEmpty()) 0L else runCatching {
+            SteamCatalog.selectDepots(pics, id, selection.branch, selection.language,
+                betaKey = { appId, version -> SteamInstallOptions.betaKey(context, appId, version) }).sumOf { it.size }
+        }.getOrDefault(0L)
     }
-    val installedSize by produceState<Long?>(null, id, installed) {
+    val installedSize by produceState<Long?>(null, id, installed, gamesVersion) {
         value = if (!installed) null else withContext(Dispatchers.IO) {
             runCatching {
                 SteamGames.directory(context, id).walkTopDown()
@@ -199,8 +222,6 @@ fun SteamDetailScreen(
             }.getOrNull()
         }
     }
-    val recordedBranch = if (installed) pics.optString("ludashiInstallBranch", "public") else "public"
-    val recordedLanguage = if (installed) pics.optString("ludashiInstallLanguage", "english") else "english"
     val community = remember(store) { communityItems(store) }
 
     val cachedNews = remember(id, feedLang) { SteamNews.cached(context, listOf(id), feedLang) }
@@ -228,17 +249,28 @@ fun SteamDetailScreen(
         SteamLibrary.requestArtwork(context, "steam://$id", "banner")
     }
 
+    LaunchedEffect(id, state.signedIn, state.gameActive) {
+        if (state.signedIn && !state.gameActive) SteamUserData.refreshAchievements(context, id, true)
+    }
+    LaunchedEffect(state.downloading, state.gameActive) {
+        if ((state.downloading || state.gameActive) && playSetupLaunch) showPlaySetup = false
+    }
+
     val onPlay: () -> Unit = {
-        if (!installed) {
+        if (preparing || modeBusy || state.gameActive || SteamSession.gameActive) Unit
+        else if (!installed) {
             if (!state.signedIn) notice(uiStr(R.string.steam_ui_enable_signin))
-            else if (state.downloading || SteamSession.gameActive) Unit
+            else if (downloadItem?.state == SteamDownloadState.QUEUED || downloadItem?.active == true) Unit
+            else if (state.downloading && state.id == id) Unit
             else SteamSession.install(id)
+        } else if (state.downloading || SteamSession.hasActiveDownload()) {
+            notice(uiStr(R.string.steam_details_pause_before_play))
         } else {
             val current = SteamGames.shortcut(context, id)
             if (current == null || !SteamGames.configured(context, id)) { playSetupLaunch = true; showPlaySetup = true }
             else if (!SteamSettings.enabled(context) || (SteamSettings.mode(context, id) == "RealSteam" && SteamCredentials.load(context) == null)) notice(uiStr(R.string.steam_ui_enable_signin))
             else if (SteamNativeCloud.busy) notice(uiStr(R.string.steam_native_cloud_busy))
-            else if (preparing || SteamSession.gameActive || SteamLaunch.modeStatus(id)?.busy == true) Unit
+            else if (preparing || SteamSession.hasActiveDownload() || SteamSession.gameActive || SteamLaunch.modeStatus(id)?.busy == true) Unit
             else {
                 preparing = true
                 scope.launch {
@@ -261,6 +293,7 @@ fun SteamDetailScreen(
     }
     val onConfigure: () -> Unit = {
         if (SteamSession.gameActive) notice(uiStr(R.string.steam_ui_exit_configure))
+        else if (SteamSession.hasActiveDownload()) notice(uiStr(R.string.steam_details_pause_before_play))
         else if (SteamLaunch.modeStatus(id)?.busy == true) Unit
         else { playSetupLaunch = false; showPlaySetup = true }
     }
@@ -287,7 +320,7 @@ fun SteamDetailScreen(
         else notice(uiStr(R.string.steam_ui_configure_game_first))
     }
     val onMode: (String) -> Unit = { newMode ->
-        if (preparing || SteamSession.gameActive || SteamLaunch.modeStatus(id)?.busy == true) Unit
+        if (preparing || SteamSession.hasActiveDownload() || SteamSession.gameActive || SteamLaunch.modeStatus(id)?.busy == true) Unit
         else {
             val current = SteamGames.shortcut(context, id)
             if (current == null || current.getExtra("steamConfigured") != "1") {
@@ -300,11 +333,20 @@ fun SteamDetailScreen(
 
     val playLabel = when {
         preparing || modeBusy -> uiStr(R.string.steam_ui_preparing)
+        !installed && downloadItem?.active == true -> uiStr(R.string.steam_ui_downloading)
+        !installed && downloadItem?.state == SteamDownloadState.QUEUED -> uiStr(R.string.steam_details_queued)
+        !installed && downloadItem?.resumable == true -> uiStr(R.string.steam_ui_resume)
+        !installed && state.downloading -> uiStr(R.string.steam_details_queue_install)
         !installed -> uiStr(R.string.steam_bp_install)
         SteamGames.configured(context, id) -> uiStr(R.string.ui_play)
         else -> uiStr(R.string.steam_ui_configure_first)
     }
-    val playEnabled = !preparing && !modeBusy && !(state.downloading && state.id == id) && (installed || state.signedIn)
+    // A new install is enqueueable even while another app is downloading. Only the
+    // already-active same app is disabled; installed-game launch waits for any active job.
+    val playEnabled = !preparing && !modeBusy && !state.gameActive &&
+        if (installed) !state.downloading && !SteamSession.hasActiveDownload()
+        else state.signedIn && downloadItem?.state != SteamDownloadState.QUEUED && downloadItem?.active != true &&
+            (downloadItem?.resumable == true || (!data.loading && pics.optJSONObject("depots") != null))
 
     Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
         SteamBackdrop(hero)
@@ -338,12 +380,18 @@ fun SteamDetailScreen(
                             Spacer(Modifier.weight(1f))
                             BpIconButton(Icons.Outlined.SportsEsports, uiStr(R.string.ui_play), enabled = playEnabled, onClick = onPlay)
                             Box {
-                                BpIconButton(Icons.Outlined.Settings, uiStr(R.string.ui_configure), enabled = installed && !modeBusy, onClick = { gearMenu = true })
+                                BpIconButton(Icons.Outlined.Settings, uiStr(R.string.ui_configure), enabled = !modeBusy, onClick = { gearMenu = true })
                                 DropdownMenu(gearMenu, { gearMenu = false }, containerColor = Color(0xFF151821)) {
-                                    DropdownMenuItem(text = { Text(uiStr(R.string.ui_configure), color = BpColors.Text) }, onClick = { gearMenu = false; onConfigure() })
-                                    DropdownMenuItem(text = { Text(uiStr(R.string.steam_ui_choose_exe), color = BpColors.Text) }, enabled = installed, onClick = {
+                                    DropdownMenuItem(text = { Text(uiStr(R.string.ui_configure), color = BpColors.Text) }, enabled = installed && !state.downloading && !state.gameActive, onClick = { gearMenu = false; onConfigure() })
+                                    DropdownMenuItem(text = { Text(uiStr(R.string.steam_ui_choose_exe), color = BpColors.Text) }, enabled = installed && !state.downloading && !state.gameActive, onClick = {
                                         gearMenu = false; playSetupLaunch = false; showPlaySetup = true
                                     })
+                                    DropdownMenuItem(text = { Text(uiStr(R.string.steam_details_verify), color = BpColors.Text) }, enabled = installed && state.signedIn && !state.downloading && !state.gameActive, onClick = { gearMenu = false; SteamSession.verify(id) })
+                                    DropdownMenuItem(text = { Text(uiStr(R.string.steam_details_update), color = BpColors.Text) }, enabled = installed && state.signedIn && !state.downloading && !state.gameActive, onClick = { gearMenu = false; SteamSession.update(id) })
+                                    DropdownMenuItem(text = { Text(uiStr(R.string.steam_move_install_title), color = BpColors.Text) }, enabled = installed && !state.downloading && !state.gameActive, onClick = { gearMenu = false; showMoveInstall = true })
+                                    DropdownMenuItem(text = { Text(uiStr(R.string.steam_details_dlc_title), color = BpColors.Text) }, onClick = { gearMenu = false; showDlc = true })
+                                    DropdownMenuItem(text = { Text(uiStr(R.string.steam_details_workshop), color = BpColors.Text) }, onClick = { gearMenu = false; showWorkshop = true })
+                                    DropdownMenuItem(text = { Text(uiStr(R.string.steam_details_achievements), color = BpColors.Text) }, onClick = { gearMenu = false; showAchievements = true })
                                     DropdownMenuItem(text = { Text(uiStr(R.string.ui_saves), color = BpColors.Text) }, enabled = installed, onClick = { gearMenu = false; onSaves() })
                                     DropdownMenuItem(text = { Text(uiStr(R.string.ui_add_to_home), color = BpColors.Text) }, enabled = installed, onClick = { gearMenu = false; onHome() })
                                     DropdownMenuItem(text = { Text(uiStr(if (favorite) R.string.steam_ui_unfavorite else R.string.steam_ui_favorite), color = BpColors.Text) }, onClick = {
@@ -352,7 +400,7 @@ fun SteamDetailScreen(
                                         prefs.edit().putBoolean("favorite-$id", favorite).apply()
                                         SteamGames.changed()
                                     })
-                                    DropdownMenuItem(text = { Text(uiStr(R.string.steam_ui_uninstall), color = BpColors.Red) }, enabled = installed && !removingBusy, onClick = { gearMenu = false; removing = true })
+                                    DropdownMenuItem(text = { Text(uiStr(R.string.steam_ui_uninstall), color = BpColors.Red) }, enabled = installed && !removingBusy && !state.downloading && !state.gameActive, onClick = { gearMenu = false; removing = true })
                                 }
                             }
                         }
@@ -382,7 +430,14 @@ fun SteamDetailScreen(
                         } else if (modeProgress?.error?.isNotBlank() == true) {
                             Text(modeProgress.error, color = BpColors.Red, fontSize = 13.sp)
                         }
-                        if (state.downloading && state.id == id) {
+                        if (data.loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = BpColors.Blue)
+                        if (data.failed) {
+                            Text(uiStr(R.string.steam_details_metadata_error), color = BpColors.Dim, fontSize = 12.sp)
+                            BpButton(uiStr(R.string.steam_details_retry), enabled = state.signedIn && !state.gameActive) { metadataRetry++ }
+                        }
+                        SteamInstallOptionsPanel(id, pics, data.installedInfo, installed, selection, state, preparing || modeBusy,
+                            onDlc = { showDlc = true }, onError = ::notice)
+                        if (downloadItem?.active == true && state.id == id) {
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (state.total > 0) LinearProgressIndicator(progress = { (state.done.toFloat() / state.total.toFloat()).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = BpColors.Blue, trackColor = Color.White.copy(alpha = 0.08f))
                                 else LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = BpColors.Blue, trackColor = Color.White.copy(alpha = 0.08f))
@@ -392,10 +447,13 @@ fun SteamDetailScreen(
                                     BpButton(uiStr(R.string.steam_download_cancel), icon = Icons.Outlined.Close, destructive = true) { cancelDownload = true }
                                 }
                             }
-                        } else if (state.id == id && state.name.isNotBlank() && !installed) {
+                        } else if (downloadItem?.state == SteamDownloadState.QUEUED) {
+                            Text(uiStr(R.string.steam_details_queued), color = BpColors.BlueText, fontSize = 12.sp)
+                            BpButton(uiStr(R.string.steam_download_cancel_delete), destructive = true, enabled = !state.gameActive) { SteamSession.cancel(id, discard = true) }
+                        } else if (downloadItem?.resumable == true) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                BpButton(uiStr(R.string.steam_ui_resume), icon = Icons.Outlined.PlayArrow) { SteamSession.install(id) }
-                                BpButton(uiStr(R.string.steam_download_cancel_delete), destructive = true) { SteamSession.discardPaused(id) }
+                                BpButton(uiStr(R.string.steam_ui_resume), icon = Icons.Outlined.PlayArrow, enabled = state.signedIn && !state.downloading && !state.gameActive) { SteamSession.resume(id) }
+                                BpButton(uiStr(R.string.steam_download_cancel_delete), destructive = true, enabled = !state.downloading && !state.gameActive) { SteamSession.discardPaused(id) }
                             }
                         }
                     }
@@ -431,6 +489,7 @@ fun SteamDetailScreen(
                     item(key = "activity-head") {
                         Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             BpSectionTitle(uiStr(R.string.steam_bp_activity), size = 16)
+                            Text(uiStr(R.string.steam_details_local_posts), color = BpColors.Dim, fontSize = 12.sp)
                             PostField(postText, { postText = it }) {
                                 if (postText.isNotBlank()) {
                                     posts = (posts + postText.trim()).takeLast(20)
@@ -541,6 +600,7 @@ fun SteamDetailScreen(
                     item(key = "community-head") {
                         Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             BpSectionTitle(uiStr(R.string.steam_bp_community_content), size = 16)
+                            BpButton(uiStr(R.string.steam_details_workshop), icon = Icons.Outlined.Extension) { showWorkshop = true }
                             if (community.isEmpty()) Text(uiStr(R.string.steam_bp_community_empty), color = BpColors.Dim, fontSize = 14.sp)
                         }
                     }
@@ -564,20 +624,6 @@ fun SteamDetailScreen(
                             store = store,
                             cover = cover,
                             title = title,
-                            branch = branch,
-                            installLanguage = installLanguage,
-                            branches = branches,
-                            languages = languages,
-                            recordedBranch = recordedBranch,
-                            recordedLanguage = recordedLanguage,
-                            branchMenu = branchMenu,
-                            languageMenu = languageMenu,
-                            onPickBranch = { branchMenu = true },
-                            onPickLanguage = { languageMenu = true },
-                            onBranch = { option -> SteamInstallOptions.setBranch(context, id, option); branchMenu = false },
-                            onLanguage = { option -> SteamInstallOptions.setLanguage(context, id, option); languageMenu = false },
-                            onCloseBranch = { branchMenu = false },
-                            onCloseLanguage = { languageMenu = false },
                             onMode = onMode,
                             mode = mode,
                             onStorePage = { openUrl("https://store.steampowered.com/app/$id") },
@@ -590,7 +636,8 @@ fun SteamDetailScreen(
                             onHome = onHome,
                             onRemove = { removing = true },
                             achievements = ach,
-                            onRefreshAchievements = { SteamUserData.refreshAchievements(context, id, true) },
+                            achievementsLoading = SteamUserData.busy("achievements-$id"),
+                            onAchievements = { showAchievements = true },
                         )
                     }
                     item(key = "about-bottom") { Spacer(Modifier.height(30.dp)) }
@@ -625,7 +672,7 @@ fun SteamDetailScreen(
 
     if (showPlaySetup) SteamPlaySetupDialog(id, play = playSetupLaunch, hazeState = hazeState, done = { value ->
         showPlaySetup = false
-        if (playSetupLaunch) {
+        if (playSetupLaunch && !SteamSession.hasActiveDownload() && !SteamSession.gameActive) {
             SteamActivityLog.recordSelf(context, id, title)
             context.startActivity(Intent(context, XServerDisplayActivity::class.java)
                 .putExtra("container_id", value.container.id)
@@ -651,6 +698,11 @@ fun SteamDetailScreen(
         )
     }
     if (showCloud && cloudContainer != null) SteamCloudSheet(id, cloudContainer!!, close = { showCloud = false })
+    if (showWorkshop) SteamWorkshopSheet(appId = id, close = { showWorkshop = false })
+    if (showAchievements) SteamAchievementsSheet(appId = id, close = { showAchievements = false })
+    if (showMoveInstall) SteamMoveInstallSheet(appId = id, close = { showMoveInstall = false })
+    if (showDlc) SteamDlcPanel(id, pics, store, selection, state,
+        openStore = { dlcId -> openUrl("https://store.steampowered.com/app/$dlcId") }, close = { showDlc = false })
     if (removing) {
         AlertDialog(
             onDismissRequest = { if (!removingBusy) removing = false },
@@ -658,7 +710,7 @@ fun SteamDetailScreen(
             text = { Text(uiStr(R.string.steam_ui_uninstall_confirm, title), color = BpColors.Dim) },
             containerColor = BpColors.Card,
             confirmButton = {
-                TextButton(enabled = !removingBusy, onClick = {
+                TextButton(enabled = !removingBusy && !state.downloading && !state.gameActive, onClick = {
                     removingBusy = true
                     SteamSession.work {
                         runCatching { SteamGames.uninstall(context, id) }
@@ -744,7 +796,7 @@ private fun PostField(value: String, onValueChange: (String) -> Unit, onSend: ()
                         .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(16.dp))
                         .padding(horizontal = 12.dp, vertical = 12.dp),
                 ) {
-                    if (value.isEmpty()) Text(uiStr(R.string.steam_bp_write_post), color = BpColors.Dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (value.isEmpty()) Text(uiStr(R.string.steam_details_write_local_post), color = BpColors.Dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     inner()
                 }
             },
@@ -758,7 +810,7 @@ private fun PostField(value: String, onValueChange: (String) -> Unit, onSend: ()
                     .clickable(onClick = onSend),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.AutoMirrored.Outlined.Send, uiStr(R.string.steam_bp_send), Modifier.size(18.dp), tint = BpColors.BlueText)
+                Icon(Icons.Outlined.Save, uiStr(R.string.steam_details_save_local), Modifier.size(18.dp), tint = BpColors.BlueText)
             }
         }
     }
@@ -818,20 +870,6 @@ private fun AboutContent(
     store: JSONObject,
     cover: ImageBitmap?,
     title: String,
-    branch: String,
-    installLanguage: String,
-    branches: List<String>,
-    languages: List<String>,
-    recordedBranch: String,
-    recordedLanguage: String,
-    branchMenu: Boolean,
-    languageMenu: Boolean,
-    onPickBranch: () -> Unit,
-    onPickLanguage: () -> Unit,
-    onBranch: (String) -> Unit,
-    onLanguage: (String) -> Unit,
-    onCloseBranch: () -> Unit,
-    onCloseLanguage: () -> Unit,
     onMode: (String) -> Unit,
     mode: String,
     onStorePage: () -> Unit,
@@ -844,7 +882,8 @@ private fun AboutContent(
     onHome: () -> Unit,
     onRemove: () -> Unit,
     achievements: List<SteamUserData.Achievement>?,
-    onRefreshAchievements: () -> Unit,
+    achievementsLoading: Boolean,
+    onAchievements: () -> Unit,
 ) {
     val narrow = LocalConfiguration.current.screenWidthDp < 700
     val description = store.optString("short_description").replace(Regex("<[^>]+>"), "").trim()
@@ -885,54 +924,17 @@ private fun AboutContent(
             BpButton(uiStr(R.string.steam_bp_guides)) { onGuides() }
             BpButton(uiStr(R.string.steam_bp_support)) { onSupport() }
         }
-        // Режим запуска и версия/язык
+        // Режим запуска; параметры установки доступны рядом с основной кнопкой.
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             BpChip(uiStr(R.string.steam_ui_client), selected = mode == "RealSteam") { onMode("RealSteam") }
             BpChip(uiStr(R.string.steam_ui_offline), selected = mode == "Goldberg") { onMode("Goldberg") }
-            if (installed && pics.optJSONObject("depots") != null) {
-                Box {
-                    BpChip(uiStr(R.string.steam_store_version) + ": " + branch, onClick = if (state.downloading || state.gameActive) null else onPickBranch)
-                    DropdownMenu(branchMenu, onCloseBranch, containerColor = BpColors.Card) {
-                        branches.forEach { option -> DropdownMenuItem(text = { Text(option, color = BpColors.Text) }, onClick = { onBranch(option) }) }
-                    }
-                }
-                Box {
-                    BpChip(uiStr(R.string.steam_store_language) + ": " + installLanguage, onClick = if (state.downloading || state.gameActive) null else onPickLanguage)
-                    DropdownMenu(languageMenu, onCloseLanguage, containerColor = BpColors.Card) {
-                        languages.forEach { option -> DropdownMenuItem(text = { Text(option, color = BpColors.Text) }, onClick = { onLanguage(option) }) }
-                    }
-                }
-            }
-        }
-        if (installed && (recordedBranch != branch || recordedLanguage != installLanguage) && state.signedIn && !state.downloading && !state.gameActive) {
-            BpButton(uiStr(R.string.steam_store_apply_options)) { SteamSession.install(id) }
-        }
-        // DLC
-        val dlcJson = store.optJSONArray("dlc") ?: JSONArray()
-        val dlcIds = (0 until dlcJson.length()).mapNotNull { dlcJson.optInt(it).takeIf { value -> value > 0 } }
-        if (dlcIds.isNotEmpty()) {
-            Text(uiStr(R.string.steam_store_dlc_count, dlcIds.size), color = BpColors.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            val dlcNames by produceState<Map<Int, String>>(emptyMap(), id, dlcIds.joinToString(","), state.signedIn) {
-                value = if (!state.signedIn) emptyMap() else withContext(Dispatchers.IO) {
-                    dlcIds.take(12).mapNotNull { dlcId ->
-                        val name = runCatching { SteamSession.info(dlcId).optJSONObject("common")?.optString("name") }.getOrNull().orEmpty()
-                        if (name.isNotBlank()) dlcId to name else null
-                    }.toMap()
-                }
-            }
-            dlcIds.take(8).forEach { dlcId ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Extension, null, Modifier.size(16.dp), tint = BpColors.Dim)
-                    Text(dlcNames[dlcId].orEmpty().ifBlank { "DLC $dlcId" }, color = BpColors.Dim, fontSize = 13.sp)
-                }
-            }
         }
         BpDivider()
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BpButton(uiStr(R.string.ui_configure), onClick = onConfigure, enabled = installed)
+            BpButton(uiStr(R.string.ui_configure), onClick = onConfigure, enabled = installed && !state.downloading && !state.gameActive)
             BpButton(uiStr(R.string.ui_saves), icon = Icons.Outlined.CloudDownload, onClick = onSaves)
             BpButton(uiStr(R.string.ui_add_to_home), icon = Icons.Outlined.Home, onClick = onHome)
-            BpButton(uiStr(R.string.steam_ui_uninstall), icon = Icons.Outlined.DeleteOutline, destructive = true, onClick = onRemove)
+            BpButton(uiStr(R.string.steam_ui_uninstall), icon = Icons.Outlined.DeleteOutline, destructive = true, enabled = installed && !state.downloading && !state.gameActive, onClick = onRemove)
         }
         BpDivider()
         // Достижения
@@ -941,24 +943,9 @@ private fun AboutContent(
                 uiStr(R.string.steam_ui_ach_count, achievements?.count { it.unlocked } ?: 0, achievements?.size ?: 0),
                 Modifier.weight(1f), color = BpColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
             )
-            if (state.signedIn && !state.gameActive) BpIconButton(Icons.Outlined.Refresh, uiStr(R.string.steam_ui_refresh_achievements), onClick = onRefreshAchievements)
+            if (achievementsLoading) CircularProgressIndicator(Modifier.size(18.dp), color = BpColors.Blue, strokeWidth = 2.dp)
         }
-        if (achievements != null) {
-            achievements.take(8).forEach { achievement ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        if (achievement.unlocked) Icons.Outlined.CheckCircle else Icons.Outlined.Lock, null,
-                        Modifier.size(18.dp), tint = if (achievement.unlocked) BpColors.Blue else BpColors.Dim,
-                    )
-                    Column {
-                        Text(achievement.title, fontSize = 14.sp, color = BpColors.Text, fontWeight = FontWeight.Medium)
-                        if (achievement.description.isNotBlank()) Text(achievement.description, fontSize = 12.sp, color = BpColors.Dim)
-                    }
-                }
-            }
-        } else if (state.signedIn) {
-            Text(uiStr(R.string.steam_ui_connect_achievements), color = BpColors.Dim, fontSize = 13.sp)
-        }
+        BpButton(uiStr(R.string.steam_details_all_achievements), onClick = onAchievements)
     }
 }
 

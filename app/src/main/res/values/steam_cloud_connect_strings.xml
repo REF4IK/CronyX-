@@ -1,0 +1,23 @@
+<resources>
+    <string name="steam_cloud_backup_history">Restore local copy</string>
+    <string name="steam_cloud_backup_history_help">Local copies kept before a manual Cloud download or restore. Select a copy to restore its saved files.</string>
+    <string name="steam_cloud_backup_empty">No local copies for this game, Steam account and container yet.</string>
+    <string name="steam_cloud_backup_before_download">Before Cloud download</string>
+    <string name="steam_cloud_backup_before_restore">Before local restore</string>
+    <string name="steam_cloud_restore_files">%1$d saved files</string>
+    <string name="steam_cloud_restore_confirm_title">Restore this copy?</string>
+    <string name="steam_cloud_restore_confirm">Restore %1$d files from %2$s into %3$s? Current files will be kept in another local copy. Other saves stay in place. Review your local saves before uploading them to Steam Cloud.</string>
+    <string name="steam_cloud_restore_done">Restored %1$d files. The previous local files remain in the history.</string>
+    <string name="steam_cloud_restore_failed">Could not restore the local copy. Current saves were preserved.</string>
+    <string name="steam_cloud_container_busy">Close the container or wait for the save operation to finish.</string>
+    <string name="steam_cloud_exit_wait">Waiting for Steam to finish saving to Cloud (up to 75 seconds)…</string>
+    <string name="steam_cloud_exit_title">Cloud upload was not confirmed</string>
+    <string name="steam_cloud_exit_timeout">Steam did not finish its shutdown within 75 seconds. Local save files are kept. Before playing on another device, open Steam Cloud on the game page and review the saves.</string>
+    <string name="steam_cloud_exit_unconfirmed">The guest Steam client did not confirm the final Cloud upload. Local save files are kept. Open Steam Cloud on the game page to review the saves before playing on another device.</string>
+    <string name="steam_cloud_exit_continue">Return to library</string>
+    <string name="steam_cloud_auto_backup_wait">Backing up local game saves…</string>
+    <string name="steam_cloud_auto_backup_failed">Automatic save backup could not finish: %1$s. The previous backup is kept.</string>
+    <string name="local_save_restore_confirm_title">Restore this game backup?</string>
+    <string name="local_save_restore_confirm">Restore “%1$s” over current game saves? The current save files will first be kept in a separate backup.</string>
+    <string name="local_save_restore_done">Restored %1$d files. Current saves were kept in a separate backup.</string>
+</resources>

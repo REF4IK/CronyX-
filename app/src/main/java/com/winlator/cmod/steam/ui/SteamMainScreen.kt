@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Forum
@@ -93,7 +92,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Главный экран Big Picture (photooo/1-3): верхняя панель, 4 вкладки,
+ * Главный экран Big Picture: новости, рекомендации, библиотека, установленные и друзья.
  * «Текущая игра», лента новостей, активность друзей, календарь и библиотека.
  */
 @Composable
@@ -110,7 +109,7 @@ fun SteamMainScreen(
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("steam-settings", 0) }
 
-    var tab by rememberSaveable { mutableIntStateOf(when (initialTab) { 2 -> 1; 4 -> 2; else -> 0 }) }
+    var tab by rememberSaveable { mutableIntStateOf(when (initialTab) { 2 -> 1; 4 -> 2; 5 -> 4; else -> 0 }) }
     var overlay by rememberSaveable { mutableIntStateOf(if (initialTab == 1) 1 else if (initialTab == 3) 2 else 0) }
     var query by rememberSaveable { mutableStateOf("") }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
@@ -207,6 +206,7 @@ fun SteamMainScreen(
                         openDetail = openDetail,
                         modifier = Modifier.weight(1f),
                     )
+                    4 -> FriendsTab(apps, user, openDetail, Modifier.weight(1f))
                     else -> LibraryTab(
                         apps = apps,
                         demos = demos,
@@ -238,12 +238,13 @@ fun SteamMainScreen(
                 uiStr(R.string.steam_bp_recommendations) to Icons.Outlined.ThumbUp,
                 uiStr(R.string.steam_ui_library) to Icons.Outlined.GridView,
                 uiStr(R.string.steam_nav_installed) to Icons.Outlined.Download,
+                uiStr(R.string.steam_friends) to Icons.Outlined.Forum,
                 uiStr(R.string.settings) to Icons.Outlined.Settings,
             ),
-            selected = when (overlay) { 2 -> 4; 1 -> -1; else -> tab },
+            selected = when (overlay) { 2 -> 5; 1 -> -1; else -> tab },
             onSelect = { index ->
                 searchOpen = false
-                if (index == 4) overlay = 2 else { tab = index; overlay = 0 }
+                if (index == 5) overlay = 2 else { tab = index; overlay = 0 }
             },
             modifier = Modifier.align(Alignment.BottomCenter),
             hazeState = hazeState,
@@ -531,15 +532,6 @@ private fun ActivityCard(entry: SteamFeedActivity, owned: Set<Int>, openDetail: 
                     color = BpColors.Dim, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(14.dp), tint = BpColors.Dim)
-            Spacer(Modifier.width(4.dp))
-            Text("0", color = BpColors.Dim, fontSize = 11.sp)
-            Spacer(Modifier.width(14.dp))
-            Icon(Icons.Outlined.ThumbUp, null, Modifier.size(14.dp), tint = BpColors.Dim)
-            Spacer(Modifier.width(4.dp))
-            Text("0", color = BpColors.Dim, fontSize = 11.sp)
         }
     }
 }

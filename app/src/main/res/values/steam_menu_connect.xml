@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="id" name="main_menu_steam_chat" />
+    <string name="steam_game_chat">Steam chat</string>
+    <string name="steam_move_install_title">Move installation</string>
+    <string name="steam_move_install_help">Choose a folder for this game. Files are copied and verified before the installation path changes. Close all containers first.</string>
+    <string name="steam_move_install_done">Installation moved. Game shortcuts use the new folder.</string>
+    <string name="steam_move_install_retained">Installation moved. Some previous files could not be removed and remain in the old folder.</string>
+    <string name="steam_install_pending_task">Cancel this game’s download task before moving or uninstalling it. A paused task still uses the current installation folder.</string>
+</resources>

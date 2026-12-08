@@ -151,6 +151,8 @@ import com.winlator.cmod.core.EnvVars;
 import com.winlator.cmod.core.EnvironmentManager;
 
 import com.winlator.cmod.core.FileUtils;
+import com.winlator.cmod.core.GameSaveManager;
+import com.winlator.cmod.core.ContainerSessionGate;
 
 import com.winlator.cmod.core.Fsr4NpuManager;
 import com.winlator.cmod.core.LaunchReportManager;
@@ -220,6 +222,7 @@ import com.winlator.cmod.widget.XServerView;
 import com.winlator.cmod.steam.SteamAchievements;
 import com.winlator.cmod.steam.SteamActivity;
 import com.winlator.cmod.steam.SteamCloud;
+import com.winlator.cmod.steam.SteamCloudShutdown;
 import com.winlator.cmod.steam.SteamLaunch;
 import com.winlator.cmod.steam.SteamSession;
 import com.winlator.cmod.steam.SteamSocial;
@@ -344,6 +347,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 
 
@@ -405,7 +409,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private volatile int desiredFpsLimit;
     private boolean neuralScalePolling;
     private boolean neuralScalePollInFlight;
-    private boolean wineServerRestartPending;
+    private volatile boolean wineServerRestartPending;
     private volatile boolean neuralScaleLayerAvailable;
     private boolean neuralScalePacerActive;
     private int neuralScaleRevision;
@@ -526,6 +530,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private static final long SAVE_INTERVAL_MS = 1000;
 
     private volatile boolean ownsSteamSessionPause;
+    private final AtomicBoolean exitStarted = new AtomicBoolean(false);
+    private volatile boolean guestEnvironmentStarted;
+    private volatile boolean ownsContainerSession;
+    private volatile int guestExitGeneration;
 
     public void markSteamSessionPaused() { ownsSteamSessionPause = true; }
 
@@ -1093,6 +1101,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
             containerManager.activateContainer(container);
+
+            if (!ContainerSessionGate.start(container.id)) {
+                Toast.makeText(this, R.string.steam_cloud_container_busy, Toast.LENGTH_LONG).show();
+                finish();
+                return;
+            }
+            ownsContainerSession = true;
 
 
 
@@ -2131,7 +2146,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     public void exitSteamLaunchFailure() { exit(); }
 
     private void exit() {
-        if (isExiting) return;
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            runOnUiThread(this::exit);
+            return;
+        }
+        if (!exitStarted.compareAndSet(false, true)) return;
         isExiting = true;
         if (launchReport != null) launchReport.stage("exit_requested");
         closeGameRumbleSession();
@@ -2147,12 +2166,15 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         // РўСЏР¶С‘Р»СѓСЋ СЂР°Р±РѕС‚Сѓ (СЃРѕС…СЂР°РЅРµРЅРёРµ, СѓР±РёР№СЃС‚РІРѕ wine-РїСЂРѕС†РµСЃСЃРѕРІ, РѕС‡РёСЃС‚РєСѓ СЂРµРЅРґРµСЂРµСЂР°)
         // РІС‹РїРѕР»РЅСЏРµРј РІ С„РѕРЅРѕРІРѕРј РїРѕС‚РѕРєРµ, С‡С‚РѕР±С‹ UI РЅРµ В«Р·Р°РІРёСЃР°Р»В» РїСЂРё РІС‹С…РѕРґРµ РёР· РєРѕРЅС‚РµР№РЅРµСЂР°
-        Executors.newSingleThreadExecutor().execute(() -> {
+        new Thread(() -> {
+            SteamCloudShutdown.Result cloudResult = SteamCloudShutdown.skipped();
+            String backupError = null;
             try {
                 saveRuntimeSettingsToShortcut();
 
-                if (SteamLaunch.isSteamShortcut(shortcut) && "RealSteam".equals(shortcut.getExtra("steamLaunchMode"))) {
-                    SteamCloud.awaitShutdown(this, shortcut);
+                if (guestEnvironmentStarted && SteamLaunch.isSteamShortcut(shortcut) && "RealSteam".equals(shortcut.getExtra("steamLaunchMode"))) {
+                    runOnUiThread(() -> preloaderDialog.setStageOnUiThread(getString(R.string.steam_cloud_exit_wait)));
+                    cloudResult = SteamCloud.awaitShutdown(this, shortcut);
                 }
 
                 ProcessHelper.terminateAllWineProcesses();
@@ -2166,6 +2188,19 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
                 ProcessHelper.killAllWineProcesses();
 
+                long stopDeadline = System.currentTimeMillis() + 2000;
+                while (!ProcessHelper.listRunningWineProcesses().isEmpty() && System.currentTimeMillis() < stopDeadline) {
+                    try { Thread.sleep(50); }
+                    catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); break; }
+                }
+
+                boolean autoBackup = guestEnvironmentStarted && shortcut != null
+                        && GameSaveManager.shouldAutoBackup(getApplicationContext(), shortcut);
+                if (autoBackup) {
+                    runOnUiThread(() -> preloaderDialog.setStageOnUiThread(getString(R.string.steam_cloud_auto_backup_wait)));
+                    GameSaveManager.BackupResult backup = GameSaveManager.backupStoppedSession(shortcut);
+                    if (!backup.ok) backupError = backup.error == null ? "Unknown error" : backup.error;
+                }
                 if (xServerView != null) {
                     try {
                         xServerView.getRenderer().forceCleanup();
@@ -2186,29 +2221,35 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 if (wineRequestHandler != null) wineRequestHandler.stop();
             } catch (Exception e) {
                 Log.w("XServerDisplayActivity", "exit cleanup failed", e);
+            } finally {
+                if (ownsContainerSession && container != null) {
+                    ContainerSessionGate.stop(container.id);
+                    ownsContainerSession = false;
+                }
             }
 
             // UI-РґРµР№СЃС‚РІРёСЏ вЂ” С‚РѕР»СЊРєРѕ РЅР° РіР»Р°РІРЅРѕРј РїРѕС‚РѕРєРµ
+            final SteamCloudShutdown.Result finalCloudResult = cloudResult;
+            final String finalBackupError = backupError;
             runOnUiThread(() -> {
                 if (xServerView != null) xServerView.setVisibility(View.GONE);
                 // Р—Р°РєСЂС‹РІР°РµРј РґРёР°Р»РѕРі РІС‹С…РѕРґР° Р”Рћ finish вЂ” РёРЅР°С‡Рµ WindowLeaked
                 // (РѕРєРЅРѕ РґРёР°Р»РѕРіР° РѕСЃС‚Р°С‘С‚СЃСЏ РІ WindowManager РїРѕСЃР»Рµ Р·Р°РєСЂС‹С‚РёСЏ Р°РєС‚РёРІРёС‚Рё)
                 if (preloaderDialog != null && preloaderDialog.isShowing()) preloaderDialog.close();
 
-                if (returnToSteamLibraryIfNeeded()) {
-                    super.finish();
-                    return;
-                }
-
-                // Р’РѕР·РІСЂР°С‚ РІ РіР»Р°РІРЅРѕРµ РјРµРЅСЋ Р‘Р•Р— РїРµСЂРµР·Р°РїСѓСЃРєР° РїСЂРѕС†РµСЃСЃР°:
-                // AppUtils.restartApplication РґРµР»Р°РµС‚ Runtime.exit(0) в†’ С‡С‘СЂРЅС‹Р№ СЌРєСЂР°РЅ + С…РѕР»РѕРґРЅС‹Р№ СЃС‚Р°СЂС‚.
-                // MainActivity СѓР¶Рµ РІ Р±СЌРєСЃС‚РµРєРµ вЂ” РїРѕРґРЅРёРјР°РµРј РµС‘ РЅР°РІРµСЂС… Рё РїР»Р°РІРЅРѕ Р·Р°РєСЂС‹РІР°РµРј РёРіСЂРѕРІРѕР№ СЌРєСЂР°РЅ.
-                Intent mainIntent = new Intent(this, MainActivity.class);
-                mainIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                startActivity(mainIntent);
-                finish();
+                Runnable finishExit = () -> {
+                    if (returnToSteamLibraryIfNeeded()) {
+                        XServerDisplayActivity.super.finish();
+                        return;
+                    }
+                    Intent mainIntent = new Intent(this, MainActivity.class);
+                    mainIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                    startActivity(mainIntent);
+                    XServerDisplayActivity.super.finish();
+                };
+                SteamCloud.showExitOutcome(this, finalCloudResult, finalBackupError, finishExit);
             });
-        });
+        }, "game-exit-saves").start();
     }
 
 
@@ -2243,6 +2284,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 SteamAchievements.stop();
             }
             SteamSession.endGame(getApplicationContext());
+        }
+
+        if (ownsContainerSession && !isExiting && container != null) {
+            ownsContainerSession = false;
+            ContainerSessionGate.stop(container.id);
         }
 
 
@@ -2498,6 +2544,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     @Override
 
     public void finish() {
+
+        if (guestEnvironmentStarted && !isExiting && !isFinishing()) {
+            exit();
+            return;
+        }
 
         closeGameRumbleSession();
 
@@ -4206,7 +4257,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (waylandMode) applyWaylandLaunchEnv(envVars);
         guestProgramLauncherComponent.setEnvVars(envVars);
 
-        guestProgramLauncherComponent.setTerminationCallback((status) -> exit());
+        final int exitGeneration = ++guestExitGeneration;
+        guestProgramLauncherComponent.setTerminationCallback((status) -> runOnUiThread(() -> {
+            if (!wineServerRestartPending && exitGeneration == guestExitGeneration) exit();
+        }));
 
 
 
@@ -4236,6 +4290,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         if (neuralScaleClosed || Thread.currentThread().isInterrupted()) return;
         environment.startEnvironmentComponents();
+        guestEnvironmentStarted = true;
 
         neuralScaleRuntimeReady = true;
         neuralScaleHandler.post(this::requestNeuralScalePoll);
@@ -4469,6 +4524,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             return;
         }
         wineServerRestartPending = true;
+        guestExitGeneration++;
         neuralScaleRuntimeReady = false;
         neuralScaleRevision++;
         neuralScaleLayerAvailable = false;

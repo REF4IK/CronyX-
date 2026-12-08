@@ -115,22 +115,71 @@ class LudashiSteamSession : AutoCloseable {
         listener: LudashiDownloadListener,
         decompressWorkers: Int = 2,
     ) {
+        startDownload(appId, depotIds, manifestIds, branch, installDir, fresh,
+            caBundlePath, maxWorkers, decompressWorkers, listener, workshop = false)
+    }
+
+    // Abort this session's game download. Workshop cancellation requires its own listener.
+    fun cancelDownload() {
+        synchronized(downloadLock) {
+            val active = activeDownload
+            if (active != null && (active.session !== this || active.workshop)) return
+            val h = nativeHandle.get(); if (h == 0L) return
+            nativeCancelDownload(h)
+        }
+    }
+
+    private class DownloadJob(
+        val session: LudashiSteamSession,
+        val listener: LudashiDownloadListener?,
+        val workshop: Boolean,
+    )
+
+    private fun startDownload(
+        appId: Int,
+        depotIds: IntArray,
+        manifestIds: LongArray,
+        branch: String,
+        installDir: String,
+        fresh: Boolean,
+        caBundlePath: String,
+        maxWorkers: Int,
+        decompressWorkers: Int,
+        listener: LudashiDownloadListener,
+        workshop: Boolean,
+    ) {
         require(depotIds.size == manifestIds.size) {
             "ludashisteam: depotIds/manifestIds size mismatch"
         }
-        val h = nativeHandle.get()
-        if (h == 0L) {
-            listener.onComplete(false, "session closed", 0L, 0, 0)
-            return
-        }
-        nativeDownloadApp(h, appId, depotIds, manifestIds, branch, installDir,
-                          fresh, caBundlePath, maxWorkers, decompressWorkers, listener)
-    }
+        synchronized(downloadLock) {
+            val h = nativeHandle.get()
+            if (h == 0L || activeDownload != null) {
+                listener.onComplete(false, if (h == 0L) "session closed" else "A Steam download is already active", 0L, 0, 0)
+                return
+            }
+            val job = DownloadJob(this, listener, workshop)
+            activeDownload = job
+            val forwarding = object : LudashiDownloadListener {
+                override fun onProgress(depotId: Int, depotDone: Long, depotTotal: Long, depotsDone: Int, depotsTotal: Int, verifying: Boolean) {
+                    if (synchronized(downloadLock) { activeDownload !== job }) return
+                    listener.onProgress(depotId, depotDone, depotTotal, depotsDone, depotsTotal, verifying)
+                }
 
-    // Abort the current depot download.
-    fun cancelDownload() {
-        val h = nativeHandle.get(); if (h == 0L) return
-        nativeCancelDownload(h)
+                override fun onComplete(success: Boolean, error: String, bytesWritten: Long, depotsCompleted: Int, depotsSkipped: Int) {
+                    val completed = synchronized(downloadLock) {
+                        if (activeDownload !== job) false else { activeDownload = null; true }
+                    }
+                    if (completed) listener.onComplete(success, error, bytesWritten, depotsCompleted, depotsSkipped)
+                }
+            }
+            try {
+                nativeDownloadApp(h, appId, depotIds, manifestIds, branch, installDir,
+                    fresh, caBundlePath, maxWorkers, decompressWorkers, forwarding)
+            } catch (error: Throwable) {
+                if (activeDownload === job) activeDownload = null
+                throw error
+            }
+        }
     }
 
     fun startWineBridge(steam3Port: Int = 0, clientServicePort: Int = 0): Boolean {
@@ -198,8 +247,83 @@ class LudashiSteamSession : AutoCloseable {
         caBundlePath: String,
         maxWorkers: Int = 8,
     ): Long {
-        val h = nativeHandle.get(); if (h == 0L) return -1L
-        return nativeDownloadWorkshopItem(h, appId, manifestId, installDir, caBundlePath, maxWorkers, 2)
+        val job = synchronized(downloadLock) {
+            if (nativeHandle.get() == 0L || activeDownload != null) return -1L
+            DownloadJob(this, null, workshop = true).also { activeDownload = it }
+        }
+        return try {
+            val h = nativeHandle.get(); if (h == 0L) return -1L
+            nativeDownloadWorkshopItem(h, appId, manifestId, installDir, caBundlePath, maxWorkers, 2)
+        } finally {
+            synchronized(downloadLock) { if (activeDownload === job) activeDownload = null }
+        }
+    }
+
+    /** Same Workshop depot/manifest as the blocking API, with chunk progress and cancellation. */
+    fun downloadWorkshopItem(
+        appId: Int,
+        manifestId: Long,
+        installDir: String,
+        caBundlePath: String,
+        listener: LudashiDownloadListener,
+        maxWorkers: Int = 8,
+        decompressWorkers: Int = 2,
+    ) {
+        startDownload(appId, intArrayOf(appId), longArrayOf(manifestId), "public", installDir,
+            true, caBundlePath, maxWorkers, decompressWorkers, listener, workshop = true)
+    }
+
+    /** Cancels only the Workshop job started with this exact listener, including during setup. */
+    fun cancelWorkshopDownload(listener: LudashiDownloadListener): Boolean = synchronized(downloadLock) {
+        val job = activeDownload ?: return@synchronized false
+        if (job.session !== this || !job.workshop || job.listener !== listener) return@synchronized false
+        val h = nativeHandle.get(); if (h == 0L) return@synchronized false
+        nativeCancelDownload(h)
+        true
+    }
+
+    // Blocking metadata-only fetch. Manifest IDs preserve the native unsigned 64-bit bit pattern.
+    fun fetchManifestSizes(appId: Int, depotId: Int, manifestId: Long, branch: String = "public", caBundlePath: String): String? {
+        val h = nativeHandle.get(); if (h == 0L) return null
+        return try { nativeFetchManifestSizes(h, appId, depotId, manifestId, branch, caBundlePath) }
+               catch (_: UnsatisfiedLinkError) { null }
+    }
+
+    // Blocking beta-password check; JSON {eresult, betas: {branch: hexKey}}, null on no reply.
+    fun checkAppBetaPassword(appId: Int, password: String): String? {
+        val h = nativeHandle.get(); if (h == 0L) return null
+        return try { nativeCheckAppBetaPassword(h, appId, password) }
+               catch (_: UnsatisfiedLinkError) { null }
+    }
+
+    fun setCdnPreference(cellId: Int = 0, preferDc: String = "") {
+        val h = nativeHandle.get(); if (h == 0L) return
+        try { nativeSetCdnPreference(h, cellId, preferDc) } catch (_: UnsatisfiedLinkError) { }
+    }
+
+    // Blocking free-license request; inspect granted/status/eresult in the returned JSON.
+    fun requestFreeLicense(appIds: IntArray): String? {
+        val h = nativeHandle.get(); if (h == 0L) return null
+        return try { nativeRequestFreeLicense(h, appIds) } catch (_: UnsatisfiedLinkError) { null }
+    }
+
+    fun requestFreeLicense(appId: Int): String? = requestFreeLicense(intArrayOf(appId))
+
+    // Blocking presence write; empty values clear the app's rich presence.
+    fun setRichPresence(appId: Int, kvJson: String): Boolean {
+        val h = nativeHandle.get(); if (h == 0L) return false
+        return try { nativeSetRichPresence(h, appId, kvJson) } catch (_: UnsatisfiedLinkError) { false }
+    }
+
+    fun setRichPresence(appId: Int, values: Map<String, String>): Boolean =
+        setRichPresence(appId, org.json.JSONObject(values).toString())
+
+    // Blocking token mint for Steam Community; never persist or log the returned token.
+    fun generateWebAccessToken(refreshToken: String, steamId: Long = 0L): String? {
+        if (refreshToken.isEmpty()) return null
+        val h = nativeHandle.get(); if (h == 0L) return null
+        return try { nativeGenerateWebAccessToken(h, refreshToken, steamId) }
+               catch (_: UnsatisfiedLinkError) { null }
     }
 
     // Fire-and-forget stat or achievement write-back.
@@ -570,6 +694,73 @@ class LudashiSteamSession : AutoCloseable {
                catch (_: UnsatisfiedLinkError) { "[]" }
     }
 
+    // Cached JSON [{sid, rel}], including incoming/outgoing invitations (EFriendRelationship).
+    fun getFriendRelationships(): String {
+        val h = nativeHandle.get(); if (h == 0L) return "[]"
+        return try { nativeGetFriendRelationships(h) ?: "[]" } catch (_: UnsatisfiedLinkError) { "[]" }
+    }
+
+    // True means queued; the server verdict arrives later in the relationship cache.
+    fun addFriend(steamId: Long = 0L, accountName: String = ""): Boolean {
+        if (steamId == 0L && accountName.isBlank()) return false
+        val h = nativeHandle.get(); if (h == 0L) return false
+        return try { nativeAddFriend(h, steamId, accountName) } catch (_: UnsatisfiedLinkError) { false }
+    }
+
+    // Also declines incoming or cancels outgoing invitations. True means queued.
+    fun removeFriend(steamId: Long): Boolean {
+        if (steamId == 0L) return false
+        val h = nativeHandle.get(); if (h == 0L) return false
+        return try { nativeRemoveFriend(h, steamId) } catch (_: UnsatisfiedLinkError) { false }
+    }
+
+    // Blocking typing notification. Call off the UI thread and throttle at the caller.
+    fun sendFriendTyping(steamId: Long): Boolean {
+        val h = nativeHandle.get(); if (h == 0L) return false
+        return try { nativeSendFriendTyping(h, steamId) } catch (_: UnsatisfiedLinkError) { false }
+    }
+
+    // Blocking profile lookup; JSON includes eresult and the player's public profile text.
+    fun getFriendProfileInfo(steamId: Long): String? {
+        val h = nativeHandle.get(); if (h == 0L) return null
+        return try { nativeGetFriendProfileInfo(h, steamId) } catch (_: UnsatisfiedLinkError) { null }
+    }
+
+    // Blocking invitation-token request; returns the raw token, not a URL.
+    fun createFriendInviteToken(): String? {
+        val h = nativeHandle.get(); if (h == 0L) return null
+        return try { nativeCreateFriendInviteToken(h) } catch (_: UnsatisfiedLinkError) { null }
+    }
+
+    // Blocking batch level lookup; JSON [{steamId, accountId, level}], null on no reply.
+    fun getSteamLevels(steamIds: LongArray): String? {
+        val h = nativeHandle.get(); if (h == 0L) return null
+        return try { nativeGetSteamLevels(h, steamIds) } catch (_: UnsatisfiedLinkError) { null }
+    }
+
+    fun getEquippedProfileItems(steamId: Long, language: String = "english"): String? {
+        val h = nativeHandle.get(); if (h == 0L) return null
+        return try { nativeGetEquippedProfileItems(h, steamId, language) } catch (_: UnsatisfiedLinkError) { null }
+    }
+
+    // The JSON literal "null" means no showcased badge; Kotlin null means no reply.
+    fun getFavoriteBadge(steamId: Long): String? {
+        val h = nativeHandle.get(); if (h == 0L) return null
+        return try { nativeGetFavoriteBadge(h, steamId) } catch (_: UnsatisfiedLinkError) { null }
+    }
+
+    // maxCount <= 0 requests all recent games; [] may also mean private game details.
+    fun getRecentlyPlayedGames(steamId: Long, maxCount: Int = 10): String? {
+        val h = nativeHandle.get(); if (h == 0L) return null
+        return try { nativeGetRecentlyPlayedGames(h, steamId, maxCount) } catch (_: UnsatisfiedLinkError) { null }
+    }
+
+    // Blocking aggregate profile lookup; individual private/unavailable sections may be JSON null.
+    fun getPlayerProfile(steamId: Long, language: String = "english", maxRecent: Int = 10): String? {
+        val h = nativeHandle.get(); if (h == 0L) return null
+        return try { nativeGetPlayerProfile(h, steamId, language, maxRecent) } catch (_: UnsatisfiedLinkError) { null }
+    }
+
     // Blocking: send a 1-to-1 friend message; returns response JSON or null.
     fun sendFriendMessage(steamId: Long, message: String): String? {
         val h = nativeHandle.get(); if (h == 0L) return null
@@ -661,7 +852,11 @@ class LudashiSteamSession : AutoCloseable {
     }
 
     override fun close() {
-        val h = nativeHandle.getAndSet(0L)
+        val h = synchronized(downloadLock) {
+            val handle = nativeHandle.getAndSet(0L)
+            if (handle != 0L && activeDownload?.session === this) nativeCancelDownload(handle)
+            handle
+        }
         if (h != 0L) nativeDestroy(h)
     }
 
@@ -669,6 +864,12 @@ class LudashiSteamSession : AutoCloseable {
     protected fun finalize() { close() }
 
     companion object {
+        // The native cancel flag belongs to a session. Gate all Kotlin callers so one job
+        // cannot reset/cancel another job's flag, including across session replacement.
+        private val downloadLock = Any()
+        private var activeDownload: DownloadJob? = null
+        fun hasActiveDownload(): Boolean = synchronized(downloadLock) { activeDownload != null }
+
         // Blocking Steam CM WSS resolver; returns empty string on failure.
         fun pickCmUrl(caBundlePath: String): String {
             LudashiSteamClient.ensureLoaded()
@@ -750,6 +951,12 @@ class LudashiSteamSession : AutoCloseable {
             handle: Long,
             appId: Int,
         ): String?
+        @JvmStatic private external fun nativeCheckAppBetaPassword(handle: Long, appId: Int, password: String): String?
+        @JvmStatic private external fun nativeFetchManifestSizes(handle: Long, appId: Int, depotId: Int, manifestId: Long, branch: String, caBundlePath: String): String?
+        @JvmStatic private external fun nativeSetCdnPreference(handle: Long, cellId: Int, preferDc: String)
+        @JvmStatic private external fun nativeRequestFreeLicense(handle: Long, appIds: IntArray): String?
+        @JvmStatic private external fun nativeGenerateWebAccessToken(handle: Long, refreshToken: String, steamId: Long): String?
+        @JvmStatic private external fun nativeSetRichPresence(handle: Long, appId: Int, kvJson: String): Boolean
         @JvmStatic private external fun nativeDownloadWorkshopItem(
             handle: Long,
             appId: Int,
@@ -789,6 +996,17 @@ class LudashiSteamSession : AutoCloseable {
         @JvmStatic private external fun nativeGetLicenseList(handle: Long): String?
         @JvmStatic private external fun nativeGetFriendsList(handle: Long): LongArray
         @JvmStatic private external fun nativeGetFriendPersonas(handle: Long): String?
+        @JvmStatic private external fun nativeGetFriendRelationships(handle: Long): String?
+        @JvmStatic private external fun nativeAddFriend(handle: Long, steamId: Long, accountName: String): Boolean
+        @JvmStatic private external fun nativeRemoveFriend(handle: Long, steamId: Long): Boolean
+        @JvmStatic private external fun nativeSendFriendTyping(handle: Long, steamId: Long): Boolean
+        @JvmStatic private external fun nativeGetFriendProfileInfo(handle: Long, steamId: Long): String?
+        @JvmStatic private external fun nativeCreateFriendInviteToken(handle: Long): String?
+        @JvmStatic private external fun nativeGetSteamLevels(handle: Long, steamIds: LongArray): String?
+        @JvmStatic private external fun nativeGetEquippedProfileItems(handle: Long, steamId: Long, language: String): String?
+        @JvmStatic private external fun nativeGetFavoriteBadge(handle: Long, steamId: Long): String?
+        @JvmStatic private external fun nativeGetRecentlyPlayedGames(handle: Long, steamId: Long, maxCount: Int): String?
+        @JvmStatic private external fun nativeGetPlayerProfile(handle: Long, steamId: Long, language: String, maxRecent: Int): String?
         @JvmStatic private external fun nativeSendFriendMessage(handle: Long, steamId: Long, message: String): String?
         @JvmStatic private external fun nativeGetRecentMessages(handle: Long, steamId: Long, count: Int): String?
         @JvmStatic private external fun nativeDrainFriendMessages(handle: Long): String?

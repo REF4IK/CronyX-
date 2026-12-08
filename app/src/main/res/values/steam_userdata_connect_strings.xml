@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="steam_userdata_profile_failed">Steam profile and playtime request timed out. Retry when connected.</string>
+    <string name="steam_userdata_achievements_failed">Steam achievements request timed out.</string>
+    <string name="steam_userdata_achievements_unavailable">Steam achievements are unavailable for this game.</string>
+    <string name="steam_userdata_account_changed">The Steam account or connection changed. Retry after connecting.</string>
+    <string name="steam_userdata_load_failed">Could not load Steam data. Retry when connected.</string>
+    <string name="steam_userdata_achievements_title">Achievements</string>
+    <string name="steam_userdata_achievements_count">%1$d of %2$d unlocked</string>
+    <string name="steam_userdata_loading">Loading Steam achievements…</string>
+    <string name="steam_userdata_empty">This game has no achievements in its Steam schema.</string>
+    <string name="steam_userdata_connect">Connect Steam to load or refresh achievements. Saved results remain available offline.</string>
+    <string name="steam_userdata_game_active">Close the running game to refresh Steam achievements.</string>
+    <string name="steam_userdata_retry">Retry</string>
+    <string name="steam_userdata_refresh">Refresh</string>
+    <string name="steam_userdata_hidden">Hidden achievement</string>
+    <string name="steam_userdata_hidden_help">Unlock to reveal</string>
+    <string name="steam_userdata_unlocked_at">Unlocked %1$s</string>
+    <string name="steam_userdata_unlocked_unknown">Unlocked · date unavailable</string>
+    <string name="steam_userdata_locked">Locked</string>
+    <string name="steam_userdata_progress">%1$s / %2$s</string>
+    <string name="steam_userdata_sync_disabled">Goldberg sync is off. Local results stay on this device.</string>
+    <string name="steam_userdata_sync_pending">Waiting to sync: %1$d achievements, %2$d stats</string>
+    <string name="steam_userdata_sync_running">Syncing Goldberg results…</string>
+    <string name="steam_userdata_sync_ready">No pending Goldberg results for this game.</string>
+    <string name="steam_userdata_sync_retry">Retry sync</string>
+    <string name="steam_userdata_sync_failed">Steam did not confirm every update. Pending results are saved for retry.</string>
+    <string name="steam_userdata_sync_schema">Some local results do not match the current Steam schema. They remain pending.</string>
+    <string name="steam_userdata_sync_account">This local Goldberg store belongs to a different account. Its results will not upload.</string>
+    <string name="steam_userdata_sync_unbound">Older local results have no account identity and will not upload. New results are tracked for this account.</string>
+    <string name="steam_userdata_sync_save_failed">Could not save pending Goldberg results. Retry before leaving this account.</string>
+</resources>

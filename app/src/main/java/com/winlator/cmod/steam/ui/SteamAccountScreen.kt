@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.winlator.cmod.R
 import com.winlator.cmod.steam.SteamCredentials
+import com.winlator.cmod.steam.SteamSocial
+import com.winlator.cmod.steam.observeSteam
 import com.winlator.cmod.steam.rememberSteamUserSnapshot
 import com.winlator.cmod.ui.uiStr
 
@@ -51,20 +53,21 @@ fun SteamAccountScreen(
     onSettings: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("steam-settings", 0) }
     val clipboard = LocalClipboardManager.current
     val user = rememberSteamUserSnapshot(context)
+    val session = observeSteam()
+    val persona by SteamSocial.persona.collectAsState()
     val id = remember { SteamCredentials.load(context)?.optLong("id") ?: 0L }
     val name = user.profile.optString("playerName").ifBlank { uiStr(R.string.steam_ui_profile) }
     val hash = user.profile.optString("avatarHash")
     val friendCode = remember(id) { if (id > 76561197960265728L) (id - 76561197960265728L).toString() else id.toString() }
-    var status by remember { mutableStateOf(prefs.getString("account-status", "online") ?: "online") }
     var statusMenu by remember { mutableStateOf(false) }
     val clock = rememberClockText()
     val narrow = LocalConfiguration.current.screenWidthDp < 700
     val side = if (narrow) 20.dp else 60.dp
 
     BackHandler { onBack() }
+    LaunchedEffect(session.signedIn, session.gameActive) { SteamSocial.appEvent(context) }
 
     fun open(url: String) = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 
@@ -93,7 +96,7 @@ fun SteamAccountScreen(
                         Column(Modifier.weight(1f)) {
                             Text(name, color = BpColors.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Spacer(Modifier.height(2.dp))
-                            Text(uiStr(R.string.steam_bp_online), color = BpColors.BlueText, fontSize = 12.sp)
+                            Text(steamPersonaLabel(if (session.signedIn && !session.gameActive) persona.actual else null), color = BpColors.BlueText, fontSize = 12.sp)
                             if (id > 0) {
                                 Spacer(Modifier.height(4.dp))
                                 Text("${user.owned.size} ${uiStr(R.string.steam_ui_games).lowercase()}", color = BpColors.Dim, fontSize = 11.sp)
@@ -120,7 +123,11 @@ fun SteamAccountScreen(
                     Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text(uiStr(R.string.steam_bp_status), color = BpColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                            Text(uiStr(R.string.steam_bp_status_desc), color = BpColors.Dim, fontSize = 12.sp)
+                            Text(uiStr(when {
+                                !session.signedIn || session.gameActive || !SteamSocial.enabled(context) -> R.string.steam_social_status_saved
+                                persona.actual != persona.desired -> R.string.steam_social_status_pending
+                                else -> R.string.steam_bp_status_desc
+                            }), color = BpColors.Dim, fontSize = 12.sp)
                         }
                         Box {
                             Row(
@@ -130,14 +137,13 @@ fun SteamAccountScreen(
                                     .clickable { statusMenu = true }.padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(statusLabel(status), Modifier.weight(1f), color = BpColors.Text, fontSize = 13.sp)
+                                Text(steamPersonaLabel(persona.desired), Modifier.weight(1f), color = BpColors.Text, fontSize = 13.sp)
                                 Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = BpColors.Dim)
                             }
                             DropdownMenu(statusMenu, { statusMenu = false }, containerColor = Color(0xFF151821)) {
-                                listOf("online", "invisible", "offline").forEach { key ->
-                                    DropdownMenuItem(text = { Text(statusLabel(key), color = BpColors.Text) }, onClick = {
-                                        status = key
-                                        prefs.edit().putString("account-status", key).apply()
+                                listOf(1, 2, 3, 4, 7, 0).forEach { state ->
+                                    DropdownMenuItem(text = { Text(steamPersonaLabel(state), color = BpColors.Text) }, onClick = {
+                                        SteamSocial.setPersona(context, state)
                                         statusMenu = false
                                     })
                                 }
@@ -157,7 +163,7 @@ fun SteamAccountScreen(
                             color = BpColors.Text, fontSize = 14.sp,
                         )
                         BpButton(uiStr(R.string.steam_bp_add_friends)) {
-                            if (id > 0) open("https://steamcommunity.com/profiles/$id")
+                            context.startActivity(Intent(context, SteamFriendsActivity::class.java).putExtra(SteamFriendsActivity.EXTRA_ADD_FRIEND, true))
                         }
                     }
                 }
@@ -193,11 +199,4 @@ private fun ProfileLink(icon: ImageVector, title: String, modifier: Modifier = M
             Text(title, color = BpColors.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
-}
-
-@Composable
-private fun statusLabel(key: String): String = when (key) {
-    "invisible" -> uiStr(R.string.steam_bp_invisible)
-    "offline" -> uiStr(R.string.steam_ui_offline)
-    else -> uiStr(R.string.steam_bp_online)
 }

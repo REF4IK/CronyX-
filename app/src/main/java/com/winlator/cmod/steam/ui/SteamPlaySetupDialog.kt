@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -40,6 +41,7 @@ import com.winlator.cmod.steam.SteamCredentials
 import com.winlator.cmod.steam.SteamGames
 import com.winlator.cmod.steam.SteamLaunch
 import com.winlator.cmod.steam.SteamSettings
+import com.winlator.cmod.steam.SteamShortcut
 import com.winlator.cmod.ui.screens.ShortcutSettingsScreen
 import com.winlator.cmod.ui.uiStr
 import dev.chrisbanes.haze.HazeState
@@ -61,6 +63,7 @@ fun SteamPlaySetupDialog(id: Int, play: Boolean, hazeState: HazeState? = null, d
     var existing by remember { mutableStateOf<Shortcut?>(null) }
     var executables by remember { mutableStateOf<List<String>>(emptyList()) }
     var exe by remember { mutableStateOf("") }
+    var gameArgs by remember(id) { mutableStateOf("") }
     var mode by remember { mutableStateOf("RealSteam") }
     var screenSize by remember { mutableStateOf("") }
     var forceFullscreen by remember { mutableStateOf(false) }
@@ -94,6 +97,7 @@ fun SteamPlaySetupDialog(id: Int, play: Boolean, hazeState: HazeState? = null, d
             existing = old
             executables = files
             exe = old?.getExtra("steamExecutable").orEmpty()
+            gameArgs = old?.let(SteamShortcut::gameArgs).orEmpty()
             mode = SteamSettings.mode(context, id)
             val container = selected
             val initial = old?.getExtra("screenSize", container?.screenSize ?: "").orEmpty()
@@ -119,12 +123,14 @@ fun SteamPlaySetupDialog(id: Int, play: Boolean, hazeState: HazeState? = null, d
                 }
                 val container = selected ?: throw IllegalStateException(uiStr(R.string.steam_ui_create_container))
                 check(exe.isNotBlank()) { uiStr(R.string.steam_ui_configure_mode_exe) }
+                check(gameArgs.none { it in "\r\n\u0000" }) { uiStr(R.string.steam_launch_connect_args_invalid) }
                 SteamSettings.setMode(context, id, mode)
                 if (existing == null) SteamGames.draft(context, id, container)
                 val file = SteamLaunch.createShortcut(context, container, id, SteamGames.info(context, id), exe)
                 Shortcut(container, file).apply {
                     putExtra("steamExecutable", exe)
                     putExtra("steamConfigured", "1")
+                    SteamShortcut.putGameArgs(this, gameArgs)
                     val size = screenSize.split(" ").firstOrNull()?.takeIf { it != container.screenSize }
                     putExtra("screenSize", size)
                     putExtra("forceFullscreen", if (forceFullscreen) "1" else null)
@@ -161,7 +167,9 @@ fun SteamPlaySetupDialog(id: Int, play: Boolean, hazeState: HazeState? = null, d
                     steamStyle = true,
                     onBack = {
                         showShortcutSettings = false
+                        SteamGames.changed()
                         existing = SteamGames.shortcut(context, id)
+                        gameArgs = existing?.let(SteamShortcut::gameArgs).orEmpty()
                     },
                 )
             }
@@ -223,6 +231,14 @@ fun SteamPlaySetupDialog(id: Int, play: Boolean, hazeState: HazeState? = null, d
                                 }
                             }
                         }
+                        OutlinedTextField(
+                            value = gameArgs,
+                            onValueChange = { gameArgs = it },
+                            label = { Text(uiStr(R.string.steam_launch_connect_arguments)) },
+                            enabled = !busy,
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        )
                         Text(
                             uiStr(R.string.steam_game_settings_mode).uppercase(), color = BpColors.Dim,
                             fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp,

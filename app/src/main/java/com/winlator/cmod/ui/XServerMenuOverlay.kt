@@ -138,8 +138,9 @@ fun XServerMenuOverlay(
 
     val container = remember { activity.getContainer() }
     val frameGenActive = container != null && container.isFrameGenEnabled() && activity.getLastFgMult() >= 2
+    val steamChatAvailable = com.winlator.cmod.steam.SteamSocial.gameChatAvailable
 
-    val menuItems = remember(isPaused, enableLogs) {
+    val menuItems = remember(isPaused, enableLogs, steamChatAvailable) {
         val hidden = com.winlator.cmod.core.XServerMenuSettings.hiddenIds()
         fun visible(id: String) = id !in hidden
         val list = mutableListOf<XMenuItem>()
@@ -151,6 +152,7 @@ fun XServerMenuOverlay(
         if (visible("neuralscale")) list.add(XMenuItem(R.id.main_menu_neuralscale, R.string.neuralscale_game_title, null, R.drawable.icon_screen_effect, true))
         if (visible("screen_effects")) list.add(XMenuItem(R.id.main_menu_screen_effects, R.string.screen_effect, null, R.drawable.icon_screen_effect, true))
         if (visible("active_windows")) list.add(XMenuItem(R.id.main_menu_active_windows, R.string.active_windows, null, R.drawable.icon_window_list, true))
+        if (steamChatAvailable && visible("steam_chat")) list.add(XMenuItem(R.id.main_menu_steam_chat, R.string.steam_game_chat, null, R.drawable.icon_steam_chat, true))
         if (visible("toggle_fullscreen")) list.add(XMenuItem(R.id.main_menu_toggle_fullscreen, R.string.toggle_fullscreen, null, R.drawable.icon_fullscreen, false))
         if (visible("pip_mode")) list.add(XMenuItem(R.id.main_menu_pip_mode, R.string.pip_mode, null, R.drawable.ic_picture_in_picture_alt, false))
         if (visible("pause")) list.add(
@@ -263,6 +265,7 @@ fun XServerMenuOverlay(
                             onConfigChanged = { activity.onFpsCounterConfigChangedFromCompose() }
                         )
                         R.id.main_menu_active_windows -> XPanelActiveWindows(activity, onDismiss = closePanel)
+                        R.id.main_menu_steam_chat -> com.winlator.cmod.steam.ui.SteamGameChatPanel(onClose = closePanel)
                         R.id.main_menu_winetricks -> XPanelWinetricks(activity, onDismiss = closePanel)
                         R.id.main_menu_logs -> XPanelLogs(activity, onDismiss = closePanel)
                     }

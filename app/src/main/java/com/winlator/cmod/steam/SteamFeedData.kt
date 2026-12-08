@@ -273,28 +273,22 @@ data class SteamFeedActivity(
 
 object SteamActivityLog {
     val revision = mutableIntStateOf(0)
-    private val lock = Any()
-
-    private fun file(context: Context): File? {
-        val id = SteamCredentials.load(context)?.optLong("id") ?: return null
+    private fun file(context: Context, id: Long = SteamUserData.accountId(context)): File? {
         if (id <= 0) return null
         return File(context.filesDir, "steam-user/$id/activity.json")
     }
 
-    private fun read(context: Context): JSONObject {
-        val file = file(context) ?: return JSONObject()
+    private fun read(context: Context, account: Long = SteamUserData.accountId(context)): JSONObject {
+        val file = file(context, account) ?: return JSONObject()
         return runCatching { JSONObject(file.readText()) }.getOrDefault(JSONObject())
     }
 
-    private fun write(context: Context, value: JSONObject) {
-        val file = file(context) ?: return
-        runCatching {
-            file.parentFile?.mkdirs()
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(value.toString())
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+    private fun write(context: Context, value: JSONObject, account: Long) {
+        val file = file(context, account) ?: return
+        if (SteamUserData.accountId(context) != account) return
+        runCatching { SteamUserData.atomic(file, value.toString()) }.onSuccess {
+            android.os.Handler(android.os.Looper.getMainLooper()).post { revision.intValue++ }
         }
-        android.os.Handler(android.os.Looper.getMainLooper()).post { revision.intValue++ }
     }
 
     @Synchronized
@@ -320,14 +314,19 @@ object SteamActivityLog {
 
     @Synchronized
     fun seedSelf(context: Context, games: Collection<JSONObject>, profile: JSONObject) {
-        val root = read(context)
-        if (root.optBoolean("seeded")) return
+        val id = SteamUserData.accountId(context)
+        if (id <= 0 || profile.optLong("accountId") != id) return
+        val root = read(context, id)
+        if (root.optInt("ownedSeedVersion") == 1) return
+        val recent = games.filter { it.optInt("appId") > 0 && it.optLong("rtimeLastPlayed") > 0 }
+        // A new account's empty cache is not the final owned-games response. Let the
+        // account-bound snapshot refresh arrive before setting the one-time history marker.
+        if (recent.isEmpty()) return
         val history = mutableListOf<JSONObject>()
         val name = profile.optString("playerName")
         if (name.isBlank()) return
         val hash = profile.optString("avatarHash")
-        val id = SteamCredentials.load(context)?.optLong("id") ?: 0L
-        games.sortedByDescending { it.optLong("rtimeLastPlayed") }
+        recent.sortedByDescending { it.optLong("rtimeLastPlayed") }
             .filter { it.optLong("rtimeLastPlayed") > 0 && it.optInt("appId") > 0 }
             .take(6)
             .forEach { game ->
@@ -343,21 +342,22 @@ object SteamActivityLog {
         val existing = root.optJSONArray("items")?.let { array -> (0 until array.length()).mapNotNull { array.optJSONObject(it) } }.orEmpty()
         val merged = (existing + history).distinctBy { it.optString("key") }
             .sortedByDescending { it.optLong("time") }.take(30)
-        root.put("seeded", true).put("items", JSONArray(merged))
-        write(context, root)
+        root.put("seeded", true).put("ownedSeedVersion", 1).put("items", JSONArray(merged))
+        write(context, root, id)
     }
 
     @Synchronized
     fun recordSelf(context: Context, appId: Int, appName: String) {
         if (appId <= 0) return
-        val root = read(context)
+        val id = SteamUserData.accountId(context)
+        if (id <= 0) return
+        val root = read(context, id)
         val items = root.optJSONArray("items") ?: JSONArray()
         val now = System.currentTimeMillis()
         val recent = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
             .firstOrNull { it.optBoolean("self") && it.optInt("appId") == appId && now - it.optLong("time") < 30 * 60 * 1000L }
         if (recent != null) return
-        val profile = SteamUserData.profile(context)
-        val id = SteamCredentials.load(context)?.optLong("id") ?: 0L
+        val profile = SteamUserData.profile(context, id)
         val first = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
             .none { it.optBoolean("self") && it.optInt("appId") == appId }
         val next = JSONArray()
@@ -370,15 +370,17 @@ object SteamActivityLog {
             if (next.length() >= 200) break
         }
         root.put("items", next)
-        write(context, root)
+        write(context, root, id)
     }
 
     @Synchronized
     fun syncFriends(context: Context, friends: List<SteamSocial.Friend>, names: Map<Int, String>) {
+        val id = SteamUserData.accountId(context)
+        if (id <= 0) return
         val prefs = context.getSharedPreferences("steam-settings", 0)
-        val previous = runCatching { JSONObject(prefs.getString("activity-friend-apps", "{}").orEmpty()) }.getOrDefault(JSONObject())
+        val previous = runCatching { JSONObject(prefs.getString("activity-friend-apps-$id", "{}").orEmpty()) }.getOrDefault(JSONObject())
         val current = JSONObject()
-        val root = read(context)
+        val root = read(context, id)
         val items = root.optJSONArray("items") ?: JSONArray()
         val now = System.currentTimeMillis()
         var changed = false
@@ -395,7 +397,8 @@ object SteamActivityLog {
                 .put("first", first).put("time", now))
             changed = true
         }
-        prefs.edit().putString("activity-friend-apps", current.toString()).apply()
+        if (SteamUserData.accountId(context) != id) return
+        prefs.edit().putString("activity-friend-apps-$id", current.toString()).apply()
         if (!changed) return
         val next = JSONArray()
         for (index in items.length() - 1 downTo 0) {
@@ -403,7 +406,7 @@ object SteamActivityLog {
             next.put(items.optJSONObject(index))
         }
         root.put("items", next)
-        write(context, root)
+        write(context, root, id)
     }
 
     fun dateKey(time: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(time))

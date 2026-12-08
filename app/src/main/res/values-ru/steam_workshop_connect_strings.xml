@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="steam_workshop_connect_title">Мастерская Steam</string>
+    <string name="steam_workshop_connect_game">Игра: %1$s</string>
+    <string name="steam_workshop_connect_no_games">Установленные игры Steam не найдены. Выберите папку Workshop или сначала установите игру.</string>
+    <string name="steam_workshop_connect_folder">Папка Workshop</string>
+    <string name="steam_workshop_connect_folder_help">Каждый материал сохраняется в отдельную папку с его ID Workshop. Некоторые игры требуют перенести моды или включить их в своих настройках.</string>
+    <string name="steam_workshop_connect_choose_folder">Выбрать папку</string>
+    <string name="steam_workshop_connect_default_folder">Папка по умолчанию</string>
+    <string name="steam_workshop_connect_folder_error">Выберите папку файловой системы с прямым доступом на запись.</string>
+    <string name="steam_workshop_connect_loading">Загрузка подписок…</string>
+    <string name="steam_workshop_connect_load_error">Не удалось загрузить подписки Workshop. Проверьте подключение к Steam и повторите попытку.</string>
+    <string name="steam_workshop_connect_refresh">Обновить подписки</string>
+    <string name="steam_workshop_connect_empty">Для этой игры нет подписок. Подпишитесь в сообществе Steam, затем обновите список.</string>
+    <string name="steam_workshop_connect_community">Найти материалы и подписаться</string>
+    <string name="steam_workshop_connect_community_help">Подписка и отписка доступны в сообществе Steam. Вернитесь сюда и обновите список для загрузки подписок.</string>
+    <string name="steam_workshop_connect_open_item">Страница в сообществе</string>
+    <string name="steam_workshop_connect_link_error">Не удалось открыть сообщество Steam.</string>
+    <string name="steam_workshop_connect_community_only">У материала нет доступного манифеста загрузки. Откройте страницу в сообществе для инструкции по установке.</string>
+    <string name="steam_workshop_connect_download">Загрузить</string>
+    <string name="steam_workshop_connect_download_again">Загрузить повторно</string>
+    <string name="steam_workshop_connect_installed">Загружено</string>
+    <string name="steam_workshop_connect_preparing">Подготовка загрузки…</string>
+    <string name="steam_workshop_connect_downloading">Загрузка…</string>
+    <string name="steam_workshop_connect_verifying">Проверка файлов…</string>
+    <string name="steam_workshop_connect_cancelling">Отмена…</string>
+    <string name="steam_workshop_connect_cancelled">Загрузка отменена. Частичные файлы сохранены; можно повторить попытку.</string>
+    <string name="steam_workshop_connect_complete">Материал Workshop загружен.</string>
+    <string name="steam_workshop_connect_download_error">Не удалось загрузить материал Workshop. Проверьте подключение и доступ к материалу, затем повторите попытку.</string>
+    <string name="steam_workshop_connect_record_error">Файлы загружены, но запись об установке не сохранена. Проверьте свободное место и повторите попытку.</string>
+    <string name="steam_workshop_connect_native_error">Workshop недоступен в этой версии нативной библиотеки Steam.</string>
+    <string name="steam_workshop_connect_sign_in">Подключитесь к Steam и закройте запущенные игры для работы с Workshop.</string>
+    <string name="steam_workshop_connect_busy">Дождитесь завершения текущей загрузки Steam, переноса установки или операции Cloud.</string>
+    <string name="steam_workshop_connect_updated">Обновлено: %1$s</string>
+    <string name="steam_workshop_connect_progress">%1$s / %2$s</string>
+    <string name="steam_workshop_connect_cancel">Отменить загрузку</string>
+    <string name="steam_workshop_connect_close">Закрыть</string>
+</resources>

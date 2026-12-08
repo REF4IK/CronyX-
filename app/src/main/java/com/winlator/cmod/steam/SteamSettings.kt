@@ -1,7 +1,6 @@
 package com.winlator.cmod.steam
 
 import android.content.Context
-import android.content.Intent
 import androidx.compose.runtime.mutableIntStateOf
 
 object SteamSettings {
@@ -15,8 +14,14 @@ object SteamSettings {
         context.getSharedPreferences("steam-settings", 0).edit().putBoolean("enabled", enabled).commit()
         if (!enabled) {
             SteamService.shutdown(context)
+        } else {
+            SteamService.start(context)
         }
         revision.intValue++
+    }
+    fun rememberSession(context: Context): Boolean = context.getSharedPreferences("steam-settings", 0).getBoolean("remember-session", true)
+    fun setRememberSession(context: Context, remember: Boolean) {
+        context.getSharedPreferences("steam-settings", 0).edit().putBoolean("remember-session", remember).apply()
     }
     fun mode(context: Context, id: Int): String = context.getSharedPreferences("steam-settings", 0).getString("mode-$id", "RealSteam") ?: "RealSteam"
     fun setMode(context: Context, id: Int, mode: String) {

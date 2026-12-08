@@ -116,6 +116,7 @@ private fun ColumnScope.GameSavesPanel(shortcut: Shortcut, onClose: () -> Unit, 
     var autoBackup by remember { mutableStateOf(GameSaveManager.isAutoBackupEnabled(shortcut)) }
     var latest by remember { mutableStateOf(GameSaveManager.getLatestBackup(shortcut)) }
     var message by remember { mutableStateOf<String?>(null) }
+    var confirmRestore by remember { mutableStateOf(false) }
 
     fun refreshLatest() {
         latest = GameSaveManager.getLatestBackup(shortcut)
@@ -255,21 +256,7 @@ private fun ColumnScope.GameSavesPanel(shortcut: Shortcut, onClose: () -> Unit, 
 
                     OutlinedButton(
                         onClick = {
-                            if (!busy) {
-                                busy = true
-                                message = uiStr(R.string.ui_restoring_latest_backup)
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) {
-                                        GameSaveManager.restoreLatest(shortcut)
-                                    }
-                                    message = if (result.ok) {
-                                        "Restored ${result.fileCount} files."
-                                    } else {
-                                        uiStr(R.string.ui_restore_failed_1_s, result.error ?: "unknown error")
-                                    }
-                                    busy = false
-                                }
-                            }
+                            if (!busy) confirmRestore = true
                         },
                         modifier = Modifier.weight(1f),
                         enabled = !busy && latest != null
@@ -277,6 +264,29 @@ private fun ColumnScope.GameSavesPanel(shortcut: Shortcut, onClose: () -> Unit, 
                         Text(uiStr(R.string.ui_restore))
                     }
                 }
+
+    if (confirmRestore) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) confirmRestore = false },
+            title = { Text(uiStr(R.string.local_save_restore_confirm_title)) },
+            text = { Text(uiStr(R.string.local_save_restore_confirm, latest?.name.orEmpty())) },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    confirmRestore = false
+                    busy = true
+                    message = uiStr(R.string.ui_restoring_latest_backup)
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) { GameSaveManager.restoreLatest(shortcut) }
+                        refreshLatest()
+                        message = if (result.ok) uiStr(R.string.local_save_restore_done, result.fileCount)
+                            else uiStr(R.string.ui_restore_failed_1_s, result.error ?: "unknown error")
+                        busy = false
+                    }
+                }) { Text(uiStr(R.string.ui_restore)) }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { confirmRestore = false }) { Text(uiStr(R.string.steam_ui_cancel)) } },
+        )
+    }
 
     TextButton(onClick = onClose, modifier = Modifier.align(Alignment.End).padding(top = 4.dp), enabled = !busy) { Text(uiStr(R.string.ui_close)) }
 }

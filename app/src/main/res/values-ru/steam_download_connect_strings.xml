@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="steam_download_connect_queue_count">Загрузки: %1$d</string>
+    <string name="steam_download_connect_install">Установка</string>
+    <string name="steam_download_connect_update">Обновление</string>
+    <string name="steam_download_connect_verify">Проверка и восстановление файлов</string>
+    <string name="steam_download_connect_queued">В очереди</string>
+    <string name="steam_download_connect_wait_game">Ожидание закрытия игры</string>
+    <string name="steam_download_connect_wait_connection">Ожидание входа в Steam</string>
+    <string name="steam_download_connect_pausing">Приостановка…</string>
+    <string name="steam_download_connect_cancelling">Отмена…</string>
+    <string name="steam_download_connect_failed">Ошибка загрузки. Продолжите для повтора.</string>
+    <string name="steam_download_connect_size">%1$d / %2$d МБ</string>
+    <string name="steam_download_connect_running">Загрузка %1$s…</string>
+    <string name="steam_download_connect_complete">%1$s готова</string>
+    <string name="steam_download_connect_paused">%1$s приостановлена</string>
+    <string name="steam_download_connect_cancel_kept">Загрузка отменена. Установленная игра сохранена.</string>
+    <string name="steam_download_connect_cancel_installed_confirm">Отменить обновление или проверку %1$s? Игра останется установленной. Уже записанные файлы сохранятся на диске.</string>
+    <string name="steam_download_connect_enable_idle">Сначала закройте игру и включите Steam.</string>
+    <string name="steam_download_connect_account_required">Войдите в аккаунт, с которого началась загрузка.</string>
+    <string name="steam_download_connect_cloud_busy">Перед загрузкой дождитесь завершения синхронизации Steam Cloud.</string>
+    <string name="steam_download_connect_content_busy">Дождитесь завершения операции с файлами Steam.</string>
+    <string name="steam_download_connect_install_first">Сначала установите игру.</string>
+    <string name="steam_download_connect_shared_queue">Этот каталог использует другая игра в очереди.</string>
+    <string name="steam_download_connect_session_changed">Сеанс Steam изменился.</string>
+    <string name="steam_download_connect_install_changed">Установка Steam изменилась. Отмените задачу и повторите попытку.</string>
+    <string name="steam_download_connect_depot_denied">Steam не предоставил доступ ко всем выбранным депо.</string>
+    <string name="steam_download_connect_refresh_failed">Не удалось получить свежие данные Steam. Обновление не отмечено завершённым. Продолжите для повтора.</string>
+    <string name="steam_download_connect_manifests_changed">Файлы Steam изменились. Отмените задачу и запустите обновление заново. Это обновление не отмечено завершённым.</string>
+    <string name="steam_download_connect_finish_failed">Не удалось завершить загрузку Steam.</string>
+    <string name="steam_download_connect_failure">Ошибка загрузки: %1$s</string>
+    <string name="steam_download_connect_pause_timeout">Загрузка Steam не остановилась вовремя. Игра не запущена.</string>
+    <string name="steam_download_connect_pause_before_game">Приостановите загрузку и дождитесь её остановки перед запуском игры.</string>
+    <string name="steam_download_connect_invalid_request">Некорректная загрузка Steam.</string>
+    <string name="steam_download_connect_unsafe_path">Небезопасный каталог загрузки Steam.</string>
+    <string name="steam_download_connect_no_pending_path">Каталог загрузки Steam не сохранён.</string>
+    <string name="steam_download_connect_shared_path">Этот каталог использует другая установленная игра Steam.</string>
+    <string name="steam_download_connect_create_path_failed">Не удалось создать каталог загрузки Steam.</string>
+    <string name="steam_download_connect_create_record_failed">Не удалось создать каталог записей Steam.</string>
+</resources>

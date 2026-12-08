@@ -27,7 +27,7 @@ class SteamActivity : ImmersiveSteamActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyAppFullscreen(this)
-        startForegroundService(Intent(this, SteamService::class.java))
+        SteamService.start(this)
         val selectedId = intent.getIntExtra("steam_app_id", 0)
         val initialTab = intent.getIntExtra("steam_tab", 0)
         setContent {

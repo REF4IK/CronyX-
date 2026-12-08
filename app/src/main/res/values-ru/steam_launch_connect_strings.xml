@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="steam_launch_connect_moving">Дождитесь завершения переноса игры Steam.</string>
+    <string name="steam_launch_connect_active">Закройте запущенную игру Steam перед запуском другой.</string>
+    <string name="steam_launch_connect_args_invalid">Аргументы игры не должны содержать переносы строк и нулевые символы.</string>
+    <string name="steam_launch_connect_record_invalid">Не удалось прочитать установленную версию Steam. Проверьте файлы игры и повторите попытку.</string>
+    <string name="steam_launch_connect_missing_executable">Выбранный EXE игры не найден. Выберите его заново в настройках игры.</string>
+    <string name="steam_launch_connect_arguments">Аргументы запуска игры</string>
+    <string name="steam_launch_connect_content_busy">Дождитесь завершения операций с файлами Steam перед удалением игры.</string>
+</resources>

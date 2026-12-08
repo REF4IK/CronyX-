@@ -1,6 +1,8 @@
 package com.winlator.cmod.steam.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Storage
@@ -51,6 +53,7 @@ fun SteamCloudSheet(id: Int, container: Container, close: () -> Unit, onBackup: 
     var finished by remember { mutableIntStateOf(0) }
     var total by remember { mutableIntStateOf(0) }
     var refresh by remember { mutableIntStateOf(0) }
+    var showBackups by remember { mutableStateOf(false) }
 
     LaunchedEffect(id, container.id, refresh) {
         previewLoading = true
@@ -92,7 +95,7 @@ fun SteamCloudSheet(id: Int, container: Container, close: () -> Unit, onBackup: 
                 contentColor = glassTitleColor(),
                 border = glassCardBorder(),
             ) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(uiStr(R.string.steam_cloud_saves), style = MaterialTheme.typography.titleMedium, color = glassTitleColor())
                     Text(container.name, style = MaterialTheme.typography.labelSmall, color = glassDescColor())
                     if (previewLoading) {
@@ -100,6 +103,7 @@ fun SteamCloudSheet(id: Int, container: Container, close: () -> Unit, onBackup: 
                         Text(uiStr(R.string.steam_native_cloud_checking), style = MaterialTheme.typography.bodySmall, color = glassDescColor())
                     } else if (previewError.isNotBlank()) {
                         Text(previewError, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        Text(uiStr(R.string.steam_cloud_backup_history_help), style = MaterialTheme.typography.bodySmall, color = glassDescColor())
                         TextButton(onClick = { refresh++ }) { Text(uiStr(R.string.steam_cloud_retry), color = glassTitleColor()) }
                     } else {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -149,6 +153,9 @@ fun SteamCloudSheet(id: Int, container: Container, close: () -> Unit, onBackup: 
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         if (direction == null) {
+                            TextButton(enabled = !transferring && !previewLoading, onClick = { showBackups = true }) {
+                                Text(uiStr(R.string.steam_cloud_backup_history), color = glassTitleColor())
+                            }
                             if (onBackup != null) TextButton(onClick = onBackup) { Text(uiStr(R.string.steam_cloud_backup), color = glassTitleColor()) }
                             TextButton(onClick = close) { Text(uiStr(R.string.ui_close), color = glassTitleColor()) }
                         } else {
@@ -181,4 +188,10 @@ fun SteamCloudSheet(id: Int, container: Container, close: () -> Unit, onBackup: 
             }
         }
     }
+    if (showBackups) SteamCloudBackupsDialog(id, container, close = { showBackups = false; refresh++ }, onRestored = {
+        direction = null
+        plan = null
+        result = ""
+        transferError = ""
+    })
 }

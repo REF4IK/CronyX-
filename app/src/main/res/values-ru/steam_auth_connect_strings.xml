@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="steam_auth_remember_me">Запомнить меня</string>
+    <string name="steam_auth_temporary_help">Вход действует до остановки сессии Steam. Токены входа хранятся только в памяти.</string>
+    <string name="steam_auth_qr_scanned">QR-код отсканирован</string>
+    <string name="steam_auth_qr_scanned_help">Подтвердите вход в мобильном приложении Steam.</string>
+    <string name="steam_auth_invalid_identity">Steam вернул неверный или несовпадающий ID аккаунта. Войдите снова.</string>
+    <string name="steam_auth_failed">Не удалось войти в Steam. Повторите попытку.</string>
+    <string name="steam_auth_exit_game_sign_out">Закройте запущенную игру перед выходом из Steam.</string>
+</resources>

@@ -2,6 +2,7 @@ package com.winlator.cmod.steam
 
 import android.content.Context
 import android.view.ViewGroup
+import androidx.compose.foundation.layout.Column
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -11,6 +12,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.winlator.cmod.R
 import com.winlator.cmod.container.Shortcut
+import com.winlator.cmod.core.SaveFileTransaction
 import com.winlator.cmod.ui.theme.WinZTheme
 import com.winlator.cmod.ui.uiStr
 import kotlinx.coroutines.*
@@ -18,11 +20,13 @@ import kotlinx.coroutines.channels.Channel
 import android.os.FileObserver
 import androidx.lifecycle.LifecycleEventObserver
 import java.io.File
-import java.text.DateFormat
-import java.util.Date
+import java.nio.file.Files
+import java.util.Collections
+import java.util.WeakHashMap
 
 /** Bridge to the bundled Valve client's AutoCloud, never a second CM connection. */
 object SteamCloud {
+    private val watchers = Collections.synchronizedMap(WeakHashMap<ComponentActivity, Job>())
     internal data class Report(val id: Int, val phase: String, val state: Int, val transfers: Int) {
         val synchronized get() = state == 2
     }
@@ -38,13 +42,14 @@ object SteamCloud {
     }
     fun begin(context: Context, shortcut: Shortcut) {
         val root = drive(shortcut)
+        val activity = context as? ComponentActivity ?: return
+        val id = shortcut.getExtra("steamAppId").toIntOrNull()?.takeIf { it > 0 } ?: return
         listOf("ludashi-steam-cloud-status.txt", "ludashi-steam-cloud-conflict.txt", "ludashi-steam-cloud-conflict-answer.txt", "ludashi-steam-shutdown-complete.txt", "ludashi-steam-launcher-ready.txt", "ludashi-launcher.shutdown")
             .forEach { File(root, it).delete() }
-        val activity = context as? ComponentActivity ?: return
-        val id = shortcut.getExtra("steamAppId").toInt()
         val destination = cached(context, id, shortcut)
         activity.runOnUiThread {
-            activity.lifecycleScope.launch {
+            watchers.remove(activity)?.cancel()
+            val job = activity.lifecycleScope.launch {
                 val events = Channel<Unit>(Channel.CONFLATED)
                 @Suppress("DEPRECATION")
                 val watcher = object : FileObserver(root.path, CLOSE_WRITE or MOVED_TO) {
@@ -103,28 +108,44 @@ object SteamCloud {
                     watcher.stopWatching()
                     activity.lifecycle.removeObserver(resumed)
                     events.close()
+                    synchronized(watchers) { if (watchers[activity] === coroutineContext[Job]) watchers.remove(activity) }
                 }
             }
+            watchers[activity] = job
         }
     }
     /** Called on a worker BEFORE Wine/network/audio are torn down. Bound all waits. */
-    @JvmStatic fun awaitShutdown(context: Context, shortcut: Shortcut?) {
-        if (shortcut == null || shortcut.getExtra("steamAppId").isBlank() || shortcut.getExtra("steamLaunchMode") != "RealSteam") return
-        val root = drive(shortcut)
-        if (!File(root, "ludashi-steam-launcher-ready.txt").isFile) return
-        runCatching {
-            File(root, "ludashi-launcher.shutdown").writeText("shutdown")
-            val deadline = android.os.SystemClock.elapsedRealtime() + 75000
-            while (!File(root, "ludashi-steam-shutdown-complete.txt").exists() && android.os.SystemClock.elapsedRealtime() < deadline) Thread.sleep(100)
-            val status = File(root, "ludashi-steam-cloud-status.txt")
-            val id = shortcut.getExtra("steamAppId").toInt()
-            if (status.isFile && parse(status.readText())?.id == id) {
-                val target = cached(context, id, shortcut)
-                target.parentFile?.mkdirs()
-                if (File(root, "ludashi-steam-shutdown-complete.txt").isFile) status.copyTo(target, true)
-                else target.writeText("appid=$id\nphase=exit\nstate=-1\ntransfers=0\n")
-            }
-        }.onFailure { android.util.Log.w("SteamCloud", "Graceful shutdown did not complete", it) }
+    @JvmStatic fun awaitShutdown(context: Context, shortcut: Shortcut?): SteamCloudShutdown.Result {
+        if (shortcut == null || shortcut.getExtra("steamLaunchMode") != "RealSteam") return SteamCloudShutdown.skipped()
+        val id = shortcut.getExtra("steamAppId").toIntOrNull()?.takeIf { it > 0 } ?: return SteamCloudShutdown.skipped()
+        if (!File(drive(shortcut), "ludashi-steam-launcher-ready.txt").isFile) return SteamCloudShutdown.skipped()
+        val result = SteamCloudShutdown.await(drive(shortcut), id, 75000)
+        if (result.report.isNotBlank()) runCatching {
+            val target = cached(context, id, shortcut)
+            target.parentFile?.mkdirs()
+            val tmp = Files.createTempFile(target.parentFile!!.toPath(), ".cloud-result-", ".tmp").toFile()
+            try {
+                tmp.writeText(result.report)
+                SaveFileTransaction.publish(tmp, target)
+            } finally { tmp.delete() }
+        }.onFailure { android.util.Log.w("SteamCloud", "Cannot cache guest shutdown outcome", it) }
+        result.failure?.let { android.util.Log.w("SteamCloud", "Guest shutdown was not confirmed", it) }
+        return result
+    }
+
+    /** Shown after Wine cleanup, before returning to the library. No competing sync is started. */
+    @JvmStatic fun showExitOutcome(activity: ComponentActivity, result: SteamCloudShutdown.Result, backupError: String?, complete: Runnable) {
+        if ((!result.needsAttention() && backupError.isNullOrBlank()) || activity.isDestroyed || activity.isFinishing) { complete.run(); return }
+        val delivered = java.util.concurrent.atomic.AtomicBoolean(false)
+        panel(activity, "steam-cloud-exit-result") { close ->
+            val leave = { if (delivered.compareAndSet(false, true)) { close(); complete.run() }; Unit }
+            AlertDialog(onDismissRequest = leave, title = { Text(uiStr(if (result.needsAttention()) R.string.steam_cloud_exit_title else R.string.ui_backup)) },
+                text = { Column {
+                    if (result.needsAttention()) Text(uiStr(if (result.state == SteamCloudShutdown.State.TIMED_OUT) R.string.steam_cloud_exit_timeout else R.string.steam_cloud_exit_unconfirmed))
+                    if (!backupError.isNullOrBlank()) Text(uiStr(R.string.steam_cloud_auto_backup_failed, backupError))
+                } },
+                confirmButton = { TextButton(onClick = leave) { Text(uiStr(R.string.steam_cloud_exit_continue)) } })
+        }
     }
     private fun panel(activity: ComponentActivity, tag: String, content: @Composable (() -> Unit) -> Unit) {
         val root = activity.findViewById<ViewGroup>(android.R.id.content)

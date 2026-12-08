@@ -25,9 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.winlator.cmod.R
 import com.winlator.cmod.core.FileUtils
 import com.winlator.cmod.steam.SteamAchievements
-import com.winlator.cmod.steam.SteamCredentials
 import com.winlator.cmod.steam.SteamDownloadSettings
-import com.winlator.cmod.steam.SteamService
 import com.winlator.cmod.steam.SteamSession
 import com.winlator.cmod.steam.SteamSettings
 import com.winlator.cmod.steam.SteamSocial
@@ -48,13 +46,15 @@ import java.io.File
 
 /** Выход из аккаунта: общий для главного экрана и StoreSettingsActivity. */
 fun performSteamSignOut(activity: Activity, onDone: () -> Unit) {
+    if (SteamSession.gameActive) {
+        Toast.makeText(activity, uiStr(R.string.steam_auth_exit_game_sign_out), Toast.LENGTH_SHORT).show()
+        return
+    }
     if (SteamSession.downloading) {
         Toast.makeText(activity, uiStr(R.string.steam_ui_pause_logout), Toast.LENGTH_SHORT).show()
         return
     }
-    SteamCredentials.clear(activity)
-    File(activity.filesDir, "steam-library-cache.json").delete()
-    SteamService.shutdown(activity)
+    SteamSession.signOut(activity)
     onDone()
 }
 
@@ -126,9 +126,7 @@ fun SteamSettingsScreen(modifier: Modifier = Modifier, openSection: (Int) -> Uni
                             checked = value
                             context.getSharedPreferences("steam-settings", 0).edit().putBoolean(key, value).apply()
                             if (key == "social") SteamSession.work {
-                                SteamSession.session?.setAutoPersonaOnline(value)
-                                SteamSession.session?.setPersonaState(if (value) 1 else 0)
-                                if (value) SteamSocial.appEvent(context)
+                                SteamSocial.appEvent(context)
                             }
                             if (key == "achievement-sync" && value) SteamAchievements.syncPending(context)
                         },

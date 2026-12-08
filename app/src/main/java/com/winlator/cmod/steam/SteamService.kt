@@ -5,12 +5,14 @@ import android.content.*
 import android.os.*
 import com.winlator.cmod.R
 import com.winlator.cmod.feature.stores.steam.ludashisteam.*
+import com.winlator.cmod.ui.uiStr
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
 
 /** Owns the native session so navigation and screen rotation do not interrupt a download. */
 class SteamService : Service() {
+    private var ownerEpoch = 0L
     override fun onBind(intent: Intent?) = null
     override fun onCreate() {
         super.onCreate()
@@ -22,28 +24,56 @@ class SteamService : Service() {
             .setContentTitle("Steam").setContentText("Steam session active").setContentIntent(open).build())
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        SteamSession.open(applicationContext)
+        synchronized(SteamService::class.java) {
+            val epoch = intent?.getLongExtra(OWNER_EPOCH, 0L) ?: 0L
+            if (!SteamSettings.enabled(this) || epoch == 0L || epoch != requestedEpoch) {
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+            ownerEpoch = epoch
+            SteamSession.open(applicationContext)
+        }
         return START_NOT_STICKY
     }
     override fun onTaskRemoved(rootIntent: Intent?) {
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        SteamSession.close()
-        stopSelf()
+        synchronized(SteamService::class.java) {
+            if (ownerEpoch != 0L && ownerEpoch == requestedEpoch) shutdown(this)
+        }
         super.onTaskRemoved(rootIntent)
     }
     override fun onDestroy() {
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
-        SteamSession.close()
+        // stopService may finish after a new start request. Only its owner can close Steam.
+        synchronized(SteamService::class.java) {
+            if (ownerEpoch != 0L && ownerEpoch == requestedEpoch) {
+                requestedEpoch = epochs.incrementAndGet()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+                SteamSession.close()
+            }
+        }
         super.onDestroy()
     }
     companion object {
         const val NOTIFICATION_ID = 310
+        private const val OWNER_EPOCH = "steam_owner_epoch"
+        private val epochs = java.util.concurrent.atomic.AtomicLong()
+        @Volatile private var requestedEpoch = 0L
+        @JvmStatic fun start(context: Context) {
+            synchronized(SteamService::class.java) {
+                if (!SteamSettings.enabled(context)) return
+                val epoch = epochs.incrementAndGet()
+                requestedEpoch = epoch
+                context.startForegroundService(Intent(context, SteamService::class.java).putExtra(OWNER_EPOCH, epoch))
+            }
+        }
         @JvmStatic fun shutdown(context: Context) {
-            // Remove the visible notification before app exit can kill the process.
-            context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
-            context.stopService(Intent(context, SteamService::class.java))
-            SteamSession.close()
+            synchronized(SteamService::class.java) {
+                requestedEpoch = epochs.incrementAndGet()
+                // Remove the visible notification before app exit can kill the process.
+                context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+                context.stopService(Intent(context, SteamService::class.java))
+                SteamSession.close()
+            }
         }
     }
 }
@@ -56,6 +86,8 @@ object SteamSession {
     @Volatile var status = "Connecting…"
         private set
     @Volatile var qrUrl = ""
+        private set
+    @Volatile var authRemoteInteraction = false
         private set
     @Volatile var library = "{}"
         private set
@@ -73,8 +105,18 @@ object SteamSession {
     @Volatile var downloadName = ""
         private set
     @Volatile private var downloadMeter: SteamDownloadMeter? = null
-    @Volatile private var discardAfterCancel = 0
-    @Volatile private var pausedAfterCancel = false
+    private val downloadQueue = SteamDownloadQueue()
+    private val downloadGate = Any()
+    private val downloadStopLock = java.util.concurrent.locks.ReentrantLock()
+    private val downloadStopped = downloadStopLock.newCondition()
+    private class GameHandoff(val generation: Int, val transport: LudashiSteamSession?) {
+        var pending = true
+        var completed = false
+    }
+    private var gameHandoff: GameHandoff? = null
+    private var downloadQueueLoaded = false
+    @Volatile private var activeDownloadSession: LudashiSteamSession? = null
+    private val downloadWake = Runnable { work { pumpDownloads() } }
     internal fun downloadReading() = downloadMeter?.read(SystemClock.elapsedRealtime())
     @Volatile var downloadDone = 0L
         private set
@@ -86,7 +128,8 @@ object SteamSession {
     private var app: Context? = null
     @Volatile var gameActive = false
         private set
-    private var generation = 0
+    @Volatile private var generation = 0
+    @Volatile private var sessionGeneration = 0
     @Volatile private var closing = true
     private val recovery = SteamSessionRecovery()
     @Volatile private var restoreDeadline = 0L
@@ -122,6 +165,7 @@ object SteamSession {
     @Volatile var authError = ""
         private set
     @Volatile private var recoveryBlocked = false
+    private var nextTokenCheck = 0L
     private val librarySync = SteamLibrarySync()
     private val polling = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var licensesReceived = false
@@ -136,7 +180,7 @@ object SteamSession {
             if (closing || gameActive || app?.let { !SteamSettings.enabled(it) } == true) return
             if (polling.compareAndSet(false, true)) work {
                 try {
-                    if (gameActive) return@work
+                    if (closing || gameActive) return@work
                     var s = session
                     if (s != null && savedAccount && !recoveryBlocked) {
                         val now = SystemClock.elapsedRealtime()
@@ -150,6 +194,7 @@ object SteamSession {
                         }
                     }
                     if (s != null && signedIn) {
+                        if (!downloading && !signingIn) maybeRenewRefreshToken(app ?: return@work, s)
                         SteamAchievements.syncPending(app ?: return@work)
                         val active = s
                         val wasLibraryLoading = libraryLoading
@@ -187,21 +232,26 @@ object SteamSession {
     }
     fun message(text: String) { status = text }
     fun work(action: () -> Unit) { worker.execute { try { action() } catch (e: Exception) { status = e.message ?: "Steam operation failed" } catch (e: LinkageError) { status = "Steam native library unavailable" } } }
-    fun open(context: Context) {
+    @Synchronized fun open(context: Context) {
         if (!SteamSettings.enabled(context) || gameActive) return
         app = context.applicationContext
-        if (session != null && !closing) { ensurePolling(); return }
+        if (session != null && sessionGeneration == generation && !closing) { ensurePolling(); return }
         closing = false
         val current = ++generation
         work {
-            if (session != null || current != generation || closing || gameActive) return@work
+            if (current != generation || closing || gameActive) return@work
             recovery.reset(); recoveryBlocked = false; restoreDeadline = 0L
             ensurePolling()
-            try { replaceSession(context) } catch (error: Exception) { restoreFailure(error) }
+            try {
+                replaceSession(context.applicationContext)
+                if (current == generation && !closing) downloadQueueSessionReady(context.applicationContext)
+            } catch (error: Exception) { if (current == generation && !closing) restoreFailure(error) }
         }
     }
     // Always destroy the previous transport before another auth attempt. Keep the library cache.
     private fun replaceSession(context: Context, restoreSaved: Boolean = true) {
+        val current = generation
+        if (closing || gameActive) return
         if (!restoreSaved) recoveryBlocked = false
         val saved = if (restoreSaved) SteamCredentials.load(context) else null
         savedAccount = saved != null; restoring = savedAccount
@@ -209,8 +259,10 @@ object SteamSession {
         if (restoring && (restoreDeadline == 0L || recoveryBlocked)) startRestoreDeadline()
         val previous = session
         session = null
-        ++authAttempt; guard.cancel(); signingIn = false; qrUrl = ""; connected = false; signedIn = false
-        previous?.let { it.cancelDownload(); it.cancelLogin(); it.disconnect(); it.close() }
+        pauseDownloadsForSessionChange()
+        nextAuthAttempt(); guard.cancel(); signingIn = false; qrUrl = ""; authRemoteInteraction = false; connected = false; signedIn = false
+        previous?.let { it.setStateObserver(null); it.cancelDownload(); it.cancelLogin(); it.disconnect(); it.close() }
+        if (current != generation || closing || gameActive) return
         if (downloading) status = "Pausing download after session loss…"
         licensesReceived = false
         restoreStage = "Finding a Steam server"
@@ -228,21 +280,26 @@ object SteamSession {
         }
         ca = CaBundleExtractor.ensureBundle(context)
         check(ca.isNotEmpty()) { "No trusted CA bundle available" }
+        if (current != generation || closing || gameActive) return
         val s = LudashiSteamSession()
+        sessionGeneration = current
         session = s
         if (saved != null) recovery.began(SystemClock.elapsedRealtime())
-        s.setAutoPersonaOnline(SteamSocial.enabled(context))
+        // appEvent applies the account's saved persona after logon, including Invisible.
+        s.setAutoPersonaOnline(false)
         s.setCaBundlePath(ca)
         val connectionGate = SteamConnectionGate()
         s.setStateObserver(object : LudashiSteamStateObserver {
             override fun onStateChanged(state: Int) {
                 connectionGate.observe(state)
-                if (session !== s || closing || recoveryBlocked || gameActive) return
+                if (session !== s || current != generation || closing || recoveryBlocked || gameActive) return
                 connected = state >= 2; signedIn = state == 3
                 if (signedIn) {
                     SteamSocial.appEvent(context)
+                    SteamUserData.onSignedIn(context)
                     signingIn = false; restoring = false; authError = ""; restoreDeadline = 0L
                     context.getSharedPreferences("steam-settings", 0).edit().putString("last-cm-url", activeCmUrl).apply()
+                    downloadQueueSessionReady(context)
                 }
                 else if (savedAccount && !recoveryBlocked) restoring = true
                 restoreStage = if (state >= 2) "Authenticating saved Steam account" else "Connecting to Steam server"
@@ -250,7 +307,7 @@ object SteamSession {
                     arrayOf("Disconnected", "Connecting…", "Connected — sign in to Steam", "Signed in — loading library…").getOrElse(state) { "Steam" }
             }
             override fun onClientMessage(emsg: Int, eresult: Int, body: ByteArray) {
-                if (session !== s || closing) return
+                if (session !== s || current != generation || closing) return
                 if (emsg in listOf(766, 767, 146, 147, 152)) SteamSocial.appEvent(context)
                 if (emsg == 766) work { if (session === s && !gameActive) SteamUserData.capturePersona(context, s.getSelfPersona()) }
                 if (emsg == 780) licensesReceived = true
@@ -272,82 +329,117 @@ object SteamSession {
         })
         val cachedUrl = context.getSharedPreferences("steam-settings", 0).getString("last-cm-url", "").orEmpty()
         val url = if (recovery.attemptNumber == 1 && cachedUrl.startsWith("wss://")) cachedUrl else LudashiSteamSession.pickCmUrl(ca)
-        check(!closing && !gameActive && !recoveryBlocked) { "Steam restoration canceled" }
+        if (current != generation || closing || gameActive || recoveryBlocked) {
+            if (session === s) session = null
+            s.setStateObserver(null); s.cancelLogin(); s.disconnect(); s.close()
+            return
+        }
         activeCmUrl = url
         restoreStage = "Connecting to Steam server"
         check(url.startsWith("wss://")) { "Could not locate a Steam server" }
         check(s.connect(url)) { "Steam connection failed" }
         if (saved != null) {
-            check(connectionGate.awaitConnected(10_000) && !closing && !gameActive && !recoveryBlocked) { "Steam transport did not become ready. Retry connection." }
+            check(connectionGate.awaitConnected(10_000) && current == generation && !closing && !gameActive && !recoveryBlocked) { "Steam transport did not become ready. Retry connection." }
             restoreStage = "Authenticating saved Steam account"
+            // Refresh-token logon identifies the account by SteamID64; QR may omit account_name.
             if (s.state() != 3) check(s.logonWithRefreshToken(saved.getString("token"), saved.getString("account"), saved.getLong("id"))) { "Saved Steam login could not start. Reconnect to retry." }
         }
     }
-    fun login(username: String, password: String) {
-        if (gameActive || app?.let { !SteamSettings.enabled(it) } == true) return
+    @Synchronized private fun nextAuthAttempt() = ++authAttempt
+    private fun currentAuth(s: LudashiSteamSession, attempt: Int) =
+        session === s && attempt == authAttempt && sessionGeneration == generation && !closing && !gameActive
+
+    @Synchronized fun login(username: String, password: String, persistentSession: Boolean = true) {
+        if (closing || gameActive || app?.let { !SteamSettings.enabled(it) } != false) return
         if (signingIn || username.isBlank() || password.isEmpty()) return
         SteamSocial.reset()
-        signingIn = true; authError = ""; recoveryBlocked = false
+        val attempt = nextAuthAttempt()
+        signingIn = true; authError = ""; qrUrl = ""; authRemoteInteraction = false; recoveryBlocked = false
         work {
+            if (attempt != authAttempt || closing || gameActive) return@work
             try {
                 val context = app ?: error("Steam is starting")
                 val s = session ?: error("Steam is starting")
                 check(!downloading && s.state() == 2) { "Wait for the Steam connection before signing in" }
                 guard.cancel(); s.cancelLogin()
-                val attempt = ++authAttempt
                 status = "Signing in…"
-                s.startLoginWithCredentials(username.trim(), password, true, object : LudashiAuthenticator {
+                s.startLoginWithCredentials(username.trim(), password, persistentSession, object : LudashiAuthenticator {
                     override fun acceptDeviceConfirmation(): java.util.concurrent.CompletableFuture<Boolean> {
-                        if (session !== s || attempt != authAttempt) return java.util.concurrent.CompletableFuture.completedFuture(false)
+                        if (!currentAuth(s, attempt)) return java.util.concurrent.CompletableFuture.completedFuture(false)
                         status = "Approve this sign-in in your Steam mobile app"
                         return java.util.concurrent.CompletableFuture.completedFuture(true)
                     }
-                    override fun getDeviceCode(previousCodeWasIncorrect: Boolean) = if (session !== s || attempt != authAttempt) java.util.concurrent.CompletableFuture.completedFuture("") else guard.request(
+                    override fun getDeviceCode(previousCodeWasIncorrect: Boolean) = if (!currentAuth(s, attempt)) java.util.concurrent.CompletableFuture.completedFuture("") else guard.request(
                         if (previousCodeWasIncorrect) "Incorrect code. Enter a new Steam Guard code" else "Enter your Steam Guard code")
-                    override fun getEmailCode(email: String?, previousCodeWasIncorrect: Boolean) = if (session !== s || attempt != authAttempt) java.util.concurrent.CompletableFuture.completedFuture("") else guard.request(
+                    override fun getEmailCode(email: String?, previousCodeWasIncorrect: Boolean) = if (!currentAuth(s, attempt)) java.util.concurrent.CompletableFuture.completedFuture("") else guard.request(
                         if (previousCodeWasIncorrect) "Incorrect code. Enter the new email code" else "Enter the Steam Guard code sent to ${email ?: "your email"}")
-                }, authCallback(context, s, attempt)
+                }, authCallback(context, s, attempt, persistentSession, username.trim())
                 )
-            } catch (e: Exception) { signingIn = false; throw e }
+            } catch (e: Exception) {
+                if (attempt == authAttempt && !closing) {
+                    signingIn = false; authError = e.message ?: uiStr(R.string.steam_auth_failed); status = authError
+                }
+            }
         }
     }
-    private fun authCallback(context: Context, s: LudashiSteamSession, attempt: Int): LudashiAuthCallback = LudashiAuthCallback { result ->
-                    if (session === s && attempt == authAttempt) {
-                        if (result.success && result.refreshToken.isNotBlank()) work {
-                            if (session !== s || attempt != authAttempt) return@work
-                            try {
-                                check(result.steamId > 0 && result.accountName.isNotBlank()) { "Steam returned incomplete account details" }
-                                SteamCredentials.save(context, result.accountName, result.refreshToken, result.steamId)
-                                guard.cancel(); savedAccount = true; restoring = true
-                                restoreStage = "Authenticating Steam account"; startRestoreDeadline()
-                                recovery.reset(); recovery.began(SystemClock.elapsedRealtime())
-                                check(s.logonWithRefreshToken(result.refreshToken, result.accountName, result.steamId)) { "Steam logon failed" }
-                            } finally { signingIn = false }
-                        } else if (!result.hadRemoteInteraction) {
-                            signingIn = false; guard.cancel()
-                            authError = result.errorMessage.ifBlank { "Steam sign-in failed" }
-                            status = authError
-                            // Auth jobs that timed out must not be retried on the same CM transport.
-                            work { if (session === s) replaceSession(context, false) }
-                        }
-                    }
+    private fun authCallback(context: Context, s: LudashiSteamSession, attempt: Int,
+        persistentSession: Boolean, fallbackAccount: String = ""): LudashiAuthCallback = LudashiAuthCallback { result ->
+        if (!currentAuth(s, attempt)) return@LudashiAuthCallback
+        if (result.success && result.refreshToken.isNotBlank()) work {
+            if (!currentAuth(s, attempt)) return@work
+            try {
+                val steamId = SteamAuthTokens.resolveSteamId(result.steamId, result.refreshToken, result.accessToken)
+                    ?: error(uiStr(R.string.steam_auth_invalid_identity))
+                val account = result.accountName.ifBlank { fallbackAccount }
+                synchronized(SteamSession) {
+                    if (!currentAuth(s, attempt)) return@work
+                    SteamCredentials.save(context, account, result.refreshToken, steamId, persistentSession)
+                    guard.cancel(); qrUrl = ""; savedAccount = true; restoring = true
+                    authRemoteInteraction = result.hadRemoteInteraction || authRemoteInteraction
+                    restoreStage = "Authenticating Steam account"; startRestoreDeadline()
+                    recovery.reset(); recovery.began(SystemClock.elapsedRealtime())
+                    nextTokenCheck = 0L
+                }
+                if (currentAuth(s, attempt)) check(s.logonWithRefreshToken(result.refreshToken, account, steamId)) { "Steam logon failed" }
+            } catch (error: Exception) {
+                if (currentAuth(s, attempt)) {
+                    authError = error.message ?: uiStr(R.string.steam_auth_failed); status = authError
+                    qrUrl = ""; guard.cancel()
+                }
+            } finally { if (currentAuth(s, attempt)) signingIn = false }
+        } else if (!result.success && result.hadRemoteInteraction && result.errorMessage.isBlank() && result.errorCode in 0..2) {
+            // Native QR emits a tokenless update with its default EResult before final approval.
+            authRemoteInteraction = true
+            status = uiStr(R.string.steam_auth_qr_scanned_help)
+        } else {
+            signingIn = false; qrUrl = ""; guard.cancel()
+            authError = result.errorMessage.ifBlank { uiStr(R.string.steam_auth_failed) }
+            status = authError
+            // Auth jobs that timed out must not be retried on the same CM transport.
+            work { if (currentAuth(s, attempt)) replaceSession(context, false) }
         }
-    fun loginQr() {
-        if (gameActive || signingIn || app?.let { !SteamSettings.enabled(it) } != false) return
-        signingIn = true; authError = ""; qrUrl = ""; recoveryBlocked = false
+    }
+    @Synchronized fun loginQr(persistentSession: Boolean = true) {
+        if (closing || gameActive || signingIn || app?.let { !SteamSettings.enabled(it) } != false) return
+        val attempt = nextAuthAttempt()
+        signingIn = true; authError = ""; qrUrl = ""; authRemoteInteraction = false; recoveryBlocked = false
         SteamSocial.reset()
         work {
+            if (attempt != authAttempt || closing || gameActive) return@work
             try {
                 val context = app ?: error("Steam is starting")
                 val s = session ?: error("Steam is starting")
                 check(!downloading && s.state() == 2) { "Wait for the Steam connection before signing in" }
                 guard.cancel(); s.cancelLogin()
-                val attempt = ++authAttempt
                 status = "Scan the QR code with the Steam mobile app"
                 s.startLoginWithQr(LudashiQrCallback { url ->
-                    if (session === s && attempt == authAttempt) qrUrl = url
-                }, authCallback(context, s, attempt))
-            } catch (error: Exception) { signingIn = false; qrUrl = ""; throw error }
+                    if (currentAuth(s, attempt)) qrUrl = url
+                }, authCallback(context, s, attempt, persistentSession))
+            } catch (error: Exception) {
+                if (attempt == authAttempt && !closing) {
+                    signingIn = false; qrUrl = ""; authError = error.message ?: uiStr(R.string.steam_auth_failed); status = authError
+                }
+            }
         }
     }
     fun retryLibrary() = work {
@@ -355,173 +447,483 @@ object SteamSession {
         librarySync.reset(); libraryLoading = true; libraryProgress = 0; libraryError = ""
         status = "Reloading Steam library…"
     }
-    fun reconnect() = work {
+    fun reconnect() {
         check(!gameActive) { "Exit the running game before reconnecting the app's Steam session" }
-        val context = app ?: return@work
+        val context = app ?: return
         check(SteamSettings.enabled(context)) { "Steam is disabled" }
-        recovery.reset(); recoveryBlocked = false; restoreDeadline = 0L
-        ensurePolling()
-        try { replaceSession(context) } catch (error: Exception) { restoreFailure(error) }
+        SteamService.start(context)
+        val current = synchronized(this) {
+            closing = false; connected = false; signedIn = false
+            ++generation
+        }
+        work {
+            if (current != generation || closing || gameActive) return@work
+            recovery.reset(); recoveryBlocked = false; restoreDeadline = 0L
+            ensurePolling()
+            try { replaceSession(context) } catch (error: Exception) { if (current == generation && !closing) restoreFailure(error) }
+        }
     }
-    fun cancelLogin() {
-        ++authAttempt; guard.cancel(); signingIn = false; qrUrl = ""
-        work { session?.cancelLogin(); status = "Sign-in cancelled" }
+    @Synchronized fun cancelLogin() {
+        val attempt = nextAuthAttempt()
+        val s = session
+        guard.cancel(); signingIn = false; qrUrl = ""; authRemoteInteraction = false
+        work {
+            s?.cancelLogin()
+            if (attempt == authAttempt && !closing) status = "Sign-in cancelled"
+        }
+    }
+    private fun maybeRenewRefreshToken(context: Context, s: LudashiSteamSession) {
+        val now = SystemClock.elapsedRealtime()
+        if (now < nextTokenCheck || session !== s || closing || gameActive) return
+        nextTokenCheck = now + 60L * 60 * 1000
+        val saved = SteamCredentials.load(context) ?: return
+        if (!saved.optBoolean("persistent", true)) return
+        val token = saved.getString("token")
+        if (!SteamAuthTokens.needsRenewal(token, System.currentTimeMillis())) return
+        val id = saved.getLong("id")
+        // Renewal failure leaves the current usable token intact; the next tick can retry.
+        val fresh = runCatching { s.renewRefreshToken(token, id, timeoutMs = 5_000) }.getOrNull()?.takeIf { it.isNotBlank() } ?: return
+        if (SteamAuthTokens.resolveSteamId(0L, fresh) != id) return
+        synchronized(SteamSession) {
+            if (session !== s || closing || gameActive || SteamCredentials.load(context)?.optString("token") != token) return
+            runCatching { SteamCredentials.save(context, saved.optString("account"), fresh, id, true) }
+        }
     }
     fun info(id: Int): JSONObject {
         val raw = session?.getPicsAppInfo(id) ?: error("No Steam metadata for $id")
         return JSONObject(raw).getJSONObject("appinfo")
     }
-    fun install(id: Int) = work {
-        check(app?.let { SteamSettings.enabled(it) } == true && !gameActive) { "Steam is disabled or paused for a game" }
-        check(!downloading) { "A Steam download is already active" }
+    fun install(id: Int) = enqueueDownload(id, SteamDownloadOperation.INSTALL, false, null)
+    fun install(id: Int, forceVerify: Boolean, selectedDlcDepots: Set<Int>? = null) =
+        enqueueDownload(id, if (forceVerify) SteamDownloadOperation.VERIFY else SteamDownloadOperation.INSTALL, forceVerify, selectedDlcDepots)
+    fun verify(id: Int) = enqueueDownload(id, SteamDownloadOperation.VERIFY, true, null, requireInstalled = true)
+    fun update(id: Int) = enqueueDownload(id, SteamDownloadOperation.UPDATE, false, null)
+    fun resume(id: Int) = work {
         val context = app ?: error("Steam is starting")
-        val s = session ?: error("Steam is starting")
-        check(s.state() == 3) { "Sign in first" }
-        val info = info(id)
-        val name = SteamCatalog.installName(info)
-        val branch = SteamInstallOptions.branch(context, id)
-        val language = SteamInstallOptions.language(context, id)
-        val depots = SteamCatalog.depots(info, branch, language)
-        val dir = SteamStorage.download(context, id, name)
-        SteamGoldberg.restore(dir)
-        SteamGoldberg.invalidate(dir)
-        downloadMeter = SteamDownloadMeter(depots.map { it.id }, depots.associate { it.id to it.size })
-        discardAfterCancel = 0
-        pausedAfterCancel = false
-        downloading = true
-        downloadId = id; downloadName = name; downloadDone = 0; downloadTotal = 0
-        status = "Downloading $name…"
+        loadDownloads(context)
+        check(!gameActive && SteamSettings.enabled(context)) { context.getString(R.string.steam_download_connect_enable_idle) }
+        check(downloadQueue.item(id)?.request?.accountId == downloadAccount(context)) { context.getString(R.string.steam_download_connect_account_required) }
+        if (downloadQueue.resume(id)) saveDownloads(context)
+        pumpDownloads()
+    }
+    fun downloadQueueSnapshot(): List<SteamDownloadQueueItem> = downloadQueue.snapshot()
+    fun hasActiveDownload(): Boolean = downloadQueue.active() != null || downloading
+
+    /** Move/uninstall and enqueue share this gate, including before the journal is restored. */
+    internal fun requireInstallationTaskIdle(context: Context, id: Int, reserve: () -> Unit = {}) = synchronized(downloadGate) {
+        check(!hasActiveDownload()) { context.getString(R.string.steam_install_pending_task) }
+        check(downloadQueue.snapshot().none { it.id == id } &&
+            (downloadQueueLoaded || SteamDownloadJournal.load(context).none { it.id == id })) {
+            context.getString(R.string.steam_install_pending_task)
+        }
+        reserve()
+    }
+
+    /** Lifecycle calls this after opening and after sign-in; it is safe before the account is ready. */
+    fun downloadQueueSessionReady(context: Context) = work {
+        loadDownloads(context.applicationContext)
+        pumpDownloads()
+    }
+    /** Mark the operation paused before the transport/generation is replaced or closed. */
+    fun pauseDownloadsForSessionChange() {
+        synchronized(downloadGate) { downloadQueue.pauseAll() }
+        main.removeCallbacks(downloadWake)
+        activeDownloadSession?.cancelDownload()
+        work { app?.let { saveDownloads(it) } }
+    }
+    private fun downloadAccount(context: Context): Long = SteamCredentials.load(context)?.optLong("id") ?: 0L
+    private fun loadDownloads(context: Context) {
+        synchronized(downloadGate) {
+            if (downloadQueueLoaded) return
+            downloadQueue.restore(SteamDownloadJournal.load(context))
+            downloadQueueLoaded = true
+            reflectDownloads()
+        }
+    }
+    private fun saveDownloads(context: Context) = SteamDownloadJournal.save(context, downloadQueue.snapshot())
+    private fun reflectDownloads() {
+        val items = downloadQueue.snapshot()
+        val item = items.firstOrNull { it.active } ?: items.firstOrNull { it.id == downloadId } ?: items.firstOrNull()
+        downloadId = item?.id ?: 0; downloadName = item?.request?.name.orEmpty()
+        downloadDone = item?.done ?: 0; downloadTotal = item?.total ?: 0
+        downloading = items.any { it.active }
+        if (!downloading) downloadMeter = null
+    }
+    private fun enqueueDownload(id: Int, operation: SteamDownloadOperation, forceVerify: Boolean, selectedDlc: Set<Int>?, requireInstalled: Boolean = false) = work {
+        require(id > 0)
+        val context = app ?: error("Steam is starting")
+        check(SteamSettings.enabled(context) && !closing && !gameActive) { "Steam is disabled or paused for a game" }
+        check(!SteamNativeCloud.busy) { context.getString(R.string.steam_download_connect_cloud_busy) }
+        check(!SteamInstallMove.busy && !SteamWorkshop.busy) { context.getString(R.string.steam_download_connect_content_busy) }
+        val (transport, current, account) = synchronized(SteamSession) {
+            val transport = session ?: error("Sign in first")
+            val account = downloadAccount(context)
+            check(signedIn && transport.state() == 3 && account > 0) { "Sign in first" }
+            Triple(transport, generation, account)
+        }
+        loadDownloads(context)
+        if (downloadQueue.item(id) != null) {
+            // Legacy install(id) also resumes, without replacing a paused verify/DLC selection.
+            downloadQueue.resume(id); saveDownloads(context); pumpDownloads(); return@work
+        }
+        val installed = SteamStorage.installed(context, id)
+        if (operation == SteamDownloadOperation.UPDATE || requireInstalled) check(installed) { context.getString(R.string.steam_download_connect_install_first) }
+        // Capture the installed location before any blocking metadata/license resolution.
+        // A move that completes during that work must not silently retarget the request.
+        val installedInfo = if (installed) SteamGames.info(context, id) else null
+        val installedDirectory = installedInfo?.let { SteamStorage.directory(context, it).canonicalPath }
+        val metadata = JSONObject(transport.getPicsAppInfo(id)
+            ?: error(context.getString(R.string.steam_download_connect_session_changed))).getJSONObject("appinfo")
+        val name = SteamCatalog.installName(metadata)
+        val record = installedInfo?.takeIf { operation == SteamDownloadOperation.VERIFY }
+        val branch = record?.optString("ludashiInstallBranch")?.takeIf { it.isNotBlank() } ?: SteamInstallOptions.branch(context, id)
+        val language = record?.optString("ludashiInstallLanguage")?.takeIf { it.isNotBlank() } ?: SteamInstallOptions.language(context, id)
+        val selection = selectedDlc ?: record?.let { SteamInstallOptions.recordedDlc(it) } ?: SteamInstallOptions.selectedDlc(context, id)
+        val depots = SteamInstallOptions.depots(context, id, metadata, branch, language, selection)
+        val request = SteamDownloadRequest(id, account, name, installedDirectory ?: SteamStorage.download(context, id, name).canonicalPath,
+            metadata.toString(), branch, language, forceVerify, installed,
+            if (installed && operation == SteamDownloadOperation.INSTALL) SteamDownloadOperation.UPDATE else operation,
+            depots.map { SteamDownloadDepot(it.id, it.manifest, it.size, it.appId, it.branch, it.dlcAppId) }, selection)
+        synchronized(SteamSession) {
+            synchronized(downloadGate) {
+                check(SteamSettings.enabled(context) && !closing && !gameActive) { "Steam is disabled or paused for a game" }
+                check(!SteamNativeCloud.busy) { context.getString(R.string.steam_download_connect_cloud_busy) }
+                check(!SteamInstallMove.busy && !SteamWorkshop.busy) { context.getString(R.string.steam_download_connect_content_busy) }
+                check(session === transport && generation == current && signedIn && transport.state() == 3 && downloadAccount(context) == account) {
+                    context.getString(R.string.steam_download_connect_session_changed)
+                }
+                check(installed == SteamStorage.installed(context, id) && request.directory == SteamStorage.download(context, id, name).canonicalPath) {
+                    context.getString(R.string.steam_download_connect_install_changed)
+                }
+                check(downloadQueue.snapshot().none { File(it.request.directory).canonicalPath == request.directory }) {
+                    context.getString(R.string.steam_download_connect_shared_queue)
+                }
+                downloadQueue.enqueue(request)
+            }
+        }
+        saveDownloads(context)
+        reflectDownloads()
+        pumpDownloads()
+    }
+    /** Runs only on worker; claiming and game launch share a gate to prevent a launch/start race. */
+    private fun pumpDownloads() {
+        val context = app ?: return
+        if (!downloadQueueLoaded) return
+        main.removeCallbacks(downloadWake)
+        val s = session
+        val current = generation
+        val run = synchronized(downloadGate) {
+            downloadQueue.claimNext(!closing && SteamSettings.enabled(context) && !gameActive && !SteamNativeCloud.busy && !SteamInstallMove.busy && !SteamWorkshop.busy && signedIn && s?.state() == 3,
+                downloadAccount(context))?.also { activeDownloadSession = s; reflectDownloads() }
+        }
+        if (run == null) {
+            if (!closing && !gameActive && downloadQueue.snapshot().any { it.state == SteamDownloadState.QUEUED }) main.postDelayed(downloadWake, 1000)
+            return
+        }
+        val request = run.request
+        val dir = File(request.directory)
+        val groups = request.depots.groupBy { (it.appId.takeIf { owner -> owner > 0 } ?: request.id) to it.branch }.values.toList()
+        val meter = SteamDownloadMeter(groups.flatten().map { it.id }, request.depots.associate { it.id to it.size })
+        downloadMeter = meter
+        status = context.getString(R.string.steam_download_connect_running, request.name)
         try {
-            s.downloadApp(id, depots.map { it.id }.toIntArray(), depots.map { it.manifest }.toLongArray(),
-                branch, dir.absolutePath, false, ca, SteamDownloadSettings.network(SteamDownloadSettings.tier(context)), object : LudashiDownloadListener {
-                    override fun onProgress(depotId: Int, depotDone: Long, depotTotal: Long, depotsDone: Int, depotsTotal: Int, verifying: Boolean) {
-                        if (session !== s || !signedIn) return
-                        downloadMeter?.update(depotId, depotDone, depotTotal, depotsDone, verifying, SystemClock.elapsedRealtime())
-                        val reading = downloadReading()
-                        downloadDone = reading?.done ?: depotDone; downloadTotal = reading?.total ?: depotTotal
-                        status = "$name: depot ${depotsDone + 1}/$depotsTotal — ${if (depotTotal > 0) depotDone * 100 / depotTotal else 0}%" + if (verifying) " (verifying)" else ""
-                    }
-                    override fun onComplete(success: Boolean, error: String, bytesWritten: Long, depotsCompleted: Int, depotsSkipped: Int) {
-                        work {
-                            if (success) {
-                                dir.walkTopDown().filter { it.isFile && it.name.endsWith(".ludashi-original") }.forEach { it.delete() }
-                                File(context.filesDir, "steam-library/$id.json").writeText(SteamStorage.record(info, dir, branch, language).toString())
-                                main.post { SteamGames.changed() }
+            saveDownloads(context)
+            check(s != null && session === s && current == generation && !closing && !gameActive) { context.getString(R.string.steam_download_connect_session_changed) }
+            check(request.installedBefore == SteamStorage.installed(context, request.id)) { context.getString(R.string.steam_download_connect_install_changed) }
+            SteamStorage.validateDownload(context, request.id, request.name, dir)
+            SteamGoldberg.restore(dir); SteamGoldberg.invalidate(dir)
+            startDownloadGroup(context, run, s, current, meter, groups, 0)
+        } catch (error: Exception) {
+            finishDownload(context, run, s, current, false, error.message ?: context.getString(R.string.steam_download_connect_failed))
+        } catch (error: LinkageError) {
+            finishDownload(context, run, s, current, false, "Steam native library unavailable")
+        }
+    }
+    private fun startDownloadGroup(context: Context, run: SteamDownloadRun, s: LudashiSteamSession, current: Int,
+        meter: SteamDownloadMeter, groups: List<List<SteamDownloadDepot>>, index: Int) {
+        if (index == groups.size) { finishDownload(context, run, s, current, true, ""); return }
+        val request = run.request
+        val group = groups[index]
+        val completedBefore = groups.take(index).sumOf { it.size }
+        val completed = java.util.concurrent.atomic.AtomicBoolean(false)
+        try {
+            synchronized(downloadGate) {
+                // Native resets its cancel flag on entry. A lifecycle pause must happen before
+                // this check or after downloadApp(), so its cancellation cannot be overwritten.
+                if (closing || gameActive || session !== s || generation != current || !signedIn || downloadQueue.item(request.id)?.state != SteamDownloadState.RUNNING) {
+                    finishDownload(context, run, s, current, false, "", interrupted = true)
+                    return
+                }
+                if (SteamNativeCloud.busy || SteamInstallMove.busy || SteamWorkshop.busy) {
+                    downloadQueue.stop(request.id, discard = false)
+                    finishDownload(context, run, s, current, false, "", interrupted = true)
+                    return
+                }
+                s.downloadApp(group.first().appId.takeIf { it > 0 } ?: request.id, group.map { it.id }.toIntArray(), group.map { it.manifest }.toLongArray(),
+                    group.first().branch, request.directory, request.forceVerify, ca, SteamDownloadSettings.network(SteamDownloadSettings.tier(context)), object : LudashiDownloadListener {
+                        override fun onProgress(depotId: Int, depotDone: Long, depotTotal: Long, depotsDone: Int, depotsTotal: Int, verifying: Boolean) {
+                            if (completed.get() || session !== s || generation != current || !signedIn || downloadQueue.active()?.token != run.token) return
+                            meter.update(depotId, depotDone, depotTotal, completedBefore + depotsDone, verifying, SystemClock.elapsedRealtime())
+                            val reading = meter.read(SystemClock.elapsedRealtime())
+                            downloadQueue.progress(run, reading.done, reading.total)
+                            downloadDone = reading.done; downloadTotal = reading.total
+                        }
+                        override fun onComplete(success: Boolean, error: String, bytesWritten: Long, depotsCompleted: Int, depotsSkipped: Int) {
+                            if (!completed.compareAndSet(false, true)) return
+                            work {
+                                if (downloadQueue.active()?.token != run.token) return@work
+                                val allDepots = depotsCompleted + depotsSkipped == group.size
+                                if (success && allDepots) {
+                                    meter.complete(group.map { it.id })
+                                    val reading = meter.read(SystemClock.elapsedRealtime())
+                                    downloadQueue.progress(run, reading.done, reading.total)
+                                    startDownloadGroup(context, run, s, current, meter, groups, index + 1)
+                                } else finishDownload(context, run, s, current, false, if (success) context.getString(R.string.steam_download_connect_depot_denied) else error)
                             }
-                            val discard = !success && discardAfterCancel == id
-                            val paused = !success && !discard && pausedAfterCancel
-                            if (discard) {
-                                runCatching { SteamStorage.removePending(context, id, name) }
-                                downloadId = 0; downloadName = ""; downloadDone = 0; downloadTotal = 0; downloadMeter = null
-                            }
-                            discardAfterCancel = 0
-                            pausedAfterCancel = false
-                            downloading = false
-                            status = when {
-                                success -> "$name installed"
-                                discard -> "Download cancelled"
-                                gameActive -> "Download paused while the container runs"
-                                paused -> "$name paused"
-                                else -> "Download failed: $error"
+                        }
+                    }, SteamDownloadSettings.processing(SteamDownloadSettings.tier(context)))
+            }
+        } catch (error: Exception) { finishDownload(context, run, s, current, false, error.message ?: context.getString(R.string.steam_download_connect_failed)) }
+        catch (error: LinkageError) { finishDownload(context, run, s, current, false, "Steam native library unavailable") }
+    }
+    private fun refreshedDownload(context: Context, request: SteamDownloadRequest, s: LudashiSteamSession): SteamDownloadRequest {
+        if (!request.installedBefore && request.operation != SteamDownloadOperation.VERIFY) return request
+        val fresh = s.getPicsAppInfo(request.id)?.let { JSONObject(it).getJSONObject("appinfo") }
+            ?: error(context.getString(R.string.steam_download_connect_refresh_failed))
+        val depots = SteamInstallOptions.depots(context, request.id, fresh, request.branch, request.language, request.selectedDlcDepots)
+        val expected = request.depots.map { listOf(it.id.toString(), it.manifest.toULong().toString(), (it.appId.takeIf { id -> id > 0 } ?: request.id).toString(), it.branch, it.dlcAppId.toString()) }.toSet()
+        val refreshed = depots.map { listOf(it.id.toString(), it.manifest.toULong().toString(), (it.appId.takeIf { id -> id > 0 } ?: request.id).toString(), it.branch, it.dlcAppId.toString()) }.toSet()
+        check(expected == refreshed) { context.getString(R.string.steam_download_connect_manifests_changed) }
+        return request.copy(metadata = fresh.toString())
+    }
+    private fun finishDownload(context: Context, run: SteamDownloadRun, s: LudashiSteamSession?, current: Int, success: Boolean, error: String, interrupted: Boolean = false) {
+        var result = downloadQueue.result(run, success, interrupted || session !== s || current != generation || closing || !signedIn || gameActive) ?: return
+        var failure = error
+        val request = run.request
+        try {
+            when (result) {
+                SteamDownloadResult.SUCCESS -> {
+                    val refreshed = refreshedDownload(context, request, s ?: error("Steam disconnected"))
+                    synchronized(SteamSession) {
+                        synchronized(downloadGate) {
+                            result = downloadQueue.result(run, true, session !== s || current != generation || closing || !signedIn || gameActive) ?: return
+                            if (result == SteamDownloadResult.SUCCESS) {
+                                SteamStorage.commitDownload(context, refreshed)
+                                // Publication is the terminal success point. A later cancel
+                                // cannot convert an already published installation into a pause.
+                                downloadQueue.finish(run, SteamDownloadResult.SUCCESS)
                             }
                         }
                     }
-                }, SteamDownloadSettings.processing(SteamDownloadSettings.tier(context)))
-        } catch (e: Exception) { downloading = false; throw e }
+                    if (result == SteamDownloadResult.SUCCESS) {
+                        runCatching {
+                            File(request.directory).walkTopDown().onEnter { !java.nio.file.Files.isSymbolicLink(it.toPath()) }
+                                .filter { it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath()) && it.name.endsWith(".ludashi-original") }.forEach { it.delete() }
+                        }
+                        main.post { SteamGames.changed() }
+                    } else if (result == SteamDownloadResult.DISCARDED) discardDownloadFiles(context, request)
+                }
+                SteamDownloadResult.DISCARDED -> discardDownloadFiles(context, request)
+                else -> Unit
+            }
+        } catch (commitError: Exception) {
+            result = downloadQueue.result(run, false, session !== s || current != generation || closing || !signedIn || gameActive) ?: SteamDownloadResult.FAILED
+            failure = commitError.message ?: context.getString(R.string.steam_download_connect_finish_failed)
+            if (result == SteamDownloadResult.DISCARDED) runCatching { discardDownloadFiles(context, request) }.onFailure {
+                result = SteamDownloadResult.FAILED; failure = it.message ?: failure
+            }
+        } finally {
+            synchronized(downloadGate) {
+                downloadQueue.finish(run, result, failure)
+                activeDownloadSession = null
+                reflectDownloads()
+            }
+            downloadStopLock.lock()
+            try { downloadStopped.signalAll() } finally { downloadStopLock.unlock() }
+            status = when (result) {
+                SteamDownloadResult.SUCCESS -> context.getString(R.string.steam_download_connect_complete, request.name)
+                SteamDownloadResult.DISCARDED -> context.getString(if (request.installedBefore) R.string.steam_download_connect_cancel_kept else R.string.steam_download_cancelled)
+                SteamDownloadResult.PAUSED -> context.getString(R.string.steam_download_connect_paused, request.name)
+                SteamDownloadResult.FAILED -> context.getString(R.string.steam_download_connect_failure, failure)
+            }
+            try { saveDownloads(context) } finally { pumpDownloads() }
+        }
     }
-    fun cancel(discard: Boolean = false) = work {
-        val id = downloadId
-        if (discard && downloading) discardAfterCancel = id
-        pausedAfterCancel = !discard && downloading
-        session?.cancelDownload()
+    private fun discardDownloadFiles(context: Context, request: SteamDownloadRequest) {
+        // A cancelled update/verify always keeps the installation and its previous record.
+        if (!request.installedBefore && !SteamStorage.installed(context, request.id)) SteamStorage.removePending(context, request.id, request.name)
     }
-    fun discardPaused(id: Int) = work {
-        check(!downloading && !gameActive) { "Pause the download and close the game first" }
-        check(downloadId == id && downloadName.isNotBlank()) { "No paused download to remove" }
-        val context = app ?: error("Steam is not connected")
-        SteamStorage.removePending(context, id, downloadName)
-        discardAfterCancel = 0
-        pausedAfterCancel = false
-        downloadId = 0
-        downloadName = ""
-        downloadDone = 0
-        downloadTotal = 0
-        downloadMeter = null
-        status = "Paused download removed"
-        main.post { SteamGames.changed() }
+    fun cancel(discard: Boolean = false) = cancel(downloadQueue.active()?.request?.id ?: downloadId, discard)
+    fun pause(id: Int) = cancel(id, false)
+    fun cancel(id: Int, discard: Boolean = true) {
+        var item: SteamDownloadQueueItem? = null
+        var removed: SteamDownloadRequest? = null
+        synchronized(downloadGate) {
+            item = downloadQueue.item(id)
+            removed = downloadQueue.stop(id, discard)
+            if (item?.active == true) activeDownloadSession?.cancelDownload()
+            reflectDownloads()
+        }
+        if (item == null) return
+        work {
+            val context = app ?: error("Steam is starting")
+            loadDownloads(context)
+            if (removed != null) {
+                try { discardDownloadFiles(context, removed!!) }
+                catch (error: Exception) {
+                    downloadQueue.recover(SteamDownloadQueueItem(removed!!, SteamDownloadState.FAILED, error.message.orEmpty()))
+                    throw error
+                }
+            }
+            saveDownloads(context); pumpDownloads()
+        }
+    }
+    fun discardPaused(id: Int) = cancel(id, true)
+    private fun awaitDownloadStopped(timeoutMs: Long): Boolean {
+        var remaining = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        downloadStopLock.lock()
+        try {
+            while (downloadQueue.active() != null) {
+                if (remaining <= 0L) return false
+                remaining = downloadStopped.awaitNanos(remaining)
+            }
+            return true
+        } finally { downloadStopLock.unlock() }
     }
     /** All ordinary runtimes, including the container desktop, suspend app Steam work. */
     @JvmStatic fun pauseForCustomGame(context: Context): Boolean {
-        if (app == null || closing || !SteamSettings.enabled(context) || gameActive) return false
         check(!SteamNativeCloud.busy) { "Wait for Steam Cloud sync to finish before entering the container" }
-        if (downloading) {
-            downloading = false
-            work { session?.cancelDownload() }
+        check(!SteamInstallMove.busy && !SteamWorkshop.busy) { context.getString(R.string.steam_download_connect_content_busy) }
+        if (hasActiveDownload()) {
+            pauseDownloadsForSessionChange()
+            check(awaitDownloadStopped(20_000)) { context.getString(R.string.steam_download_connect_pause_timeout) }
         }
+        if (app == null || closing || !SteamSettings.enabled(context) || gameActive) return false
         SteamSocial.status.value = com.winlator.cmod.ui.uiStr(com.winlator.cmod.R.string.steam_friends_empty)
-        try { beginGame(context) } catch (error: Exception) {
-            // Steam is optional for a custom executable: never fail its launch on a CM timeout.
-            gameActive = true
-            recoveryBlocked = true; restoring = false
-            main.removeCallbacks(poll); main.removeCallbacks(restoreWatch)
-            work {
-                if (!gameActive) return@work
-                val old = session; session = null
-                old?.let { it.setStateObserver(null); it.cancelLogin(); it.logOffAndDisconnect(); it.close() }
-                connected = false; signedIn = false
-            }
-            android.util.Log.w("SteamSession", "Custom launch continues; optional Steam pause queued", error)
-        }
+        beginGame(context)
         return true
     }
     @JvmStatic fun beginGame(context: Context) {
         check(SteamSettings.enabled(context)) { "Steam is disabled in Steam / Stores settings" }
         check(!SteamNativeCloud.busy) { "Wait for Steam Cloud sync to finish" }
-        check(!downloading && !gameActive) { "Pause the download and close any running Steam game first" }
-        gameActive = true
+        check(!SteamInstallMove.busy && !SteamWorkshop.busy) { context.getString(R.string.steam_download_connect_content_busy) }
+        val owner = synchronized(SteamSession) {
+            synchronized(downloadGate) {
+                check(!hasActiveDownload() && !gameActive) { context.getString(R.string.steam_download_connect_pause_before_game) }
+                GameHandoff(generation, session).also { gameHandoff = it; gameActive = true }
+            }
+        }
+        main.removeCallbacks(downloadWake)
         val ready = java.util.concurrent.CountDownLatch(1)
         val failure = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+        var accepted = false
+        try {
+            work {
+                try {
+                    val claimed = synchronized(SteamSession) {
+                        synchronized(downloadGate) {
+                            if (!ownsGameHandoff(owner) || session !== owner.transport) false else {
+                                recoveryBlocked = true; restoring = false; signingIn = false
+                                main.removeCallbacks(poll); main.removeCallbacks(restoreWatch)
+                                session = null; connected = false; signedIn = false
+                                true
+                            }
+                        }
+                    }
+                    if (!claimed) return@work
+                    // Only this captured transport can be closed after a timeout or reconnect.
+                    // Keep native teardown outside the ownership locks so timeout can revoke it.
+                    try { owner.transport?.let { it.setStateObserver(null); it.cancelLogin(); it.logOffAndDisconnect() } }
+                    finally { owner.transport?.close() }
+                    synchronized(SteamSession) {
+                        synchronized(downloadGate) {
+                            if (ownsGameHandoff(owner) && session == null) {
+                                owner.completed = true
+                                status = "Steam app session paused while the game runs"
+                            }
+                        }
+                    }
+                } catch (e: Exception) { failure.set(e) }
+                catch (e: LinkageError) { failure.set(e) }
+                finally { ready.countDown() }
+            }
+            check(ready.await(15, java.util.concurrent.TimeUnit.SECONDS)) {
+                "Could not pause the Steam session in time. Retry after the current request finishes."
+            }
+            synchronized(SteamSession) {
+                synchronized(downloadGate) {
+                    failure.get()?.let { error("Could not hand off the Steam session: ${it.message}") }
+                    check(ownsGameHandoff(owner) && owner.completed && session == null) {
+                        context.getString(R.string.steam_download_connect_session_changed)
+                    }
+                    owner.pending = false
+                    accepted = true
+                }
+            }
+        } finally {
+            // Includes interrupted awaits. An earlier attempt cannot release a newer game's gate.
+            if (!accepted) releaseGameHandoff(context, owner)
+        }
+    }
+    /** Called with SteamSession and downloadGate held, in that order. */
+    private fun ownsGameHandoff(owner: GameHandoff) =
+        gameHandoff === owner && owner.pending && gameActive && generation == owner.generation
+
+    private fun releaseGameHandoff(context: Context, owner: GameHandoff) {
+        synchronized(SteamSession) {
+            synchronized(downloadGate) {
+                if (gameHandoff !== owner || !owner.pending) return
+                owner.pending = false; gameHandoff = null; gameActive = false
+            }
+        }
         work {
-            try {
-                if (!gameActive) return@work
-                recoveryBlocked = true; restoring = false; signingIn = false
-                main.removeCallbacks(poll); main.removeCallbacks(restoreWatch)
-                val old = session; session = null
-                old?.let { it.setStateObserver(null); it.cancelLogin(); it.logOffAndDisconnect(); it.close() }
-                connected = false; signedIn = false
-                status = "Steam app session paused while the game runs"
-            } catch (e: Exception) { failure.set(e) }
-            finally { ready.countDown() }
+            synchronized(SteamSession) {
+                if (gameHandoff != null || gameActive || closing || generation != owner.generation) return@work
+                // Restore polling/transport only if no newer lifecycle or launch owns Steam.
+                open(context)
+                downloadQueueSessionReady(context)
+            }
         }
-        if (!ready.await(15, java.util.concurrent.TimeUnit.SECONDS)) {
-            gameActive = false
-            error("Could not pause the Steam session in time. Retry after the current request finishes.")
-        }
-        failure.get()?.let { endGame(context); error("Could not hand off the Steam session: ${it.message}") }
     }
     @JvmStatic fun endGame(context: Context) {
         if (!gameActive) return
         gameActive = false
         if (SteamSettings.enabled(context) && SteamCredentials.load(context) != null) {
-            app = context.applicationContext; closing = false
-            work {
-                if (gameActive || closing || !SteamSettings.enabled(context)) return@work
-                recovery.reset(); recoveryBlocked = false; restoreDeadline = 0L
-                ensurePolling()
-                try { replaceSession(context.applicationContext) } catch (error: Exception) { restoreFailure(error) }
-            }
+            SteamService.start(context)
+            open(context)
         }
     }
-    fun close() {
+    @Synchronized fun close() {
         closing = true; savedAccount = false; restoring = false; recoveryBlocked = true
-        ++generation; ++authAttempt; guard.cancel(); signingIn = false; qrUrl = ""; signedIn = false; connected = false
+        val closedGeneration = ++generation
+        nextAuthAttempt(); guard.cancel(); signingIn = false; qrUrl = ""; authRemoteInteraction = false; signedIn = false; connected = false
+        SteamCredentials.endSession()
+        pauseDownloadsForSessionChange()
         main.removeCallbacks(poll); main.removeCallbacks(restoreWatch)
         restoreDeadline = 0L
         work {
-            session?.let { it.cancelDownload(); it.cancelLogin(); it.logOffAndDisconnect(); it.close() }
-            session = null
+            if (sessionGeneration < closedGeneration) {
+                val old = session; session = null
+                old?.let { it.setStateObserver(null); it.cancelDownload(); it.cancelLogin(); it.logOffAndDisconnect(); it.close() }
+            }
+            if (generation != closedGeneration) return@work
             librarySync.reset(); licensesReceived = false; libraryLoading = true; libraryProgress = 0; libraryError = ""
-            library = "{}"; qrUrl = ""; downloading = false; status = "Disconnected"
+            library = "{}"; qrUrl = ""; authRemoteInteraction = false; downloading = false; status = "Disconnected"
         }
+    }
+    fun signOut(context: Context) {
+        val previousAccount = SteamCredentials.load(context)?.optLong("id") ?: 0L
+        close()
+        SteamCredentials.clear(context)
+        SteamUserData.onAccountChanged()
+        library = "{}"; authError = ""
+        work {
+            SteamSocial.clearAccount(context, previousAccount)
+            SteamUserData.clearAccount(context, previousAccount)
+            library = "{}"; librarySync.reset(); licensesReceived = false
+            libraryLoading = true; libraryProgress = 0; libraryError = ""
+            File(context.filesDir, "steam-library-cache.json").delete()
+        }
+        SteamService.start(context)
     }
 }

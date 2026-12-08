@@ -12,6 +12,7 @@ internal class SteamDownloadMeter(private val order: List<Int>, initialSizes: Ma
     private var rate = 0.0
     private var lastTransfer = -1L
     private var verifying = false
+    @Synchronized fun complete(ids: List<Int>) { ids.forEach { done[it] = sizes[it] ?: 0 } }
     @Synchronized fun update(id: Int, bytes: Long, total: Long, completed: Int, verifying: Boolean, now: Long) {
         if (windowStart < 0) windowStart = now
         sizes[id] = total.coerceAtLeast(0)

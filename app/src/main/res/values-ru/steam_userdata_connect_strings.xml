@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="steam_userdata_profile_failed">Steam не ответил на запрос профиля и времени игры. Повторите после подключения.</string>
+    <string name="steam_userdata_achievements_failed">Steam не ответил на запрос достижений.</string>
+    <string name="steam_userdata_achievements_unavailable">Достижения Steam для этой игры недоступны.</string>
+    <string name="steam_userdata_account_changed">Аккаунт или подключение Steam изменились. Повторите после подключения.</string>
+    <string name="steam_userdata_load_failed">Не удалось загрузить данные Steam. Повторите после подключения.</string>
+    <string name="steam_userdata_achievements_title">Достижения</string>
+    <string name="steam_userdata_achievements_count">Открыто %1$d из %2$d</string>
+    <string name="steam_userdata_loading">Загрузка достижений Steam…</string>
+    <string name="steam_userdata_empty">В схеме Steam этой игры нет достижений.</string>
+    <string name="steam_userdata_connect">Подключите Steam для загрузки или обновления достижений. Сохранённые данные доступны без сети.</string>
+    <string name="steam_userdata_game_active">Закройте запущенную игру для обновления достижений Steam.</string>
+    <string name="steam_userdata_retry">Повторить</string>
+    <string name="steam_userdata_refresh">Обновить</string>
+    <string name="steam_userdata_hidden">Скрытое достижение</string>
+    <string name="steam_userdata_hidden_help">Откройте, чтобы узнать подробности</string>
+    <string name="steam_userdata_unlocked_at">Открыто %1$s</string>
+    <string name="steam_userdata_unlocked_unknown">Открыто · дата недоступна</string>
+    <string name="steam_userdata_locked">Не открыто</string>
+    <string name="steam_userdata_progress">%1$s / %2$s</string>
+    <string name="steam_userdata_sync_disabled">Синхронизация Goldberg выключена. Локальные результаты остаются на устройстве.</string>
+    <string name="steam_userdata_sync_pending">Ожидают отправки: достижений — %1$d, статистик — %2$d</string>
+    <string name="steam_userdata_sync_running">Синхронизация результатов Goldberg…</string>
+    <string name="steam_userdata_sync_ready">Нет ожидающих результатов Goldberg для этой игры.</string>
+    <string name="steam_userdata_sync_retry">Повторить синхронизацию</string>
+    <string name="steam_userdata_sync_failed">Steam подтвердил не все изменения. Результаты сохранены для повторной отправки.</string>
+    <string name="steam_userdata_sync_schema">Часть локальных результатов не соответствует текущей схеме Steam. Они остаются в очереди.</string>
+    <string name="steam_userdata_sync_account">Это хранилище Goldberg принадлежит другому аккаунту. Его результаты не будут отправлены.</string>
+    <string name="steam_userdata_sync_unbound">У старых локальных результатов нет привязки к аккаунту, они не будут отправлены. Новые результаты отслеживаются для этого аккаунта.</string>
+    <string name="steam_userdata_sync_save_failed">Не удалось сохранить очередь результатов Goldberg. Повторите до выхода из аккаунта.</string>
+</resources>

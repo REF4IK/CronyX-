@@ -10,6 +10,12 @@ public final class ContainerSessionGate {
         sessions.add(id); return true;
     }
     public static synchronized void stop(int id) { sessions.remove(id); }
+    /** Adds a save edit lease while retaining the owning game session through its final cleanup. */
+    public static synchronized boolean editStoppedSession(int id) {
+        if (edits.contains(id) || !sessions.contains(id)) return false;
+        edits.add(id);
+        return true;
+    }
     public static synchronized boolean edit(int id) {
         if (sessions.contains(id) || edits.contains(id)) return false;
         edits.add(id); return true;

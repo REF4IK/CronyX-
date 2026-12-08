@@ -2,6 +2,7 @@ package com.winlator.cmod.core
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.Fullscreen
@@ -49,6 +50,7 @@ object XServerMenuSettings {
         XServerMenuItem("task_manager", Icons.Filled.Memory, "Task Manager"),
         XServerMenuItem("fps_counter", Icons.Filled.BugReport, "FPS Counter"),
         XServerMenuItem("active_windows", Icons.Filled.Window, "Active Windows"),
+        XServerMenuItem("steam_chat", Icons.Filled.Chat, "Steam Chat"),
         XServerMenuItem(ID_PAUSE, Icons.Filled.Pause, "Pause/Resume"),
         XServerMenuItem(ID_WINETRICKS, Icons.Filled.WineBar, "Winetricks"),
         XServerMenuItem(ID_TERMINAL, Icons.Filled.Terminal, "Debug Terminal"),

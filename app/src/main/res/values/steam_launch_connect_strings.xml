@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="steam_launch_connect_moving">Wait for the Steam installation to finish moving.</string>
+    <string name="steam_launch_connect_active">Close the running Steam game before starting another one.</string>
+    <string name="steam_launch_connect_args_invalid">Game arguments cannot contain line breaks or null characters.</string>
+    <string name="steam_launch_connect_record_invalid">The installed Steam version could not be read. Verify the game files and try again.</string>
+    <string name="steam_launch_connect_missing_executable">The selected game executable was not found. Choose it again in the game settings.</string>
+    <string name="steam_launch_connect_arguments">Game launch arguments</string>
+    <string name="steam_launch_connect_content_busy">Wait for Steam content operations to finish before uninstalling.</string>
+</resources>

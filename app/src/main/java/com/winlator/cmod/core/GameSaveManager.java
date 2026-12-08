@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
@@ -136,8 +137,8 @@ public final class GameSaveManager {
     }
 
     public static boolean shouldAutoBackup(Context context, Shortcut shortcut) {
-        return isGlobalAutoBackupEnabled(context)
-                || (isEnabled(shortcut) && isAutoBackupEnabled(shortcut));
+        return shortcut != null && (isGlobalAutoBackupEnabled(context)
+                || (isEnabled(shortcut) && isAutoBackupEnabled(shortcut)));
     }
 
     public static File getLatestBackup(Shortcut shortcut) {
@@ -164,8 +165,27 @@ public final class GameSaveManager {
         return roots;
     }
 
-    public static BackupResult backup(Shortcut shortcut, boolean automatic) {
+    public static synchronized BackupResult backup(Shortcut shortcut, boolean automatic) {
+        if (!ContainerSessionGate.edit(shortcut.container.id)) {
+            return new BackupResult(false, null, 0, false, "Close this container before backing up saves");
+        }
+        return backupWithEditLease(shortcut, automatic);
+    }
+
+    /** The owning activity keeps its stopped game session lease until all exit cleanup is finished. */
+    public static synchronized BackupResult backupStoppedSession(Shortcut shortcut) {
+        if (!ContainerSessionGate.editStoppedSession(shortcut.container.id)) {
+            return new BackupResult(false, null, 0, false, "Game session is no longer available for a safe backup");
+        }
+        return backupWithEditLease(shortcut, true);
+    }
+
+    private static BackupResult backupWithEditLease(Shortcut shortcut, boolean automatic) {
+        File tmp = null;
         try {
+            if (!ProcessHelper.listRunningWineProcesses().isEmpty()) {
+                return new BackupResult(false, null, 0, false, "Wait for Wine to stop before backing up saves");
+            }
             File profile = profileDir(shortcut);
             if (!profile.isDirectory()) {
                 return new BackupResult(false, null, 0, false, "Wine profile not found");
@@ -184,9 +204,8 @@ public final class GameSaveManager {
 
             File out = automatic
                     ? new File(gameDir, AUTO_FILE)
-                    : new File(gameDir, sanitize(shortcut.name) + "_" + System.currentTimeMillis() + ".zip");
-            File tmp = new File(gameDir, out.getName() + ".tmp");
-            if (tmp.exists()) tmp.delete();
+                    : new File(gameDir, sanitize(shortcut.name) + "_" + System.currentTimeMillis() + "_" + UUID.randomUUID() + ".zip");
+            tmp = File.createTempFile(".save-backup-", ".tmp", gameDir);
 
             List<String> effectiveRoots = wholeProfile ? null : new ArrayList<>(roots);
             if (effectiveRoots != null) {
@@ -203,14 +222,7 @@ public final class GameSaveManager {
                 return new BackupResult(false, null, 0, wholeProfile, "No save files to back up");
             }
 
-            if (out.exists() && !out.delete()) {
-                tmp.delete();
-                return new BackupResult(false, null, count, wholeProfile, "Could not replace previous backup");
-            }
-            if (!tmp.renameTo(out)) {
-                FileUtils.copy(tmp, out);
-                tmp.delete();
-            }
+            SaveFileTransaction.publish(tmp, out);
             if (!out.isFile()) {
                 return new BackupResult(false, null, count, wholeProfile, "Could not finish backup");
             }
@@ -220,62 +232,97 @@ public final class GameSaveManager {
             Log.e(TAG, "Backup failed", e);
             return new BackupResult(false, null, 0, false,
                     e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+        } finally {
+            if (tmp != null) tmp.delete();
+            ContainerSessionGate.edited(shortcut.container.id);
         }
     }
 
-    public static RestoreResult restoreLatest(Shortcut shortcut) {
-        File archive = getLatestBackup(shortcut);
-        if (archive == null) return new RestoreResult(false, 0, "No backup found");
-
+    public static synchronized RestoreResult restoreLatest(Shortcut shortcut) {
+        if (!ContainerSessionGate.edit(shortcut.container.id)) {
+            return new RestoreResult(false, 0, "Close this container before restoring saves");
+        }
+        List<File> stagedFiles = new ArrayList<>();
+        File staging = null;
+        File safetyTmp = null;
         try {
+            if (!ProcessHelper.listRunningWineProcesses().isEmpty()) {
+                return new RestoreResult(false, 0, "Wait for Wine to stop before restoring saves");
+            }
+            File archive = getLatestBackup(shortcut);
+            if (archive == null) return new RestoreResult(false, 0, "No backup found");
+
             File profile = profileDir(shortcut);
             if (!profile.exists() && !profile.mkdirs()) {
                 return new RestoreResult(false, 0, "Could not create Wine profile");
             }
             File canonicalProfile = profile.getCanonicalFile();
-            String base = canonicalProfile.getPath() + File.separator;
-            int written = 0;
+            staging = Files.createTempDirectory(getGameDir(shortcut).toPath(), ".restore-").toFile();
+            List<SaveFileTransaction.Replacement> replacements = new ArrayList<>();
+            List<String> previousRoots = new ArrayList<>();
+            Set<String> targets = new HashSet<>();
+            long totalBytes = 0;
+            int entries = 0;
 
             try (ZipInputStream zis = new ZipInputStream(
                     new BufferedInputStream(new FileInputStream(archive)))) {
                 ZipEntry entry;
                 while ((entry = zis.getNextEntry()) != null) {
+                    if (++entries > 10000) throw new IOException("Backup has too many entries");
                     String rel = remapArchiveEntry(entry.getName());
-                    if (rel == null || rel.isEmpty()) {
-                        zis.closeEntry();
-                        continue;
-                    }
-
-                    File out = new File(canonicalProfile, rel).getCanonicalFile();
-                    if (!out.getPath().startsWith(base)) {
-                        zis.closeEntry();
-                        continue;
-                    }
-
+                    if (rel == null || rel.isEmpty()) throw new IOException("Unsafe backup entry");
+                    if (entry.isDirectory()) rel = rel.replaceAll("/+$", "");
+                    if (rel.isEmpty()) { zis.closeEntry(); continue; }
+                    File out = SaveFileTransaction.resolve(canonicalProfile, rel);
                     if (entry.isDirectory()) {
-                        out.mkdirs();
+                        // Empty directories are not saves. Do not mutate the prefix during validation.
                     } else {
+                        if (isFrontendShortcut(rel) || isNoiseDir(rel)) { zis.closeEntry(); continue; }
+                        if (!targets.add(out.getPath().toLowerCase(Locale.ROOT))) throw new IOException("Duplicate backup entry");
                         if (isIdentityPath(rel) && out.isFile()) {
                             zis.closeEntry();
                             continue;
                         }
-                        File parent = out.getParentFile();
-                        if (parent != null) parent.mkdirs();
-                        try (BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(out))) {
+                        File staged = File.createTempFile("save-", ".stage", staging);
+                        stagedFiles.add(staged);
+                        long bytes = 0;
+                        try (BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(staged))) {
                             byte[] buffer = new byte[64 * 1024];
                             int read;
-                            while ((read = zis.read(buffer)) != -1) bos.write(buffer, 0, read);
+                            while ((read = zis.read(buffer)) != -1) {
+                                bytes += read;
+                                totalBytes += read;
+                                if (bytes > 256L * 1024 * 1024 || totalBytes > 2L * 1024 * 1024 * 1024) {
+                                    throw new IOException("Backup exceeds restore size limit");
+                                }
+                                bos.write(buffer, 0, read);
+                            }
                         }
-                        written++;
+                        replacements.add(new SaveFileTransaction.Replacement(staged, out));
+                        if (out.isFile()) previousRoots.add(rel);
                     }
                     zis.closeEntry();
                 }
             }
-            return new RestoreResult(true, written, null);
+            if (replacements.isEmpty()) return new RestoreResult(false, 0, "No save files to restore");
+            // Keep the current state even after a successful restore, so it can be recovered later.
+            if (!previousRoots.isEmpty()) {
+                safetyTmp = File.createTempFile(".before-restore-", ".tmp", getGameDir(shortcut));
+                int saved = writeZip(canonicalProfile, previousRoots, safetyTmp);
+                if (saved == 0) throw new IOException("Could not capture the current saves before restore");
+                SaveFileTransaction.publish(safetyTmp, new File(getGameDir(shortcut), "before-restore_" + System.currentTimeMillis() + "_" + UUID.randomUUID() + ".zip"));
+            }
+            SaveFileTransaction.replaceAll(replacements);
+            return new RestoreResult(true, replacements.size(), null);
         } catch (Exception e) {
             Log.e(TAG, "Restore failed", e);
             return new RestoreResult(false, 0,
                     e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+        } finally {
+            for (File file : stagedFiles) file.delete();
+            if (staging != null) staging.delete();
+            if (safetyTmp != null) safetyTmp.delete();
+            ContainerSessionGate.edited(shortcut.container.id);
         }
     }
 
@@ -291,7 +338,7 @@ public final class GameSaveManager {
             File profileCanon = profile.getCanonicalFile();
             String base = profileCanon.getPath() + File.separator;
             for (String rel : roots) {
-                File f = new File(profileCanon, rel).getCanonicalFile();
+                File f = SaveFileTransaction.resolve(profileCanon, rel);
                 if ((f.getPath().equals(profileCanon.getPath()) || f.getPath().startsWith(base))
                         && f.exists()) starts.add(f);
             }
@@ -314,6 +361,8 @@ public final class GameSaveManager {
                     }
                     continue;
                 }
+                if (!f.isFile()) continue;
+                SaveFileTransaction.resolve(profile.getCanonicalFile(), rel);
                 if (isFrontendShortcut(rel)) continue;
                 if (!seen.add(rel)) continue;
 
@@ -341,7 +390,7 @@ public final class GameSaveManager {
             List<String> valid = new ArrayList<>();
             for (int i = 0; i < arr.length(); i++) {
                 String rel = arr.optString(i, "");
-                if (!rel.isEmpty() && new File(profile, rel).exists()) valid.add(rel);
+                if (!rel.isEmpty() && SaveFileTransaction.resolve(profile, rel).exists()) valid.add(rel);
             }
             return valid;
         } catch (Exception e) {
@@ -384,12 +433,12 @@ public final class GameSaveManager {
             File[] first = rootDir.listFiles();
             if (first == null) continue;
             for (File d1 : first) {
-                if (!d1.isDirectory()) continue;
+                if (!d1.isDirectory() || Files.isSymbolicLink(d1.toPath())) continue;
                 scoreCandidate(profile, d1, identifiers, hits);
                 File[] second = d1.listFiles();
                 if (second != null) {
                     for (File d2 : second) {
-                        if (d2.isDirectory()) scoreCandidate(profile, d2, identifiers, hits);
+                        if (d2.isDirectory() && !Files.isSymbolicLink(d2.toPath())) scoreCandidate(profile, d2, identifiers, hits);
                     }
                 }
             }
@@ -506,8 +555,7 @@ public final class GameSaveManager {
     private static String remapArchiveEntry(String raw) {
         if (raw == null) return null;
         String p = raw.replace('\\', '/');
-        while (p.startsWith("/")) p = p.substring(1);
-        if (p.isEmpty()) return null;
+        if (p.isEmpty() || p.startsWith("/") || p.indexOf(':') >= 0 || p.indexOf('\0') >= 0) return null;
 
         String lower = p.toLowerCase(Locale.ROOT);
         if (lower.startsWith("drive_c/users/")) {
@@ -515,13 +563,13 @@ public final class GameSaveManager {
             if (parts.length < 4) return null;
             p = parts[3];
         }
-        if (p.equals("..") || p.startsWith("../") || p.contains("/../")) return null;
+        for (String part : p.split("/")) if (part.equals("..") || part.equals(".")) return null;
         return p;
     }
 
     private static String sanitize(String name) {
         if (name == null) return "Game";
         String safe = name.replaceAll("[/\\\\:*?\"<>|]", "_").trim();
-        return safe.isEmpty() ? "Game" : safe;
+        return safe.isEmpty() || safe.equals(".") || safe.equals("..") ? "Game" : safe;
     }
 }

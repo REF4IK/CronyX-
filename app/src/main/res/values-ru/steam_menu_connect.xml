@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="steam_game_chat">Чат Steam</string>
+    <string name="steam_move_install_title">Перенести установку</string>
+    <string name="steam_move_install_help">Выберите папку для этой игры. Перед сменой пути файлы будут скопированы и проверены. Сначала закройте все контейнеры.</string>
+    <string name="steam_move_install_done">Установка перенесена. Ярлыки игры используют новую папку.</string>
+    <string name="steam_move_install_retained">Установка перенесена. Часть прежних файлов не удалось удалить; они остались в старой папке.</string>
+    <string name="steam_install_pending_task">Перед переносом или удалением игры отмените её задание загрузки. Приостановленное задание тоже использует текущую папку установки.</string>
+</resources>

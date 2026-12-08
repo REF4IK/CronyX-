@@ -8,7 +8,8 @@ import androidx.compose.runtime.*
 import kotlinx.coroutines.delay
 
 data class SteamUiSnapshot(val signedIn: Boolean, val gameActive: Boolean, val savedAccount: Boolean, val restoring: Boolean, val authError: String, val ready: Boolean, val busy: Boolean, val status: String, val guard: String,
-    val library: String, val libraryLoading: Boolean, val libraryError: String, val downloading: Boolean, val id: Int, val name: String, val done: Long, val total: Long, val libraryProgress: Int, val rate: Long = 0, val etaSeconds: Long? = null, val verifying: Boolean = false)
+    val library: String, val libraryLoading: Boolean, val libraryError: String, val downloading: Boolean, val id: Int, val name: String, val done: Long, val total: Long, val libraryProgress: Int, val rate: Long = 0, val etaSeconds: Long? = null, val verifying: Boolean = false,
+    val qrUrl: String = "", val authRemoteInteraction: Boolean = false)
 
 private fun currentSnapshot(): SteamUiSnapshot {
     val transfer = SteamSession.downloadReading()
@@ -19,6 +20,7 @@ private fun currentSnapshot(): SteamUiSnapshot {
         SteamSession.downloading, SteamSession.downloadId, SteamSession.downloadName,
         SteamSession.downloadDone, SteamSession.downloadTotal, SteamSession.libraryProgress,
         transfer?.bytesPerSecond ?: 0, transfer?.etaSeconds, transfer?.verifying ?: false,
+        qrUrl = SteamSession.qrUrl, authRemoteInteraction = SteamSession.authRemoteInteraction,
     )
 }
 

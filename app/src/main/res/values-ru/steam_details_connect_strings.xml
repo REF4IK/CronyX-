@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="steam_details_install_options">Параметры установки</string>
+    <string name="steam_details_options_pending">Примените выбранные версию, язык и DLC к установленной игре.</string>
+    <string name="steam_details_beta_password">Пароль доступа к бета-версии</string>
+    <string name="steam_details_unlock_beta">Открыть бета-версию: %1$s</string>
+    <string name="steam_details_unlock">Открыть доступ</string>
+    <string name="steam_details_beta_failed">Steam не открыл доступ к этой бета-версии. Проверьте пароль и соединение, затем повторите.</string>
+    <string name="steam_details_dlc_title">DLC и дополнительные материалы</string>
+    <string name="steam_details_dlc_selection">DLC: выбрано %1$d</string>
+    <string name="steam_details_dlc_hint">Выберите принадлежащие вам дополнения для следующей установки или обновления. Перед загрузкой лицензии Steam проверяются повторно. Для содержимого в составе основной игры отдельная загрузка может не требоваться. При снятии выбора ранее загруженные файлы остаются на диске.</string>
+    <string name="steam_details_dlc_connect">Подключите Steam для проверки владения и выбора DLC.</string>
+    <string name="steam_details_dlc_error">Не удалось подтвердить лицензии DLC. Обновите список для повторной проверки.</string>
+    <string name="steam_details_dlc_empty">Для этой игры дополнения не указаны.</string>
+    <string name="steam_details_dlc_owned">В библиотеке · лицензия подтверждена</string>
+    <string name="steam_details_dlc_not_owned">Не приобретено</string>
+    <string name="steam_details_dlc_unknown">Владение не подтверждено</string>
+    <string name="steam_details_retry_ownership">Повторить проверку владения</string>
+    <string name="steam_details_done">Готово</string>
+    <string name="steam_details_retry">Повторить</string>
+    <string name="steam_details_metadata_error">Не удалось обновить данные установки из Steam.</string>
+    <string name="steam_details_verify">Проверить файлы игры</string>
+    <string name="steam_details_update">Проверить обновления</string>
+    <string name="steam_details_workshop">Мастерская Steam</string>
+    <string name="steam_details_achievements">Достижения</string>
+    <string name="steam_details_all_achievements">Все достижения</string>
+    <string name="steam_details_pause_before_play">Приостановите активную загрузку Steam перед запуском или настройкой игры.</string>
+    <string name="steam_details_queue_install">Добавить установку в очередь</string>
+    <string name="steam_details_queued">В очереди</string>
+    <string name="steam_details_local_posts">Локальные записи на этом устройстве</string>
+    <string name="steam_details_save_local">Сохранить на устройстве</string>
+    <string name="steam_details_write_local_post">Добавить локальную запись</string>
+</resources>
