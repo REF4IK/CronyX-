@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_cover_title">Choose cover</string>
+    <string name="shortcut_cover_change">Change cover</string>
+    <string name="shortcut_cover_loading">Loading covers…</string>
+    <string name="shortcut_cover_empty">No covers found for this game.</string>
+    <string name="shortcut_cover_load_failed">Could not load covers. Check your connection and try again.</string>
+    <string name="shortcut_cover_partial">Alternative covers are unavailable.</string>
+    <string name="shortcut_cover_retry">Retry</string>
+    <string name="shortcut_cover_select_hint">Choose a cover and tap Apply.</string>
+    <string name="shortcut_cover_applying">Downloading cover…</string>
+    <string name="shortcut_cover_apply_failed">Could not save the cover. Try again.</string>
+    <string name="shortcut_cover_preview_failed">Preview unavailable</string>
+</resources>

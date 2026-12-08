@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_cover_title">Выбор обложки</string>
+    <string name="shortcut_cover_change">Сменить обложку</string>
+    <string name="shortcut_cover_loading">Загрузка обложек…</string>
+    <string name="shortcut_cover_empty">Обложки для этой игры не найдены.</string>
+    <string name="shortcut_cover_load_failed">Не удалось загрузить обложки. Проверьте подключение и повторите.</string>
+    <string name="shortcut_cover_partial">Альтернативные обложки недоступны.</string>
+    <string name="shortcut_cover_retry">Повторить</string>
+    <string name="shortcut_cover_select_hint">Выберите обложку и нажмите «Применить».</string>
+    <string name="shortcut_cover_applying">Загрузка обложки…</string>
+    <string name="shortcut_cover_apply_failed">Не удалось сохранить обложку. Попробуйте ещё раз.</string>
+    <string name="shortcut_cover_preview_failed">Нет предпросмотра</string>
+</resources>

@@ -13,7 +13,11 @@ import com.winlator.cmod.steamgrid.SteamGridGridsResponseDeserializer
 import com.winlator.cmod.steamgrid.SteamGridSearchResponse
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
 import retrofit2.Retrofit
+import retrofit2.awaitResponse
 import retrofit2.converter.gson.GsonConverterFactory
 import java.io.File
 import java.io.FileOutputStream
@@ -23,6 +27,16 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.UUID
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 
 object ShortcutCoverFetcher {
     private const val STEAMGRID_BASE_URL = "https://www.steamgriddb.com/api/v2/"
@@ -45,6 +59,26 @@ object ShortcutCoverFetcher {
     private val TITLE_CACHE = ConcurrentHashMap<String, ResolvedTitle>()
 
     private data class ResolvedTitle(val appId: Int?, val title: String, val stamp: Long)
+
+    enum class CoverSource { STEAM, STEAM_GRID_DB }
+
+    data class CoverOption(
+        val id: String,
+        val urls: List<String>,
+        val previewUrl: String,
+        val source: CoverSource,
+        val author: String? = null,
+    )
+
+    data class CoverCatalog(val covers: List<CoverOption>, val alternativesUnavailable: Boolean)
+
+    private val COVER_PICKER_HTTP by lazy {
+        COVER_ART_HTTP.newBuilder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .callTimeout(25, TimeUnit.SECONDS)
+            .build()
+    }
 
     private val STEAM_ASSET_HOSTS = arrayOf(
         "cdn.cloudflare.steamstatic.com",
@@ -163,6 +197,146 @@ object ShortcutCoverFetcher {
                 fetchSteamGridCoverArt(context, shortcut, landscape, title, null, onDone)
             }
         }
+    }
+
+    /** Uses the same verified game identity as automatic covers, without changing launch metadata. */
+    suspend fun findCoverOptions(context: Context, shortcut: Shortcut): CoverCatalog = withContext(Dispatchers.IO) {
+        val (knownAppId, title) = resolveIdentity(shortcut)
+        currentCoroutineContext().ensureActive()
+        val appId = knownAppId ?: SteamTitleResolver.findAppId(context, title)
+        currentCoroutineContext().ensureActive()
+        val covers = mutableListOf<CoverOption>()
+        if (appId != null && appId > 0) {
+            val urls = buildSteamCoverUrls(appId, landscape = false)
+                .filter { it.substringAfterLast('/').startsWith("library_600x900") }
+            covers += CoverOption(
+                id = "steam:$appId",
+                urls = urls,
+                previewUrl = urls.first { it.endsWith("/library_600x900.jpg") },
+                source = CoverSource.STEAM,
+            )
+        }
+        var unavailable = false
+        try {
+            val api = buildSteamGridApi(COVER_PICKER_HTTP)
+            val auth = "Bearer $STEAMGRID_API_KEY"
+            suspend fun grids(id: Int, steamId: Boolean): List<SteamGridGridsResponse.Grid> {
+                val call = if (steamId) {
+                    api.getAnimatedGridsBySteamAppId(auth, id, STEAMGRID_STYLES, "600x900", "static", null, "false", "false")
+                } else {
+                    api.getAnimatedGridsByGameId(auth, id, STEAMGRID_STYLES, "600x900", "static", null, "false", "false")
+                }
+                val response = call.awaitResponse()
+                if (response.code() == 404) return emptyList()
+                if (!response.isSuccessful || response.body()?.success != true) {
+                    throw IOException("Cover catalog HTTP ${response.code()}")
+                }
+                return response.body()?.data.orEmpty()
+            }
+            var alternatives = if (appId != null && appId > 0) grids(appId, steamId = true) else emptyList()
+            if (alternatives.isEmpty()) {
+                for (query in GameTitleMatcher.searchQueries(title).ifEmpty { listOf(title) }.take(3)) {
+                    val response = api.searchGame(auth, query).awaitResponse()
+                    if (response.code() == 404) continue
+                    if (!response.isSuccessful) throw IOException("Cover search HTTP ${response.code()}")
+                    val best = response.body()?.data.orEmpty()
+                        .filter { !it.name.isNullOrBlank() && it.id > 0 }
+                        .maxByOrNull { GameTitleMatcher.matchScore(title, it.name) }
+                    if (best == null || GameTitleMatcher.matchScore(title, best.name) < MATCH_THRESHOLD) continue
+                    alternatives = grids(best.id, steamId = false)
+                    if (alternatives.isNotEmpty()) break
+                }
+            }
+            covers += alternatives.filter { !it.url.isNullOrBlank() && !it.nsfw }
+                .distinctBy { it.url }
+                .map { grid ->
+                    CoverOption(
+                        id = "steamgriddb:${grid.id}",
+                        urls = listOf(grid.url),
+                        previewUrl = grid.thumb?.takeIf { it.isNotBlank() } ?: grid.url,
+                        source = CoverSource.STEAM_GRID_DB,
+                        author = grid.author?.name?.takeIf { it.isNotBlank() },
+                    )
+                }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("CoverArt", "Cover catalog unavailable for ${shortcut.name}", e)
+            unavailable = true
+        }
+        CoverCatalog(covers, unavailable)
+    }
+
+    /** Keeps the old cover until a complete, valid download and an atomic shortcut update succeed. */
+    suspend fun applyCoverOption(shortcut: Shortcut, option: CoverOption) = withContext(Dispatchers.IO) {
+        val directory = File(shortcut.container.rootDir, "app_data/cover_arts")
+        if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Cannot create cover directory")
+        var lastError: IOException? = null
+        for (url in option.urls) {
+            currentCoroutineContext().ensureActive()
+            val pending = File.createTempFile(".cover-download-", ".tmp", directory)
+            var selected: File? = null
+            var committed = false
+            try {
+                COVER_PICKER_HTTP.newCall(Request.Builder().url(url).build()).awaitCoverResponse().use { response ->
+                    if (!response.isSuccessful) throw IOException("Cover download HTTP ${response.code}")
+                    val body = response.body ?: throw IOException("Empty cover download")
+                    val maxBytes = 20L * 1024 * 1024
+                    if (body.contentLength() > maxBytes) throw IOException("Cover is too large")
+                    body.byteStream().use { input ->
+                        FileOutputStream(pending).use { output ->
+                            val buffer = ByteArray(16 * 1024)
+                            var total = 0L
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                if (total > maxBytes) throw IOException("Cover is too large")
+                                output.write(buffer, 0, count)
+                            }
+                            output.fd.sync()
+                        }
+                    }
+                }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(pending.absolutePath, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth.toLong() * bounds.outHeight > 32_000_000) {
+                    throw IOException("Invalid cover image")
+                }
+                val extension = when (bounds.outMimeType) {
+                    "image/jpeg" -> ".jpg"
+                    "image/png" -> ".png"
+                    "image/webp" -> ".webp"
+                    else -> throw IOException("Unsupported cover image")
+                }
+                selected = File(directory, "cmod-cover-${UUID.randomUUID()}$extension")
+                Files.move(pending.toPath(), selected.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                currentCoroutineContext().ensureActive()
+                ShortcutCoverStore.apply(shortcut.file, selected)
+                committed = true
+                return@withContext
+            } catch (e: IOException) {
+                lastError = e
+            } finally {
+                pending.delete()
+                if (!committed) selected?.delete()
+            }
+        }
+        throw lastError ?: IOException("No cover download URL")
+    }
+
+    private suspend fun Call.awaitCoverResponse(): Response = suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { cancel() }
+        enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                continuation.resumeWithException(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                continuation.resume(response) { _, cancelledResponse, _ -> cancelledResponse.close() }
+            }
+        })
     }
 
     /**
@@ -572,13 +746,13 @@ object ShortcutCoverFetcher {
         }
     }
 
-    private fun buildSteamGridApi(): SteamGridDBApi {
+    private fun buildSteamGridApi(client: OkHttpClient = DohOkHttp.get()): SteamGridDBApi {
         val gson = GsonBuilder()
             .registerTypeAdapter(SteamGridGridsResponse::class.java, SteamGridGridsResponseDeserializer())
             .create()
         return Retrofit.Builder()
             .baseUrl(STEAMGRID_BASE_URL)
-            .client(DohOkHttp.get())
+            .client(client)
             .addConverterFactory(GsonConverterFactory.create(gson))
             .build()
             .create(SteamGridDBApi::class.java)

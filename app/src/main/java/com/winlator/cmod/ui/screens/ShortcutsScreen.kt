@@ -27,6 +27,7 @@ import android.widget.MediaController
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
@@ -171,6 +172,7 @@ fun ShortcutsScreen(
     var communityConfigsShortcut by remember { mutableStateOf<Shortcut?>(null) }
     var showPropertiesFor by remember { mutableStateOf<Shortcut?>(null) }
     var shortcutForSteamInfo by remember { mutableStateOf<Shortcut?>(null) }
+    var shortcutForCoverPicker by remember { mutableStateOf<Shortcut?>(null) }
 
     LaunchedEffect(shortcutForSteamInfo) {
         onShowSteamInfo(shortcutForSteamInfo != null)
@@ -227,7 +229,8 @@ Column(modifier = Modifier.fillMaxSize()) {
                         shortcut = shortcut,
                         modifier = Modifier.animateItem(),
                         onClick = { runShortcut(ctx, shortcut) },
-                        onLongClick = { shortcutForSteamInfo = shortcut },
+                        onLongClick = { shortcutForCoverPicker = shortcut },
+                        onOpenDetails = { shortcutForSteamInfo = shortcut },
                     )
                 }
             }
@@ -243,7 +246,8 @@ Column(modifier = Modifier.fillMaxSize()) {
                         shortcut = shortcut,
                         modifier = Modifier.animateItem(),
                         onClick = { runShortcut(ctx, shortcut) },
-                        onLongClick = { shortcutForSteamInfo = shortcut },
+                        onLongClick = { shortcutForCoverPicker = shortcut },
+                        onOpenDetails = { shortcutForSteamInfo = shortcut },
                     )
                 }
             }
@@ -264,6 +268,14 @@ Column(modifier = Modifier.fillMaxSize()) {
         }
     }
     } // Column wrapper end
+
+    shortcutForCoverPicker?.let { shortcut ->
+        ShortcutCoverPickerDialog(
+            shortcut = shortcut,
+            onDismiss = { shortcutForCoverPicker = null; refreshKeyInternal++ },
+            onApplied = { shortcutForCoverPicker = null; refreshKeyInternal++ },
+        )
+    }
 
     // Диалог выбора контейнера для клонирования
     shortcutForClone?.let { s ->
@@ -604,12 +616,14 @@ private fun GameInfoDialog(info: GameInfo, shortcut: Shortcut, onDismiss: () -> 
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ShortcutCard(
     shortcut: Shortcut,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onOpenDetails: () -> Unit,
 ) {
     val context = LocalContext.current
     var coverFile by remember(shortcut) { mutableStateOf<File?>(null) }
@@ -642,7 +656,11 @@ private fun ShortcutCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 4.dp)
-            .clickable(onClick = onClick),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onLongClickLabel = stringResource(R.string.shortcut_cover_change),
+            ),
         shape = RoundedCornerShape(GlassTokens.CardRadius),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
@@ -726,8 +744,8 @@ private fun ShortcutCard(
                 }
             }
             // Кнопка ⋮
-            IconButton(onClick = onLongClick, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Filled.MoreVert, contentDescription = null)
+            IconButton(onClick = onOpenDetails, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more_menu))
             }
         }
     }
@@ -737,12 +755,14 @@ private fun ShortcutCard(
 }
 
 // ---- Карточка как в старом ShortcutsFragment (grid_item.xml) — большая ----
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ShortcutLargeCard(
     shortcut: Shortcut,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onOpenDetails: () -> Unit,
 ) {
     val context = LocalContext.current
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
@@ -777,15 +797,17 @@ private fun ShortcutLargeCard(
     GlassSurface(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onLongClickLabel = stringResource(R.string.shortcut_cover_change),
+            ),
     ) {
-        // Текстового блока на плитке нет: название, чип версии и строка контейнера
-        // убирали у обложки ~71dp. Вся карточка — картинка, высота 222dp = 150dp
-        // обложки + 71dp отданного ей места, поэтому размер карточки не изменился.
+        // Портретная обложка Steam — 2:3; высота карточки зависит от её ширины.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(222.dp)
+                .aspectRatio(2f / 3f)
                 .background(Color(0xFF101015)),
             contentAlignment = Alignment.Center,
         ) {
@@ -794,7 +816,7 @@ private fun ShortcutLargeCard(
                     model = coverFile,
                     contentDescription = shortcut.name,
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.Fit,
                 )
             } else if (icon != null) {
                 androidx.compose.foundation.Image(
@@ -819,12 +841,12 @@ private fun ShortcutLargeCard(
                     .size(34.dp)
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.45f))
-                    .clickable(onClick = onLongClick),
+                    .clickable(onClick = onOpenDetails),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.Filled.MoreVert,
-                    contentDescription = null,
+                    contentDescription = stringResource(R.string.more_menu),
                     tint = Color.White,
                     modifier = Modifier.size(18.dp),
                 )
