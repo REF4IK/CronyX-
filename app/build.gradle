@@ -23,6 +23,8 @@ android {
         versionCode 20
         versionName "7.1.4x-cmod"
 
+        buildConfigField "String", "CLOUDFLARE_WORKER_URL", "\"https://winlator-cmod-configs.zekaeeee180.workers.dev\""
+
         // External native build from Winlator
         externalNativeBuild {
             cmake {
@@ -84,6 +86,12 @@ android {
         }
         jniLibs {
             useLegacyPackaging = true
+        }
+    }
+
+    sourceSets {
+        main {
+            jniLibs.srcDirs += ['src/neuralscaleRuntime/jniLibs']
         }
     }
 
@@ -186,6 +194,7 @@ dependencies {
     implementation 'androidx.compose.material:material-icons-extended'
     implementation 'io.coil-kt:coil-compose:2.7.0'
     implementation 'io.coil-kt:coil-gif:2.7.0'
+    implementation 'dev.chrisbanes.haze:haze:1.2.2'
     implementation libs.activity.compose
     implementation libs.lifecycle.viewmodel.ktx
     implementation libs.lifecycle.viewmodel.compose
