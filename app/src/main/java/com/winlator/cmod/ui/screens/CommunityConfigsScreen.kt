@@ -213,6 +213,14 @@ fun CommunityConfigsScreen(onBack: () -> Unit = {}, contextShortcut: com.winlato
                                 put("box64Preset", s.optString("box64Preset"))
                                 put("fexcoreVersion", s.optString("fexcoreVersion"))
                                 put("fexcorePreset", s.optString("fexcorePreset"))
+                                put("cross86Version", s.optString("cross86Version"))
+                                if (s.has("cross86Preset")) {
+                                    val restored = com.winlator.cmod.cross86.Cross86PresetManager.importProfile(ctx, s.getString("cross86Preset"), s.optJSONObject("cross86PresetProfile"))
+                                    shortcut.putExtra("cross86Preset", restored)
+                                    shortcut.putExtra("cross86Config", s.optString("cross86Config", ""))
+                                } else if (s.has("cross86Config")) {
+                                    shortcut.putExtra("cross86Config", s.getString("cross86Config"))
+                                }
                                 put("emulator", s.optString("emulator"))
                                 put("screenSize", s.optString("screenSize").split(" ")[0])
                                 put("envVars", s.optString("envVars"))
@@ -850,6 +858,9 @@ private fun ConfigDetailDialog(
                                     val fex = if (cs.has("fexcoreVersion")) cs.optString("fexcoreVersion") else ""
                                     val fexp = if (cs.has("fexcorePreset")) cs.optString("fexcorePreset") else ""
                                     if (fex.isNotBlank() || fexp.isNotBlank()) row("FEX", listOfNotNull(fex.ifBlank { null }, fexp.ifBlank { null }).joinToString(" · "))
+                                    if (cs.optString("emulator").equals("cross86", ignoreCase = true)) {
+                                        row("Cross86", listOf(cs.optString("cross86Version"), cs.optString("cross86Preset")).filter { it.isNotBlank() }.joinToString(" · "))
+                                    }
                                     if (cs.has("envVars") && cs.optString("envVars").isNotBlank()) {
                                         val envStr = cs.optString("envVars")
                                         val clean = envStr.substringBefore(";").substringBefore(",").trim()

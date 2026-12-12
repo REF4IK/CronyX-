@@ -1,0 +1,12 @@
+[
+    {"name": "CROSS86_TSO_MODE", "values": ["Relaxed", "AcqRel", "Barriered"], "defaultValue": "AcqRel"},
+    {"name": "CROSS86_VECTOR_TSO_MODE", "values": ["Relaxed", "MatchTso"], "defaultValue": "MatchTso"},
+    {"name": "CROSS86_X87_PRECISION", "values": ["Extended", "Double"], "defaultValue": "Extended"},
+    {"name": "CROSS86_X87_EXCEPTIONS", "values": ["Ignore", "StatusOnly", "Precise"], "defaultValue": "Ignore"},
+    {"name": "CROSS86_REPRODUCE_IMUL_PARITY", "values": ["0", "1"], "toggleSwitch": true, "defaultValue": "0"},
+    {"name": "CROSS86_PRECISE_FAULTS", "values": ["0", "1"], "toggleSwitch": true, "defaultValue": "0"},
+    {"name": "CROSS86_SCALE_SMALL_TSC", "values": ["0", "1"], "toggleSwitch": true, "defaultValue": "1"},
+    {"name": "CROSS86_SHARED_CODE_CACHE", "values": ["0", "1"], "toggleSwitch": true, "defaultValue": "0"},
+    {"name": "CROSS86_BLOCK_INSTRUCTION_LIMIT", "values": [], "editText": true, "defaultValue": "640"},
+    {"name": "CROSS86_BLOCK_LIMIT", "values": [], "editText": true, "defaultValue": "96"}
+]

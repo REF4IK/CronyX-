@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cross86_preset">Предустановка Cross86</string>
+    <string name="cross86_maximum">Максимум</string>
+    <string name="cross86_limit_error">Введите число от 0 до 65535</string>
+    <string name="cross86_preset_exported">Предустановка Cross86 экспортирована в %1$s</string>
+    <string name="cross86_preset_export_failed">Не удалось экспортировать предустановку Cross86</string>
+    <string name="cross86_preset_imported">Предустановка Cross86 импортирована</string>
+    <string name="cross86_preset_import_failed">Не удалось импортировать предустановку Cross86</string>
+    <string name="cross86_env_var_help__tso_mode">Порядок памяти: Relaxed — быстро, возможна нестабильность; AcqRel — по умолчанию; Barriered — строгие барьеры, медленнее.</string>
+    <string name="cross86_env_var_help__vector_tso_mode">MatchTso упорядочивает и обращения SSE к памяти. Relaxed уменьшает затраты на упорядочивание.</string>
+    <string name="cross86_env_var_help__x87_precision">Extended сохраняет полную точность x87. Double использует 64-битные значения: быстрее, но менее точно.</string>
+    <string name="cross86_env_var_help__x87_exceptions">Ignore пропускает исключения x87. StatusOnly обновляет только флаги. Precise обеспечивает точную обработку, но работает медленнее.</string>
+    <string name="cross86_env_var_help__reproduce_imul_parity">Воспроизводит флаг чётности после IMUL; требуется некоторым программам.</string>
+    <string name="cross86_env_var_help__precise_faults">Сохраняет полное состояние процессора при сбоях. Может повысить совместимость ценой производительности.</string>
+    <string name="cross86_env_var_help__scale_small_tsc">Масштабирует медленный счётчик хоста до 1 ГГц и выше для гостевого TSC.</string>
+    <string name="cross86_env_var_help__shared_code_cache">Повторно использует переведённый код между процессами. Поддерживается только 64-битной DLL.</string>
+    <string name="cross86_env_var_help__block_instruction_limit">Инструкций в суперблоке: от 1 до 65535. Значение 0 выбирает 640.</string>
+    <string name="cross86_env_var_help__block_limit">Базовых блоков в суперблоке: от 1 до 65535. Значение 0 выбирает 96.</string>
+</resources>

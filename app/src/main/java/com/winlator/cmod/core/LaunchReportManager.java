@@ -177,6 +177,7 @@ public final class LaunchReportManager {
                 fields.put("fex.version", container.getFEXCoreVersion());
                 fields.put("box64.preset", extra(shortcut, "box64Preset", container.getBox64Preset()));
                 fields.put("fex.preset", extra(shortcut, "fexcorePreset", container.getFEXCorePreset()));
+                fields.put("cross86.preset", extra(shortcut, "cross86Preset", container.getCross86Preset()));
                 fields.put("cpu.affinity", extra(shortcut, "cpuList", container.getCPUList(true)));
                 fields.put("cpu.affinityWow64", extra(shortcut, "cpuListWoW64", container.getCPUListWoW64(true)));
                 fields.put("display.renderer", container.getDisplayRenderer());
@@ -311,7 +312,7 @@ public final class LaunchReportManager {
             String value = env.get(key);
             session.redactor.register(key, value);
             if (LaunchReportStore.Redactor.isSecretKey(key)) continue;
-            if (key.startsWith("BOX64_") || key.startsWith("BOX86_") || key.startsWith("FEX_") || key.startsWith("DXVK_")
+            if (key.startsWith("BOX64_") || key.startsWith("BOX86_") || key.startsWith("FEX_") || key.startsWith("CROSS86_") || key.startsWith("DXVK_")
                     || key.startsWith("VKD3D_") || key.startsWith("MESA_") || key.startsWith("GALLIUM_")
                     || key.equals("HODLL") || key.equals("HODLL64") || key.equals("WINEDEBUG") || key.equals("WINEDLLOVERRIDES")
                     || key.equals("WINEESYNC") || key.equals("WINEFSYNC") || key.equals("PULSE_LATENCY_MSEC")) {

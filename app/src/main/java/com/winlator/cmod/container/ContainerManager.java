@@ -193,6 +193,10 @@ public class ContainerManager {
         dstContainer.setWoW64Mode(srcContainer.isWoW64Mode());
         dstContainer.setStartupSelection(srcContainer.getStartupSelection());
         dstContainer.setBox64Preset(srcContainer.getBox64Preset());
+        dstContainer.setCross86Version(srcContainer.getCross86Version());
+        dstContainer.setCross86Preset(srcContainer.getCross86Preset());
+        dstContainer.setCross86Config(srcContainer.getCross86Config());
+        if ("cross86".equalsIgnoreCase(srcContainer.getEmulator())) dstContainer.setEmulator("cross86");
         dstContainer.setDesktopTheme(srcContainer.getDesktopTheme());
         dstContainer.setRcfileId(srcContainer.getRCFileId());
         dstContainer.setWineVersion(srcContainer.getWineVersion());

@@ -35,6 +35,7 @@ import com.winlator.cmod.core.EnvVars
 import com.winlator.cmod.core.FileUtils
 import com.winlator.cmod.core.StringUtils
 import com.winlator.cmod.fexcore.FEXCorePresetManager
+import com.winlator.cmod.cross86.Cross86PresetManager
 import org.json.JSONArray
 import java.util.Locale
 
@@ -52,10 +53,12 @@ fun EditPresetDialog(
     prefix: String,
     presetId: String?,
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit
+    onConfirm: () -> Unit,
+    onPresetSaved: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val isBox64 = prefix == "box64"
+    val isCross86 = prefix == "cross86"
 
     // Is it a readonly preset?
     val readonly = remember(prefix, presetId) {
@@ -63,6 +66,9 @@ fun EditPresetDialog(
         else {
             if (isBox64) {
                 val p = Box86_64PresetManager.getPreset(prefix, context, presetId)
+                p != null && !p.isCustom
+            } else if (isCross86) {
+                val p = Cross86PresetManager.getPreset(context, presetId)
                 p != null && !p.isCustom
             } else {
                 val p = FEXCorePresetManager.getPreset(context, presetId)
@@ -107,6 +113,8 @@ fun EditPresetDialog(
         if (presetId != null) {
             if (isBox64) {
                 Box86_64PresetManager.getEnvVars(prefix, context, presetId)
+            } else if (isCross86) {
+                Cross86PresetManager.getEnvVars(context, presetId)
             } else {
                 FEXCorePresetManager.getEnvVars(context, presetId)
             }
@@ -118,12 +126,16 @@ fun EditPresetDialog(
         val defaultName = if (presetId != null) {
             if (isBox64) {
                 Box86_64PresetManager.getPreset(prefix, context, presetId)?.name ?: ""
+            } else if (isCross86) {
+                Cross86PresetManager.getPreset(context, presetId)?.name ?: ""
             } else {
                 FEXCorePresetManager.getPreset(context, presetId)?.name ?: ""
             }
         } else {
             val nextId = if (isBox64) {
                 Box86_64PresetManager.getNextPresetId(context, prefix)
+            } else if (isCross86) {
+                Cross86PresetManager.getNextPresetId(context)
             } else {
                 FEXCorePresetManager.getNextPresetId(context)
             }
@@ -143,6 +155,10 @@ fun EditPresetDialog(
     }
 
     var helpDialogText by remember { mutableStateOf<String?>(null) }
+    val validCross86Limits = !isCross86 || listOf("CROSS86_BLOCK_INSTRUCTION_LIMIT", "CROSS86_BLOCK_LIMIT").all {
+        val value = currentValues[it] ?: ""
+        value.matches(Regex("[0-9]{1,5}")) && value.toIntOrNull() in 0..65535
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -167,7 +183,11 @@ fun EditPresetDialog(
             ) {
                 // Header
                 Text(
-                    text = StringUtils.getString(context, "${prefix}_preset") ?: if (isBox64) "Box64 Preset" else "FEXCore Preset",
+                    text = StringUtils.getString(context, "${prefix}_preset") ?: when {
+                        isBox64 -> "Box64 Preset"
+                        isCross86 -> "Cross86 Preset"
+                        else -> "FEXCore Preset"
+                    },
                     style = MaterialTheme.typography.headlineMedium.copy(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -218,7 +238,7 @@ fun EditPresetDialog(
                             val currentValue = currentValues[variable.name] ?: variable.defaultValue
                             val helpText = remember(variable.name) {
                                 val suffix = variable.name.replace(prefix.uppercase(Locale.ENGLISH) + "_", "").lowercase(Locale.ENGLISH)
-                                StringUtils.getString(context, "box86_64_env_var_help__$suffix")
+                                StringUtils.getString(context, if (isCross86) "cross86_env_var_help__$suffix" else "box86_64_env_var_help__$suffix")
                             }
 
                             Card(
@@ -285,11 +305,19 @@ fun EditPresetDialog(
                                             }
                                         }
                                         variable.editText -> {
+                                            val cross86Limit = isCross86 && variable.name in listOf("CROSS86_BLOCK_INSTRUCTION_LIMIT", "CROSS86_BLOCK_LIMIT")
+                                            val invalidLimit = cross86Limit && !(currentValue.matches(Regex("[0-9]{1,5}")) && currentValue.toIntOrNull() in 0..65535)
                                             OutlinedTextField(
                                                 value = currentValue,
-                                                onValueChange = { currentValues[variable.name] = it },
+                                                onValueChange = { input ->
+                                                    if (!cross86Limit || (input.length <= 5 && input.all { it in '0'..'9' })) {
+                                                        currentValues[variable.name] = input
+                                                    }
+                                                },
                                                 singleLine = true,
                                                 enabled = !readonly,
+                                                isError = invalidLimit,
+                                                supportingText = if (invalidLimit) ({ Text(stringResource(R.string.cross86_limit_error)) }) else null,
                                                 modifier = Modifier.fillMaxWidth(),
                                                 textStyle = MaterialTheme.typography.bodyMedium
                                             ,
@@ -359,13 +387,16 @@ fun EditPresetDialog(
                                 }
                                 if (isBox64) {
                                     Box86_64PresetManager.editPreset(prefix, context, presetId, finalName, envVarsResult)
+                                } else if (isCross86) {
+                                    val savedId = Cross86PresetManager.editPreset(context, presetId, finalName, envVarsResult)
+                                    onPresetSaved?.invoke(savedId)
                                 } else {
                                     FEXCorePresetManager.editPreset(context, presetId, finalName, envVarsResult)
                                 }
                                 onConfirm()
                             }
                         },
-                        enabled = !readonly && nameState.trim().isNotEmpty(),
+                        enabled = !readonly && nameState.trim().isNotEmpty() && validCross86Limits,
                     ) {
                         Text(stringResource(R.string.ok))
                     }

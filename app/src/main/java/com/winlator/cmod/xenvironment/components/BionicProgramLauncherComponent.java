@@ -21,6 +21,7 @@ import com.winlator.cmod.contents.ContentProfile;
 import com.winlator.cmod.contents.ContentsManager;
 import com.winlator.cmod.core.Callback;
 import com.winlator.cmod.core.Cross86WineRegistry;
+import com.winlator.cmod.cross86.Cross86PresetManager;
 import com.winlator.cmod.core.DefaultVersion;
 import com.winlator.cmod.core.EnvVars;
 import com.winlator.cmod.core.FileUtils;
@@ -467,6 +468,15 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         addBox64EnvVars(envVars, enableBox86_64Logs);
 
         envVars.putAll(FEXCorePresetManager.getEnvVars(context, fexcorePreset));
+
+        String effectiveEmulator = shortcut != null
+                ? shortcut.getExtra("emulator", container.getEmulator()) : container.getEmulator();
+        String cross86Preset = shortcut != null
+                ? shortcut.getExtra("cross86Preset", container.getCross86Preset()) : container.getCross86Preset();
+        String cross86Config = shortcut != null
+                ? shortcut.getExtra("cross86Config", cross86Preset.equals(container.getCross86Preset())
+                    ? container.getCross86Config() : "") : container.getCross86Config();
+        Cross86PresetManager.applyTo(context, envVars, wineInfo.isArm64EC(), effectiveEmulator, cross86Preset, cross86Config);
 
         // Mali profile: Adreno/Mesa defaults are pointless there; kbase also needs MMAP32 off and
         // the wrapper's opconst-comp patch disabled (driver bug on several Mali builds).

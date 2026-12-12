@@ -65,6 +65,8 @@ import com.winlator.cmod.core.WineInfo
 import com.winlator.cmod.core.WineRegistryEditor
 import com.winlator.cmod.core.WineThemeManager
 import com.winlator.cmod.fexcore.FEXCorePreset
+import com.winlator.cmod.cross86.Cross86Preset
+import com.winlator.cmod.cross86.Cross86PresetManager
 import com.winlator.cmod.fexcore.FEXCorePresetManager
 import com.winlator.cmod.winhandler.WinHandler
 import com.winlator.cmod.runtime.display.wayland.WineWaylandSupport
@@ -222,6 +224,10 @@ fun ContainerEditScreen(
     var rcfileId by remember { mutableStateOf(container?.getRCFileId() ?: 0) }
     var fexcoreVersion by remember { mutableStateOf(container?.getFEXCoreVersion() ?: DefaultVersion.FEXCORE) }
     var cross86Version by remember { mutableStateOf(container?.getCross86Version() ?: DefaultVersion.CROSS86) }
+    var cross86Preset by remember {
+        mutableStateOf(Cross86PresetManager.migratePreset(ctx, container?.getCross86Preset() ?: Cross86Preset.STABILITY, container?.getCross86Config() ?: ""))
+    }
+    var cross86Config by remember { mutableStateOf("") }
     var fexcorePreset by remember { mutableStateOf(container?.getFEXCorePreset() ?: FEXCorePreset.INTERMEDIATE) }
     var startupSelection by remember { mutableStateOf((container?.startupSelection ?: Container.STARTUP_SELECTION_ESSENTIAL).toInt()) }
     var wow64Mode by remember { mutableStateOf(container?.isWoW64Mode ?: true) }
@@ -313,6 +319,8 @@ fun ContainerEditScreen(
     var activeFexcorePresetEditId by remember { mutableStateOf<String?>(null) }
     var showBox64PresetDialog by remember { mutableStateOf(false) }
     var showFexcorePresetDialog by remember { mutableStateOf(false) }
+    var activeCross86PresetEditId by remember { mutableStateOf<String?>(null) }
+    var showCross86PresetDialog by remember { mutableStateOf(false) }
 
     // Списки доступных версий (из ресурсов, fallback — массивы по умолчанию)
     val graphicsDriverVersions = remember { ctx.resources.getStringArray(R.array.wrapper_graphics_driver_version_entries).toList() }
@@ -360,6 +368,23 @@ fun ContainerEditScreen(
         }
     }
 
+    val importCross86PresetLauncher = rememberLauncherForActivityResult<Array<String>, Uri?>(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                ctx.contentResolver.openInputStream(uri)?.use { input ->
+                    cross86Preset = Cross86PresetManager.importPreset(ctx, input)
+                    cross86Config = ""
+                    presetsRefreshKey++
+                    AppUtils.showToast(ctx, R.string.cross86_preset_imported)
+                }
+            } catch (e: Exception) {
+                AppUtils.showToast(ctx, R.string.cross86_preset_import_failed)
+            }
+        }
+    }
+
     var showProfilePreviewDialog by remember { mutableStateOf<JSONObject?>(null) }
     var previewText by remember { mutableStateOf("") }
 
@@ -369,6 +394,7 @@ fun ContainerEditScreen(
         if (uri != null) {
             try {
                 val profileJson = buildContainerProfileJsonCompose(
+                    ctx = ctx,
                     name = name,
                     screenSize = if (isCustomScreen) "${customScreenWidth}x${customScreenHeight}" else (screenSize.split(" ").firstOrNull() ?: screenSize),
                     envVars = envVars,
@@ -393,6 +419,7 @@ fun ContainerEditScreen(
                     box64Preset = box64Preset,
                     fexcoreVersion = fexcoreVersion,
                     cross86Version = cross86Version,
+                    cross86Preset = cross86Preset, cross86Config = cross86Config,
                     fexcorePreset = fexcorePreset,
                     desktopTheme = desktopTheme,
                     rcfileId = rcfileId,
@@ -453,7 +480,7 @@ fun ContainerEditScreen(
                     lines.add("Box64: " + settings.optString("box64Version", "-") + " / " + settings.optString("box64Preset", "-"))
                     lines.add("FEXCore: " + settings.optString("fexcoreVersion", "-") + " / " + settings.optString("fexcorePreset", "-"))
                     if (settings.optString("emulator").equals("cross86", ignoreCase = true)) {
-                        lines.add("Cross86: " + settings.optString("cross86Version", DefaultVersion.CROSS86))
+                        lines.add("Cross86: " + settings.optString("cross86Version", DefaultVersion.CROSS86) + " / " + settings.optString("cross86Preset", Cross86Preset.STABILITY))
                     }
                     lines.add("Box64 preset config: " + (if (settings.has("box64PresetProfile")) ctx.getString(R.string.included) else ctx.getString(R.string.not_set)))
                     lines.add("FEXCore preset config: " + (if (settings.has("fexcorePresetProfile")) ctx.getString(R.string.included) else ctx.getString(R.string.not_set)))
@@ -539,6 +566,7 @@ fun ContainerEditScreen(
                                             startupSelection = startupSelection, box64Version = box64Version, box64Preset = box64Preset,
                                             fexcoreVersion = fexcoreVersion, fexcorePreset = fexcorePreset, desktopTheme = desktopTheme,
                                             cross86Version = cross86Version,
+                                            cross86Preset = cross86Preset, cross86Config = cross86Config,
                                             rcfileId = rcfileId, midiSoundFont = midiSoundFont, lcAll = lcAll,
                                             primaryController = primaryController, controllerMapping = controllerMapping,
                                             wineVersion = wineVersion, enableXInput = enableXInput, enableDInput = enableDInput,
@@ -861,6 +889,7 @@ fun ContainerEditScreen(
                     fexcoreVersions = fexcoreVersions,
                     cross86Version = cross86Version, onCross86VersionChange = { cross86Version = it },
                     cross86Versions = cross86Versions,
+                    cross86Preset = cross86Preset, onCross86PresetChange = { cross86Preset = it; cross86Config = "" },
                     fexcorePreset = fexcorePreset, onFexcorePresetChange = { fexcorePreset = it },
                     useUnixLibs = useUnixLibs, onUseUnixLibsChange = { useUnixLibs = it },
                     startupSelection = startupSelection, onStartupSelectionChange = { startupSelection = it },
@@ -927,6 +956,29 @@ fun ContainerEditScreen(
                     onFexcorePresetImport = {
                         importFexcorePresetLauncher.launch(arrayOf("*/*"))
                     },
+                    onCross86PresetAdd = {
+                        activeCross86PresetEditId = null
+                        showCross86PresetDialog = true
+                    },
+                    onCross86PresetEdit = {
+                        activeCross86PresetEditId = cross86Preset
+                        showCross86PresetDialog = true
+                    },
+                    onCross86PresetDuplicate = {
+                        cross86Preset = Cross86PresetManager.duplicatePreset(ctx, cross86Preset)
+                        cross86Config = ""
+                        presetsRefreshKey++
+                    },
+                    onCross86PresetRemove = {
+                        if (Cross86PresetManager.getPreset(ctx, cross86Preset)?.isCustom == true) {
+                            Cross86PresetManager.removePreset(ctx, cross86Preset)
+                            cross86Preset = Cross86Preset.STABILITY
+                            cross86Config = ""
+                            presetsRefreshKey++
+                        } else AppUtils.showToast(ctx, R.string.you_cannot_remove_this_preset)
+                    },
+                    onCross86PresetExport = { Cross86PresetManager.exportPreset(ctx, cross86Preset) },
+                    onCross86PresetImport = { importCross86PresetLauncher.launch(arrayOf("*/*")) },
                     onBox64VersionDownload = { showBox64Download = true },
                     onFexcoreVersionDownload = { showFexcoreDownload = true }
                 )
@@ -1026,6 +1078,19 @@ fun ContainerEditScreen(
         )
     }
 
+    if (showCross86PresetDialog) {
+        EditPresetDialog(
+            prefix = "cross86",
+            presetId = activeCross86PresetEditId,
+            onDismiss = { showCross86PresetDialog = false },
+            onConfirm = {
+                presetsRefreshKey++
+                showCross86PresetDialog = false
+            },
+            onPresetSaved = { cross86Preset = it; cross86Config = "" }
+        )
+    }
+
     if (showBox64Download) {
         // На arm64ec wine скачивается WOWBox64, а не обычный Box64
         val box64ContentType = if (isArm64EC) {
@@ -1118,6 +1183,16 @@ fun ContainerEditScreen(
                         if (settings.has("box64Preset")) box64Preset = settings.getString("box64Preset")
                         if (settings.has("fexcoreVersion")) fexcoreVersion = settings.getString("fexcoreVersion")
                         if (settings.has("cross86Version")) cross86Version = settings.getString("cross86Version")
+                        if (settings.has("cross86Preset")) {
+                            val restored = Cross86PresetManager.importProfile(ctx, settings.getString("cross86Preset"), settings.optJSONObject("cross86PresetProfile"))
+                            cross86Preset = Cross86PresetManager.migratePreset(ctx, restored, settings.optString("cross86Config", ""))
+                            cross86Config = ""
+                            presetsRefreshKey++
+                        } else if (settings.has("cross86Config")) {
+                            cross86Preset = Cross86PresetManager.migratePreset(ctx, cross86Preset, settings.getString("cross86Config"))
+                            cross86Config = ""
+                            presetsRefreshKey++
+                        }
                         if (settings.has("fexcorePreset")) fexcorePreset = settings.getString("fexcorePreset")
                         if (settings.has("desktopTheme")) desktopTheme = settings.getString("desktopTheme")
                         if (settings.has("rcfileId")) rcfileId = settings.getInt("rcfileId")
@@ -1561,6 +1636,7 @@ private fun saveContainer(
     startupSelection: Int, box64Version: String, box64Preset: String,
     fexcoreVersion: String, fexcorePreset: String, desktopTheme: String,
     cross86Version: String,
+    cross86Preset: String, cross86Config: String,
     rcfileId: Int, midiSoundFont: String, lcAll: String,
     primaryController: Int, controllerMapping: String, wineVersion: String,
     enableXInput: Boolean, enableDInput: Boolean, dinputMapperType: Int,
@@ -1625,6 +1701,8 @@ private fun saveContainer(
         container.box64Preset = box64Preset
         container.setFEXCoreVersion(fexcoreVersion)
         container.setCross86Version(cross86Version)
+        container.setCross86Preset(cross86Preset)
+        container.setCross86Config(cross86Config)
         container.setFEXCorePreset(fexcorePreset)
         container.desktopTheme = desktopTheme
         container.setRcfileId(rcfileId)
@@ -1666,6 +1744,8 @@ private fun saveContainer(
             data.put("box64Preset", box64Preset)
             data.put("fexcoreVersion", fexcoreVersion)
             data.put("cross86Version", cross86Version)
+            data.put("cross86Preset", cross86Preset)
+            data.put("cross86Config", cross86Config)
             data.put("fexcorePreset", fexcorePreset)
             data.put("desktopTheme", desktopTheme)
             data.put("rcfileId", rcfileId)
@@ -1726,6 +1806,7 @@ private fun saveWineRegistryKeys(
 }
 
 private fun buildContainerProfileJsonCompose(
+    ctx: Context,
     name: String, screenSize: String, envVars: String,
     graphicsDriver: String, graphicsDriverConfig: String,
     dxwrapper: String, ddrawrapper: String, dxwrapperConfig: String,
@@ -1737,6 +1818,7 @@ private fun buildContainerProfileJsonCompose(
     startupSelection: Int, box64Version: String, box64Preset: String,
     fexcoreVersion: String, fexcorePreset: String, desktopTheme: String,
     cross86Version: String,
+    cross86Preset: String, cross86Config: String,
     rcfileId: Int, midiSoundFont: String, lcAll: String,
     primaryController: Int, controllerMapping: String,
     enableXInput: Boolean, enableDInput: Boolean, dinputMapperType: Int,
@@ -1774,6 +1856,9 @@ private fun buildContainerProfileJsonCompose(
     settings.put("box64Preset", box64Preset)
     settings.put("fexcoreVersion", fexcoreVersion)
     settings.put("cross86Version", cross86Version)
+    settings.put("cross86Preset", cross86Preset)
+    Cross86PresetManager.exportProfile(ctx, cross86Preset)?.let { settings.put("cross86PresetProfile", it) }
+    settings.put("cross86Config", cross86Config)
     settings.put("fexcorePreset", fexcorePreset)
     settings.put("desktopTheme", desktopTheme)
     settings.put("rcfileId", rcfileId)

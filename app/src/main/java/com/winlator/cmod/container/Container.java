@@ -13,6 +13,7 @@ import com.winlator.cmod.core.KeyValueSet;
 import com.winlator.cmod.core.WineInfo;
 import com.winlator.cmod.core.WineThemeManager;
 import com.winlator.cmod.fexcore.FEXCorePreset;
+import com.winlator.cmod.cross86.Cross86Preset;
 import com.winlator.cmod.winhandler.WinHandler;
 import com.winlator.cmod.xenvironment.ImageFs;
 
@@ -111,6 +112,8 @@ public class Container {
     private String fexcoreVersion = DefaultVersion.FEXCORE;
     private String box64Version = DefaultVersion.BOX64;
     private String cross86Version = DefaultVersion.CROSS86;
+    private String cross86Preset = Cross86Preset.STABILITY;
+    private String cross86Config = "";
     private String emulator;
     private boolean isRelativeMouseMovement;
 
@@ -377,6 +380,14 @@ public class Container {
     public String getCross86Version() { return cross86Version; }
 
     public void setCross86Version(String version) { this.cross86Version = version; }
+
+    public String getCross86Preset() { return cross86Preset; }
+
+    public void setCross86Preset(String preset) { cross86Preset = Cross86Preset.normalize(preset); }
+
+    public String getCross86Config() { return cross86Config; }
+
+    public void setCross86Config(String config) { cross86Config = config == null ? "" : config; }
 
     public void setEmulator(String emulator) {
         this.emulator = emulator;
@@ -732,6 +743,8 @@ public class Container {
             data.put("fexcoreVersion", fexcoreVersion);
             data.put("fexcorePreset", fexcorePreset);
             data.put("cross86Version", cross86Version);
+            data.put("cross86Preset", cross86Preset);
+            data.put("cross86Config", cross86Config);
             data.put("desktopTheme", desktopTheme);
             data.put("extraData", extraData);
             data.put("rcfileId", rcfileId);
@@ -845,6 +858,12 @@ public class Container {
                     break;
                 case "cross86Version":
                     setCross86Version(data.getString(key));
+                    break;
+                case "cross86Preset":
+                    setCross86Preset(data.getString(key));
+                    break;
+                case "cross86Config":
+                    setCross86Config(data.getString(key));
                     break;
                 case "audioDriver" :
                     setAudioDriver(data.getString(key));

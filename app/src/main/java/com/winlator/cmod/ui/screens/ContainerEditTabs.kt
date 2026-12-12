@@ -61,6 +61,7 @@ import com.winlator.cmod.core.WineThemeManager
 import com.winlator.cmod.core.ImageUtils
 import com.winlator.cmod.core.AppUtils
 import com.winlator.cmod.fexcore.FEXCorePresetManager
+import com.winlator.cmod.cross86.Cross86PresetManager
 import com.winlator.cmod.winhandler.WinHandler
 import com.winlator.cmod.xserver.XKeycode
 import com.winlator.cmod.widget.EnvVarsView
@@ -950,6 +951,7 @@ fun AdvancedTab(
     fexcoreVersions: List<String>,
     cross86Version: String, onCross86VersionChange: (String) -> Unit,
     cross86Versions: List<String>,
+    cross86Preset: String, onCross86PresetChange: (String) -> Unit,
     fexcorePreset: String, onFexcorePresetChange: (String) -> Unit,
     useUnixLibs: Boolean, onUseUnixLibsChange: (Boolean) -> Unit,
     startupSelection: Int, onStartupSelectionChange: (Int) -> Unit,
@@ -976,6 +978,12 @@ fun AdvancedTab(
     onFexcorePresetRemove: () -> Unit,
     onFexcorePresetExport: () -> Unit,
     onFexcorePresetImport: () -> Unit,
+    onCross86PresetAdd: () -> Unit,
+    onCross86PresetEdit: () -> Unit,
+    onCross86PresetDuplicate: () -> Unit,
+    onCross86PresetRemove: () -> Unit,
+    onCross86PresetExport: () -> Unit,
+    onCross86PresetImport: () -> Unit,
     onBox64VersionDownload: () -> Unit,
     onFexcoreVersionDownload: () -> Unit,
 ) {
@@ -1077,6 +1085,26 @@ fun AdvancedTab(
                     selected = cross86Version,
                     onSelected = onCross86VersionChange,
                 )
+                val cross86Presets = remember(presetsRefreshKey) { Cross86PresetManager.getPresets(ctx) }
+                ContainerSpinnerRow(
+                    label = stringResource(R.string.preset),
+                    entries = cross86Presets.map { it.name },
+                    selected = cross86Presets.firstOrNull { it.id == cross86Preset }?.name ?: cross86Preset,
+                    onSelected = { name ->
+                        cross86Presets.firstOrNull { it.name == name }?.let { onCross86PresetChange(it.id) }
+                    },
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    IconButton(onClick = onCross86PresetAdd) { Icon(Icons.Filled.Add, stringResource(R.string.add)) }
+                    IconButton(onClick = onCross86PresetEdit) { Icon(Icons.Filled.Edit, stringResource(R.string.edit)) }
+                    IconButton(onClick = onCross86PresetDuplicate) { Icon(Icons.Filled.ContentCopy, stringResource(R.string.duplicate)) }
+                    IconButton(onClick = onCross86PresetRemove) { Icon(Icons.Filled.Delete, stringResource(R.string.remove), tint = MaterialTheme.colorScheme.error) }
+                    IconButton(onClick = onCross86PresetExport) { Icon(Icons.Filled.Publish, stringResource(R.string.export_container_profile)) }
+                    IconButton(onClick = onCross86PresetImport) { Icon(Icons.Filled.Download, stringResource(R.string.import_container_profile)) }
+                }
             }
         }
 

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cross86_preset">Cross86 Preset</string>
+    <string name="cross86_maximum">Maximum</string>
+    <string name="cross86_limit_error">Enter a number from 0 to 65535</string>
+    <string name="cross86_preset_exported">Cross86 preset exported to %1$s</string>
+    <string name="cross86_preset_export_failed">Failed to export Cross86 preset</string>
+    <string name="cross86_preset_imported">Cross86 preset imported</string>
+    <string name="cross86_preset_import_failed">Failed to import Cross86 preset</string>
+    <string name="cross86_env_var_help__tso_mode">Memory ordering: Relaxed is fastest but may be unstable; AcqRel is the default; Barriered uses stricter barriers and is slower.</string>
+    <string name="cross86_env_var_help__vector_tso_mode">MatchTso also orders SSE memory accesses. Relaxed reduces ordering overhead.</string>
+    <string name="cross86_env_var_help__x87_precision">Extended uses full x87 precision. Double uses 64-bit floating point values and may be faster but less accurate.</string>
+    <string name="cross86_env_var_help__x87_exceptions">Ignore skips x87 exceptions. StatusOnly updates exception flags. Precise delivers accurate exceptions and is slower.</string>
+    <string name="cross86_env_var_help__reproduce_imul_parity">Reproduce the parity flag after IMUL; needed by some programs.</string>
+    <string name="cross86_env_var_help__precise_faults">Keep the full CPU state when a fault occurs. May improve compatibility at a performance cost.</string>
+    <string name="cross86_env_var_help__scale_small_tsc">Scale a slow host counter to at least 1 GHz for the guest TSC.</string>
+    <string name="cross86_env_var_help__shared_code_cache">Reuse translated code between processes. Supported by the 64-bit DLL only.</string>
+    <string name="cross86_env_var_help__block_instruction_limit">Instructions per superblock, from 1 to 65535. Zero selects 640.</string>
+    <string name="cross86_env_var_help__block_limit">Basic blocks per superblock, from 1 to 65535. Zero selects 96.</string>
+</resources>

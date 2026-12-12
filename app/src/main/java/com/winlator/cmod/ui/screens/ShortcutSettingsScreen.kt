@@ -65,6 +65,8 @@ import com.winlator.cmod.core.DefaultVersion
 import com.winlator.cmod.box86_64.Box86_64Preset
 import com.winlator.cmod.box86_64.Box86_64PresetManager
 import com.winlator.cmod.fexcore.FEXCorePreset
+import com.winlator.cmod.cross86.Cross86Preset
+import com.winlator.cmod.cross86.Cross86PresetManager
 import com.winlator.cmod.fexcore.FEXCorePresetManager
 import com.winlator.cmod.core.gameconfig.GameConfigManager
 import com.winlator.cmod.core.gameconfig.CloudConfigRepo
@@ -364,6 +366,12 @@ fun ShortcutSettingsScreen(
     var box64Preset by remember { mutableStateOf(shortcut.getExtra("box64Preset", container.box64Preset)) }
     var fexcoreVersion by remember { mutableStateOf(shortcut.getExtra("fexcoreVersion", container.getFEXCoreVersion())) }
     var cross86Version by remember { mutableStateOf(shortcut.getExtra("cross86Version", container.getCross86Version())) }
+    var cross86Preset by remember {
+        val preset = shortcut.getExtra("cross86Preset", container.getCross86Preset())
+        val config = shortcut.getExtra("cross86Config", if (preset == container.getCross86Preset()) container.getCross86Config() else "")
+        mutableStateOf(Cross86PresetManager.migratePreset(ctx, preset, config))
+    }
+    var cross86Config by remember { mutableStateOf("") }
     val initialFexPreset = container.getFEXCorePreset()
     var fexcorePreset by remember { mutableStateOf(shortcut.getExtra("fexcorePreset", initialFexPreset)) }
     var rcfileId by remember { mutableStateOf(shortcut.getExtra("rcfileId", container.getRCFileId().toString())) }
@@ -398,6 +406,8 @@ fun ShortcutSettingsScreen(
     var activeFexcorePresetEditId by remember { mutableStateOf<String?>(null) }
     var showBox64PresetDialog by remember { mutableStateOf(false) }
     var showFexcorePresetDialog by remember { mutableStateOf(false) }
+    var activeCross86PresetEditId by remember { mutableStateOf<String?>(null) }
+    var showCross86PresetDialog by remember { mutableStateOf(false) }
 
     val dialogHelper = remember { ShortcutSettingsDialog(ctx, shortcut) }
     var versionRefreshTrigger by remember { mutableStateOf(0) }
@@ -502,6 +512,21 @@ fun ShortcutSettingsScreen(
         }
     }
 
+    val cross86ImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                ctx.contentResolver.openInputStream(uri)?.use { input ->
+                    cross86Preset = Cross86PresetManager.importPreset(ctx, input)
+                    cross86Config = ""
+                    presetsRefreshTrigger++
+                    AppUtils.showToast(ctx, R.string.cross86_preset_imported)
+                }
+            } catch (e: Exception) {
+                AppUtils.showToast(ctx, R.string.cross86_preset_import_failed)
+            }
+        }
+    }
+
     // Emulator enable/disable based on arm64EC
     LaunchedEffect(isArm64EC) {
         if (!isArm64EC) {
@@ -557,6 +582,9 @@ fun ShortcutSettingsScreen(
                                     settings.put("box64Preset", box64Preset)
                                     settings.put("fexcoreVersion", fexcoreVersion)
                                     settings.put("cross86Version", cross86Version)
+                                    settings.put("cross86Preset", cross86Preset)
+                                    Cross86PresetManager.exportProfile(ctx, cross86Preset)?.let { settings.put("cross86PresetProfile", it) }
+                                    settings.put("cross86Config", cross86Config)
                                     settings.put("fexcorePreset", fexcorePreset)
                                     settings.put("emulator", emulator.lowercase())
                                     settings.put("envVars", envVars)
@@ -565,6 +593,10 @@ fun ShortcutSettingsScreen(
                                     val result = bundler.buildBundle(settings, ctx.cacheDir)
 
                                     config.containerSettings = settings
+                                    // Cross86 settings above describe the current editor, including unsaved edits.
+                                    config.shortcutExtraData?.remove("cross86Preset")
+                                    config.shortcutExtraData?.remove("cross86Config")
+                                    config.shortcutExtraData?.remove("cross86PresetProfile")
                                     com.winlator.cmod.core.gameconfig.BundleRepoClient.uploadBundle(
                                         result.zipFile, config.toJson().toString(), config.gameName, publishDescription,
                                         config.device, config.gpu,
@@ -730,6 +762,10 @@ fun ShortcutSettingsScreen(
 
                                         shortcut.putExtra("fexcoreVersion", if (fexcoreVersion != container.getFEXCoreVersion()) fexcoreVersion else null)
                                         shortcut.putExtra("cross86Version", if (cross86Version != container.getCross86Version()) cross86Version else null)
+                                        val cross86Override = cross86Preset != container.getCross86Preset() || cross86Config != container.getCross86Config()
+                                        shortcut.putExtra("cross86Preset", if (cross86Override) cross86Preset else null)
+                                        shortcut.putExtra("cross86Config", if (cross86Override) cross86Config else null)
+                                        shortcut.putExtra("cross86PresetProfile", null)
                                         shortcut.putExtra("fexcorePreset", if (fexcorePreset != container.getFEXCorePreset()) fexcorePreset else null)
 
                                         val startupIdx = startupSelection.toIntOrNull() ?: 0
@@ -1045,7 +1081,7 @@ fun ShortcutSettingsScreen(
                             // На wine другой архитектуры переопределения эмулятора
                             // не действуют — сбрасываем на значения контейнера
                             val drop = if (archMismatch) setOf(
-                                "emulator", "fexcoreVersion", "fexcorePreset", "cross86Version",
+                                "emulator", "fexcoreVersion", "fexcorePreset", "cross86Version", "cross86Preset", "cross86Config",
                                 "useUnixLibs", "box64Version",
                             ) else null
                             val moved = shortcut.moveToContainer(target, drop, inheritContainer)
@@ -1356,6 +1392,47 @@ fun ShortcutSettingsScreen(
                                     selected = cross86Version,
                                     onSelected = { cross86Version = it }
                                 )
+                                val crossPresets = remember(presetsRefreshTrigger) { Cross86PresetManager.getPresets(ctx) }
+                                ContainerSpinnerRow(
+                                    label = stringResource(R.string.preset),
+                                    entries = crossPresets.map { it.name },
+                                    selected = crossPresets.firstOrNull { it.id == cross86Preset }?.name ?: cross86Preset,
+                                    onSelected = { name ->
+                                        crossPresets.firstOrNull { it.name == name }?.let { cross86Preset = it.id; cross86Config = "" }
+                                    }
+                                )
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    IconButton(onClick = {
+                                        activeCross86PresetEditId = null
+                                        showCross86PresetDialog = true
+                                    }) { Icon(Icons.Filled.Add, stringResource(R.string.add)) }
+                                    IconButton(onClick = {
+                                        activeCross86PresetEditId = cross86Preset
+                                        showCross86PresetDialog = true
+                                    }) { Icon(Icons.Filled.Edit, stringResource(R.string.edit)) }
+                                    IconButton(onClick = {
+                                        cross86Preset = Cross86PresetManager.duplicatePreset(ctx, cross86Preset)
+                                        cross86Config = ""
+                                        presetsRefreshTrigger++
+                                    }) { Icon(Icons.Filled.ContentCopy, stringResource(R.string.duplicate)) }
+                                    IconButton(onClick = {
+                                        if (Cross86PresetManager.getPreset(ctx, cross86Preset)?.isCustom == true) {
+                                            Cross86PresetManager.removePreset(ctx, cross86Preset)
+                                            cross86Preset = Cross86Preset.STABILITY
+                                            cross86Config = ""
+                                            presetsRefreshTrigger++
+                                        } else AppUtils.showToast(ctx, R.string.you_cannot_remove_this_preset)
+                                    }) { Icon(Icons.Filled.Delete, stringResource(R.string.remove), tint = MaterialTheme.colorScheme.error) }
+                                    IconButton(onClick = { Cross86PresetManager.exportPreset(ctx, cross86Preset) }) {
+                                        Icon(Icons.Filled.IosShare, stringResource(R.string.export_container_profile))
+                                    }
+                                    IconButton(onClick = { cross86ImportLauncher.launch("*/*") }) {
+                                        Icon(Icons.Filled.FileOpen, stringResource(R.string.import_container_profile))
+                                    }
+                                }
                             }
                         }
 
@@ -1606,6 +1683,19 @@ fun ShortcutSettingsScreen(
                 presetsRefreshTrigger++
                 showFexcorePresetDialog = false
             }
+        )
+    }
+
+    if (showCross86PresetDialog) {
+        EditPresetDialog(
+            prefix = "cross86",
+            presetId = activeCross86PresetEditId,
+            onDismiss = { showCross86PresetDialog = false },
+            onConfirm = {
+                presetsRefreshTrigger++
+                showCross86PresetDialog = false
+            },
+            onPresetSaved = { cross86Preset = it; cross86Config = "" }
         )
     }
 
