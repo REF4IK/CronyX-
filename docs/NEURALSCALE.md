@@ -89,7 +89,7 @@ python tools/verify_neuralscale.py --compare-upstream
 Проверка содержимого готового APK:
 
 ```powershell
-python tools/verify_neuralscale_apk.py "D:\procect vscode\sdkkkk\build-win\outputs\apk\debug\app-debug.apk"
+python tools/verify_neuralscale_apk.py "app\build-win\outputs\apk\debug\app-debug.apk"
 ```
 
 Эта проверка подтверждает упаковку ресурсов, архитектуру библиотек и наличие
