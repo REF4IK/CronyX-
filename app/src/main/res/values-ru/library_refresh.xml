@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="container_characteristics">Характеристики</string>
+    <string name="container_characteristics_expanded">Раскрыты</string>
+    <string name="container_characteristics_collapsed">Свёрнуты</string>
+    <string name="container_wine_summary">Wine %1$s</string>
+    <string name="container_size">Размер контейнера</string>
+    <string name="shortcut_launch">Запустить %1$s</string>
+    <string name="shortcut_menu">Меню игры %1$s</string>
+    <string name="shortcuts_show_list">Показать списком</string>
+    <string name="shortcuts_show_grid">Показать сеткой</string>
+    <string name="shortcut_playtime_minutes">%1$d мин</string>
+    <string name="shortcut_playtime_hours_minutes">%1$d ч %2$d мин</string>
+</resources>

@@ -1,7 +1,12 @@
 package com.winlator.cmod.ui.screens
 
-import com.winlator.cmod.ui.components.glassTitleColor
-
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -26,6 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -33,13 +39,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
@@ -295,7 +307,7 @@ private fun computeContainerChips(
     val isCross = (container.emulator ?: "").lowercase().contains("cross")
     return ContainerCardInfo(
         signature = signature,
-        wineText = "${wineInfo.version} ${wineInfo.arch ?: ""}".trim(),
+        wineText = "${wineInfo.fullVersion()} ${wineInfo.arch ?: ""}".trim(),
         dxvkText = dxvkText,
         turnipText = turnipText,
         emulatorLabel = if (isCross) "Cross86" else if (isFex) "FEX" else "Box64",
@@ -327,6 +339,16 @@ fun ContainerCard(
 ) {
     val ctx = LocalContext.current
     var menuOpen by remember { mutableStateOf(false) }
+    var characteristicsExpanded by rememberSaveable(container.id) { mutableStateOf(false) }
+    val characteristicsRotation by animateFloatAsState(
+        targetValue = if (characteristicsExpanded) 180f else 0f,
+        animationSpec = tween(180),
+        label = "containerCharacteristicsChevron",
+    )
+    val characteristicsState = stringResource(
+        if (characteristicsExpanded) R.string.container_characteristics_expanded
+        else R.string.container_characteristics_collapsed,
+    )
     // Инициализация из кеша: при возврате на экран данные показываются сразу.
     var chips by remember(container.id) {
         mutableStateOf(containerCardInfoCache[container.id] ?: ContainerCardInfo())
@@ -385,7 +407,7 @@ fun ContainerCard(
                 .fillMaxWidth()
                 .padding(16.dp),
         ) {
-            // Шапка: аватар, имя + размер, кебаб.
+            // Версия Wine остаётся видна, остальные параметры раскрываются ниже.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
@@ -410,13 +432,17 @@ fun ContainerCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (sizeText.isNotEmpty()) {
-                        Text(text = sizeText, fontSize = 13.sp, color = glassDescColor())
-                    }
+                    Text(
+                        text = stringResource(R.string.container_wine_summary, chips.wineText),
+                        fontSize = 13.sp,
+                        color = glassDescColor(),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 // Анкор для меню — кнопка ⋮; меню выпадает справа, прижато к правому краю экрана
                 Box {
-                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(40.dp)) {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
                         Icon(
                             imageVector = Icons.Filled.MoreVert,
                             contentDescription = stringResource(R.string.options),
@@ -496,20 +522,62 @@ fun ContainerCard(
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
-
-            // Чипы версий 2×2: Wine / DXVK / Turnip / Box64 (или FEX).
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ContainerInfoChip("Wine", chips.wineText, Modifier.weight(1f))
-                ContainerInfoChip("DXVK", chips.dxvkText, Modifier.weight(1f))
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .semantics { stateDescription = characteristicsState }
+                    .clickable(role = Role.Button) {
+                        characteristicsExpanded = !characteristicsExpanded
+                    }
+                    .padding(horizontal = 2.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.container_characteristics),
+                    fontSize = 13.sp,
+                    color = glassDescColor(),
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Icons.Filled.ExpandMore,
+                    contentDescription = null,
+                    tint = glassDescColor(),
+                    modifier = Modifier.size(20.dp).rotate(characteristicsRotation),
+                )
             }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ContainerInfoChip("Turnip", chips.turnipText, Modifier.weight(1f))
-                ContainerInfoChip(chips.emulatorLabel, chips.emulatorText, Modifier.weight(1f))
-            }
 
-            Spacer(Modifier.height(14.dp))
+            AnimatedVisibility(
+                visible = characteristicsExpanded,
+                enter = expandVertically(tween(180), expandFrom = Alignment.Top) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(180), shrinkTowards = Alignment.Top) + fadeOut(tween(180)),
+            ) {
+                Column(
+                    modifier = Modifier.padding(top = 2.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ContainerInfoChip("DXVK", chips.dxvkText, Modifier.weight(1f))
+                        ContainerInfoChip("Turnip", chips.turnipText, Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ContainerInfoChip(chips.emulatorLabel, chips.emulatorText, Modifier.weight(1f))
+                        ContainerInfoChip(
+                            stringResource(R.string.screen_size),
+                            (container.screenSize ?: Container.DEFAULT_SCREEN_SIZE).replace("x", " × "),
+                            Modifier.weight(1f),
+                        )
+                    }
+                    ContainerInfoChip(
+                        stringResource(R.string.container_size),
+                        sizeText.ifEmpty { "…" },
+                        Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
 
             // Запуск + настройки контейнера (шестерёнка открывает редактор).
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

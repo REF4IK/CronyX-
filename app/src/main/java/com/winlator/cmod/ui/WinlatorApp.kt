@@ -146,7 +146,7 @@ fun WinlatorApp(
     }
     var showContainerImportInfo by remember { mutableStateOf(false) }
     var showImportGame by remember { mutableStateOf(false) }
-    var isShortcutsGridView by remember { mutableStateOf(true) }
+    var isShortcutsGridView by rememberSaveable { mutableStateOf(true) }
     var showShortcutSettings by remember { mutableStateOf(false) }
     var shortcutSettingsShortcut by remember { mutableStateOf<Shortcut?>(null) }
     var fileManagerContainerId by remember { mutableStateOf(-1) }
@@ -355,8 +355,11 @@ fun WinlatorApp(
                                     }
                                     IconButton(onClick = { isShortcutsGridView = !isShortcutsGridView }) {
                                         Icon(
-                                            if (isShortcutsGridView) Icons.Filled.GridOn else Icons.Filled.List,
-                                            contentDescription = "Toggle view",
+                                            if (isShortcutsGridView) Icons.Filled.List else Icons.Filled.GridOn,
+                                            contentDescription = stringResource(
+                                                if (isShortcutsGridView) R.string.shortcuts_show_list
+                                                else R.string.shortcuts_show_grid,
+                                            ),
                                         )
                                     }
                                 }

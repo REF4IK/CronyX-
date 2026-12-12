@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="container_characteristics">Characteristics</string>
+    <string name="container_characteristics_expanded">Expanded</string>
+    <string name="container_characteristics_collapsed">Collapsed</string>
+    <string name="container_wine_summary">Wine %1$s</string>
+    <string name="container_size">Container size</string>
+    <string name="shortcut_launch">Launch %1$s</string>
+    <string name="shortcut_menu">Menu for %1$s</string>
+    <string name="shortcuts_show_list">Show as a list</string>
+    <string name="shortcuts_show_grid">Show as a grid</string>
+    <string name="shortcut_playtime_minutes">%1$d min</string>
+    <string name="shortcut_playtime_hours_minutes">%1$d h %2$d min</string>
+</resources>

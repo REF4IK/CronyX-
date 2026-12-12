@@ -1,12 +1,11 @@
 package com.winlator.cmod.ui.screens
 
-import com.winlator.cmod.ui.components.GlassSurface
-
 import com.winlator.cmod.ui.components.glassBadgeFill
 import com.winlator.cmod.ui.components.GlassSolidPill
 import androidx.compose.foundation.shape.CircleShape
 import com.winlator.cmod.ui.components.GlassChip
 import com.winlator.cmod.ui.components.GlassSurface
+import com.winlator.cmod.ui.components.GlassBottomNavClearance
 import com.winlator.cmod.ui.components.GlassTokens
 import com.winlator.cmod.ui.components.glassCardBorder
 import com.winlator.cmod.ui.components.glassCardFill
@@ -72,6 +71,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
@@ -132,7 +132,7 @@ private fun rememberCachedSteamImage(url: String, fallbackUrl: String? = null): 
 
 /**
  * Compose-версия ShortcutsFragment.
- * Список шорткатов в grid-режиме, FAB для импорта, диалог выбора контейнера.
+ * Сетка обложек и компактный список с импортом и действиями ярлыка.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -195,26 +195,8 @@ fun ShortcutsScreen(
     } else {
 Column(modifier = Modifier.fillMaxSize()) {
     Box(modifier = Modifier.fillMaxSize().weight(1f)) {
-        if (shortcuts.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        Icons.Filled.VideogameAsset,
-                        contentDescription = null,
-                        modifier = Modifier.size(64.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        stringResource(R.string.no_shortcuts),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+        if (isGridView && shortcuts.isEmpty()) {
+            ShortcutsEmptyState(Modifier.fillMaxSize())
         } else if (isGridView) {
             // Grid view — большие карточки
             LazyVerticalGrid(
@@ -235,32 +217,42 @@ Column(modifier = Modifier.fillMaxSize()) {
                 }
             }
         } else {
-            // List view — компактные карточки
-            LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 176.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+            BoxWithConstraints(
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(shortcuts) { shortcut ->
-                    ShortcutCard(
-                        shortcut = shortcut,
-                        modifier = Modifier.animateItem(),
-                        onClick = { runShortcut(ctx, shortcut) },
-                        onLongClick = { shortcutForCoverPicker = shortcut },
-                        onOpenDetails = { shortcutForSteamInfo = shortcut },
+                val listColumns = if (maxWidth >= 650.dp) 2 else 1
+                if (shortcuts.isEmpty()) {
+                    ShortcutsEmptyState(
+                        Modifier.fillMaxSize().padding(bottom = GlassBottomNavClearance + 8.dp),
                     )
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(listColumns),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 176.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(9.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(shortcuts, key = { it.file?.absolutePath ?: "${it.container.id}:${it.name}" }) { shortcut ->
+                            ShortcutCard(
+                                shortcut = shortcut,
+                                modifier = Modifier.animateItem(),
+                                onClick = { runShortcut(ctx, shortcut) },
+                                onLongClick = { shortcutForCoverPicker = shortcut },
+                                onOpenDetails = { shortcutForSteamInfo = shortcut },
+                            )
+                        }
+                    }
                 }
             }
         }
 
         FloatingActionButton(
             onClick = onImportGame,
-            // FAB без shape берёт shapes.large (26dp) — был квадратом
             shape = CircleShape,
             containerColor = MaterialTheme.colorScheme.primary,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                // Защита от среза системным баром/вырезом в ландшафте
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 98.dp),
         ) {
@@ -548,24 +540,16 @@ private fun rememberGameInfo(shortcut: Shortcut): GameInfo? {
 
 @Composable
 private fun rememberPlaytime(shortcut: Shortcut): String? {
-    return remember(shortcut) {
-        val prefs = MmkvPreferences("playtime_stats")
-        val totalMs = prefs.getLong("${shortcut.name}_playtime", 0)
-        val count = prefs.getInt("${shortcut.name}_play_count", 0)
-        if (totalMs <= 0 && count <= 0) {
-            null
-        } else {
-            val totalSeconds = totalMs / 1000
-            val days = totalSeconds / 86400
-            val hours = (totalSeconds % 86400) / 3600
-            val minutes = (totalSeconds % 3600) / 60
-            val timeStr = buildString {
-                if (days > 0) append("${days}д ")
-                if (hours > 0) append("${hours}ч ")
-                append("${minutes}м")
-            }
-            if (count > 0) "$timeStr · $count запусков" else timeStr
-        }
+    val totalMs = remember(shortcut) {
+        MmkvPreferences("playtime_stats").getLong("${shortcut.name}_playtime", 0)
+    }
+    if (totalMs <= 0) return null
+    val hours = totalMs / 3_600_000
+    val minutes = (totalMs / 60_000) % 60
+    return if (hours > 0) {
+        stringResource(R.string.shortcut_playtime_hours_minutes, hours, minutes)
+    } else {
+        stringResource(R.string.shortcut_playtime_minutes, minutes)
     }
 }
 
@@ -616,6 +600,30 @@ private fun GameInfoDialog(info: GameInfo, shortcut: Shortcut, onDismiss: () -> 
     )
 }
 
+@Composable
+private fun ShortcutsEmptyState(modifier: Modifier = Modifier) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier.padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                Icons.Filled.VideogameAsset,
+                contentDescription = null,
+                modifier = Modifier.size(64.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.no_shortcuts),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ShortcutCard(
@@ -650,18 +658,10 @@ private fun ShortcutCard(
             }
         }
     }
-    val gameInfo = rememberGameInfo(shortcut)
-    var showGameInfo by remember(shortcut) { mutableStateOf(false) }
+    val playtime = rememberPlaytime(shortcut)
     Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
-                onLongClickLabel = stringResource(R.string.shortcut_cover_change),
-            ),
-        shape = RoundedCornerShape(GlassTokens.CardRadius),
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         colors = CardDefaults.cardColors(containerColor = glassCardFill(), contentColor = glassTitleColor()),
         border = glassCardBorder(),
@@ -669,28 +669,36 @@ private fun ShortcutCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                .combinedClickable(
+                    onClick = onClick,
+                    onClickLabel = stringResource(R.string.shortcut_launch, shortcut.name),
+                    onLongClick = onLongClick,
+                    onLongClickLabel = stringResource(R.string.shortcut_cover_change),
+                    role = Role.Button,
+                )
+                .heightIn(min = 100.dp)
+                .padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Иконка 60x60 с тёмным фоном
+            // Портрет 2:3 сохраняет обложку целиком; иконка остаётся запасным вариантом.
             Box(
                 modifier = Modifier
-                    .size(60.dp)
-                    .clip(CircleShape)
+                    .size(width = 52.dp, height = 78.dp)
+                    .clip(RoundedCornerShape(7.dp))
                     .background(glassBadgeFill()),
                 contentAlignment = Alignment.Center,
             ) {
                 if (coverFile != null) {
                     coil.compose.AsyncImage(
                         model = coverFile,
-                        contentDescription = shortcut.name,
+                        contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
+                        contentScale = ContentScale.Fit,
                     )
                 } else if (icon != null) {
                     androidx.compose.foundation.Image(
                         bitmap = icon!!,
-                        contentDescription = shortcut.name,
+                        contentDescription = null,
                         modifier = Modifier.fillMaxSize().padding(4.dp),
                         contentScale = ContentScale.Fit,
                     )
@@ -698,59 +706,89 @@ private fun ShortcutCard(
                     Icon(
                         Icons.Filled.VideogameAsset,
                         contentDescription = null,
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(28.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(12.dp))
             // Текст
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = shortcut.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
+                    fontSize = 16.sp,
+                    lineHeight = 21.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = shortcut.container.name,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                // Версия Wine с карточки убрана: она показывалась и как значение
-                // gameInfo.version (PEParser читает версию с бинаря Wine/Proton).
-                gameInfo?.version?.takeIf { it != shortcut.container.wineVersion }?.let {
+                Spacer(Modifier.height(5.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Storage,
+                        contentDescription = null,
+                        tint = glassDescColor(),
+                        modifier = Modifier.size(12.dp),
+                    )
                     Text(
-                        text = it,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.tertiary,
+                        text = shortcut.container.name,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = glassDescColor(),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp).clickable { showGameInfo = true },
                     )
                 }
-                rememberPlaytime(shortcut)?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                playtime?.let {
+                    Row(
                         modifier = Modifier.padding(top = 2.dp),
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Schedule,
+                            contentDescription = null,
+                            tint = glassDescColor(),
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            text = it,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            color = glassDescColor(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
-            // Кнопка ⋮
+            Spacer(Modifier.width(10.dp))
+            // Значок входит в область запуска всей строки и не создаёт лишнюю цель фокуса.
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
             IconButton(onClick = onOpenDetails, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more_menu))
+                Icon(
+                    Icons.Filled.MoreVert,
+                    contentDescription = stringResource(R.string.shortcut_menu, shortcut.name),
+                    tint = glassDescColor(),
+                )
             }
         }
-    }
-    if (showGameInfo && gameInfo != null) {
-        GameInfoDialog(info = gameInfo, shortcut = shortcut, onDismiss = { showGameInfo = false })
     }
 }
 
