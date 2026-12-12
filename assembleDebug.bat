@@ -65,6 +65,11 @@ set "CARGO_HOME=%REAL_USERPROFILE%\.cargo"
 set "RUSTUP_HOME=%REAL_USERPROFILE%\.rustup"
 set "PATH=%CARGO_HOME%\bin;%PATH%"
 
+rem Resolve persistent caches before overriding the profile for Android tooling.
+if not defined CMOD_INPUT_TOOLCHAIN_CACHE set "CMOD_INPUT_TOOLCHAIN_CACHE=%LOCALAPPDATA%\CronyX\toolchains"
+if not exist "%GRADLE_USER_HOME%\powershell" mkdir "%GRADLE_USER_HOME%\powershell" >nul 2>&1
+if not defined PSModuleAnalysisCachePath set "PSModuleAnalysisCachePath=%GRADLE_USER_HOME%\powershell\ModuleAnalysisCache"
+
 rem Some Android tooling still resolves through HOME/USERPROFILE or user.home
 set "HOME=D:\procect vscode\sdkkkk"
 set "USERPROFILE=D:\procect vscode\sdkkkk"

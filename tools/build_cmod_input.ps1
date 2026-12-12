@@ -20,7 +20,14 @@ $sourceRoot = Join-Path $projectRoot 'app\src\main\cpp\crony-input'
 $assetRoot = Join-Path $projectRoot 'app\src\main\assets\cmod-input'
 $manifestPath = Join-Path $assetRoot 'manifest.json'
 if ([string]::IsNullOrWhiteSpace($CacheDirectory)) {
-    $CacheDirectory = 'C:\Temp\opencode\tools'
+    $localData = $env:LOCALAPPDATA
+    if ([string]::IsNullOrWhiteSpace($localData)) {
+        $localData = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+    }
+    if ([string]::IsNullOrWhiteSpace($localData)) {
+        throw 'Set CMOD_INPUT_TOOLCHAIN_CACHE or -CacheDirectory to a persistent absolute directory.'
+    }
+    $CacheDirectory = Join-Path $localData 'CronyX\toolchains'
 }
 $CacheDirectory = [IO.Path]::GetFullPath($CacheDirectory)
 
@@ -45,16 +52,45 @@ function Get-PeInputFiles {
     } | Sort-Object FullName)
 }
 
+function Get-RequiredCompilerFiles {
+    return @('bin/clang.exe', 'bin/clang-23.exe', 'bin/ld.lld.exe', 'bin/llvm-objcopy.exe', 'bin/llvm-readobj.exe',
+        'bin/libclang-cpp.dll', 'bin/libLLVM-23.dll', 'bin/i686-w64-mingw32-clang.exe',
+        'bin/x86_64-w64-mingw32-clang.exe', 'bin/aarch64-w64-mingw32-clang.exe')
+}
+
+function Test-ToolchainDirectory([string]$Root) {
+    foreach ($file in (Get-RequiredCompilerFiles)) {
+        if (-not (Test-Path -LiteralPath (Join-Path $Root $file) -PathType Leaf)) { return $false }
+    }
+    return $true
+}
+
 function Get-Toolchain {
     if (-not [string]::IsNullOrWhiteSpace($ToolchainRoot)) {
         return [IO.Path]::GetFullPath($ToolchainRoot)
     }
     $destination = Join-Path $CacheDirectory $distribution
-    if (Test-Path -LiteralPath $destination -PathType Container) {
+    if (Test-ToolchainDirectory $destination) {
+        Write-Host "[cmod-input] Using cached ${distribution}: $destination"
         return $destination
     }
 
     $archive = Join-Path $CacheDirectory "$distribution.zip"
+    # Older builds and the Cross86 setup kept the same pinned archive in Temp.
+    # Import it once into the persistent cache instead of downloading it again.
+    if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) {
+        foreach ($legacyRoot in @('C:\Temp\opencode\tools', 'C:\Temp\opencode')) {
+            $legacyArchive = Join-Path $legacyRoot "$distribution.zip"
+            if ((Test-Path -LiteralPath $legacyArchive -PathType Leaf) -and
+                (Get-Sha256 $legacyArchive) -eq $archiveSha256) {
+                Write-Host "[cmod-input] Reusing downloaded archive: $legacyArchive"
+                $import = "$archive.$([Guid]::NewGuid().ToString('N')).partial"
+                [IO.File]::Copy($legacyArchive, $import)
+                Move-Item -LiteralPath $import -Destination $archive
+                break
+            }
+        }
+    }
     if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) {
         $download = "$archive.$([Guid]::NewGuid().ToString('N')).partial"
         Write-Host "[cmod-input] Downloading pinned $distribution..."
@@ -78,10 +114,28 @@ function Get-Toolchain {
     # Extract to a unique directory so an interrupted extraction cannot look ready.
     $extraction = Join-Path $CacheDirectory "$distribution.extract-$([Guid]::NewGuid().ToString('N'))"
     Write-Host "[cmod-input] Extracting $distribution..."
-    Expand-Archive -LiteralPath $archive -DestinationPath $extraction
+    New-Item -ItemType Directory -Path $extraction | Out-Null
+    $tar = Get-Command tar.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($tar) {
+        # Windows bsdtar extracts this large ZIP much faster than Expand-Archive.
+        & $tar.Source -xf $archive -C $extraction
+        if ($LASTEXITCODE -ne 0) { throw "Toolchain extraction failed: $archive (exit $LASTEXITCODE)" }
+    } else {
+        $previousProgress = $ProgressPreference
+        try {
+            $ProgressPreference = 'SilentlyContinue'
+            Expand-Archive -LiteralPath $archive -DestinationPath $extraction
+        } finally {
+            $ProgressPreference = $previousProgress
+        }
+    }
     $extractedRoot = Join-Path $extraction $distribution
-    if (-not (Test-Path -LiteralPath (Join-Path $extractedRoot 'bin\clang-23.exe') -PathType Leaf)) {
-        throw "Toolchain archive has an unexpected layout: $extraction"
+    if (-not (Test-ToolchainDirectory $extractedRoot)) {
+        throw "Toolchain extraction is incomplete: $extraction"
+    }
+    if (Test-Path -LiteralPath $destination) {
+        # Retain incomplete old installs for inspection; only publish complete ones.
+        Move-Item -LiteralPath $destination -Destination "$destination.incomplete-$([Guid]::NewGuid().ToString('N'))"
     }
     Move-Item -LiteralPath $extractedRoot -Destination $destination
     Remove-Item -LiteralPath $extraction # Only the now-empty directory is removed.
@@ -230,10 +284,7 @@ try {
         [pscustomobject]@{ name = 'x64'; triple = 'x86_64'; flags = @() },
         [pscustomobject]@{ name = 'arm64x'; triple = 'aarch64'; flags = @('-marm64x') }
     )
-    $compilerFiles = @('bin/clang.exe', 'bin/clang-23.exe', 'bin/ld.lld.exe', 'bin/llvm-objcopy.exe', 'bin/llvm-readobj.exe', 'bin/libclang-cpp.dll', 'bin/libLLVM-23.dll')
-    foreach ($arch in $architectures) {
-        $compilerFiles += "bin/$($arch.triple)-w64-mingw32-clang.exe"
-    }
+    $compilerFiles = @(Get-RequiredCompilerFiles)
     foreach ($file in $compilerFiles) {
         if (-not (Test-Path -LiteralPath (Join-Path $llvmRoot $file) -PathType Leaf)) {
             throw "Incomplete LLVM-MinGW 20261202 toolchain: missing $file in $llvmRoot"

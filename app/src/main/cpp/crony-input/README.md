@@ -99,6 +99,13 @@ APK собирается только через `assembleDebug.bat`. Он вы�
 `tools/build_cmod_input.ps1`, затем Gradle.
 
 - Закреплённый LLVM-MinGW `20261202` (clang 23.1.7), не Android NDK clang.
+- Компилятор и ZIP хранятся в постоянном кэше
+  `%LOCALAPPDATA%\CronyX\toolchains`; путь можно переопределить через
+  `CMOD_INPUT_TOOLCHAIN_CACHE` или `-CacheDirectory`. Уже скачанный ZIP из
+  `C:\Temp\opencode` переносится в кэш копированием без повторной загрузки.
+  После первой успешной распаковки следующие сборки используют готовый компилятор.
+- Если исходники, компилятор и контрольные суммы 24 DLL не изменились,
+  повторная сборка DLL пропускается. `-Force` принудительно пересобирает DLL.
 - DirectInput-модули собираются с `-DCMOD_BRIDGE_SOURCE=2`.
 - Готовые DLL и `manifest.json` с SHA256 публикуются в
   `app/src/main/assets/cmod-input/`.
