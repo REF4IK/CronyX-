@@ -313,7 +313,7 @@ public final class LaunchReportManager {
             if (LaunchReportStore.Redactor.isSecretKey(key)) continue;
             if (key.startsWith("BOX64_") || key.startsWith("BOX86_") || key.startsWith("FEX_") || key.startsWith("DXVK_")
                     || key.startsWith("VKD3D_") || key.startsWith("MESA_") || key.startsWith("GALLIUM_")
-                    || key.equals("HODLL") || key.equals("WINEDEBUG") || key.equals("WINEDLLOVERRIDES")
+                    || key.equals("HODLL") || key.equals("HODLL64") || key.equals("WINEDEBUG") || key.equals("WINEDLLOVERRIDES")
                     || key.equals("WINEESYNC") || key.equals("WINEFSYNC") || key.equals("PULSE_LATENCY_MSEC")) {
                 fields.put("env." + key, value);
             }

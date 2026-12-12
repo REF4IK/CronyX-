@@ -318,7 +318,11 @@ fun ShortcutSettingsScreen(
     var sfCompatMode by remember { mutableStateOf(shortcut.getExtra("sfCompatMode", if (container.sfCompatMode) "1" else "0") == "1") }
     var emulator by remember {
         val raw = shortcut.getExtra("emulator", container.emulator) ?: ""
-        mutableStateOf(if (raw.lowercase() == "box64") "Box64" else "FEXCore")
+        mutableStateOf(when (raw.lowercase(Locale.ENGLISH)) {
+            "box64" -> "Box64"
+            "cross86" -> "Cross86"
+            else -> "FEXCore"
+        })
     }
     var showPublishDialog by remember { mutableStateOf(false) }
     var publishDescription by remember { mutableStateOf("") }
@@ -336,7 +340,11 @@ fun ShortcutSettingsScreen(
 
     var emulator64 by remember {
         val raw = shortcut.getExtra("emulator64", container.emulator) ?: ""
-        mutableStateOf(if (raw.lowercase() == "box64") "Box64" else "FEXCore")
+        mutableStateOf(when (raw.lowercase(Locale.ENGLISH)) {
+            "box64" -> "Box64"
+            "cross86" -> "Cross86"
+            else -> "FEXCore"
+        })
     }
     var midiSoundFont by remember { mutableStateOf(shortcut.getExtra("midiSoundFont", container.midiSoundFont)) }
     var forceFullscreen by remember { mutableStateOf(shortcut.getExtra("forceFullscreen", "0") == "1") }
@@ -355,6 +363,7 @@ fun ShortcutSettingsScreen(
     var box64Version by remember { mutableStateOf(shortcut.getExtra("box64Version", container.box64Version)) }
     var box64Preset by remember { mutableStateOf(shortcut.getExtra("box64Preset", container.box64Preset)) }
     var fexcoreVersion by remember { mutableStateOf(shortcut.getExtra("fexcoreVersion", container.getFEXCoreVersion())) }
+    var cross86Version by remember { mutableStateOf(shortcut.getExtra("cross86Version", container.getCross86Version())) }
     val initialFexPreset = container.getFEXCorePreset()
     var fexcorePreset by remember { mutableStateOf(shortcut.getExtra("fexcorePreset", initialFexPreset)) }
     var rcfileId by remember { mutableStateOf(shortcut.getExtra("rcfileId", container.getRCFileId().toString())) }
@@ -422,6 +431,21 @@ fun ShortcutSettingsScreen(
         val list = mutableListOf<String>()
         list.addAll(ctx.resources.getStringArray(R.array.fexcore_version_entries))
         contentsManager.getProfiles(com.winlator.cmod.contents.ContentProfile.ContentType.CONTENT_TYPE_FEXCORE)?.forEach { profile ->
+            if (profile.remoteUrl == null || com.winlator.cmod.contents.ContentsManager.getInstallDir(ctx, profile).exists()) {
+                val entryName = com.winlator.cmod.contents.ContentsManager.getEntryName(profile)
+                val firstDashIndex = entryName.indexOf('-')
+                if (firstDashIndex >= 0) {
+                    list.add(entryName.substring(firstDashIndex + 1))
+                }
+            }
+        }
+        list.distinct()
+    }
+
+    val cross86Versions = remember(versionRefreshTrigger) {
+        val list = mutableListOf<String>()
+        list.addAll(ctx.resources.getStringArray(R.array.cross86_version_entries))
+        contentsManager.getProfiles(com.winlator.cmod.contents.ContentProfile.ContentType.CONTENT_TYPE_CROSS86)?.forEach { profile ->
             if (profile.remoteUrl == null || com.winlator.cmod.contents.ContentsManager.getInstallDir(ctx, profile).exists()) {
                 val entryName = com.winlator.cmod.contents.ContentsManager.getEntryName(profile)
                 val firstDashIndex = entryName.indexOf('-')
@@ -532,6 +556,7 @@ fun ShortcutSettingsScreen(
                                     settings.put("box64Version", box64Version)
                                     settings.put("box64Preset", box64Preset)
                                     settings.put("fexcoreVersion", fexcoreVersion)
+                                    settings.put("cross86Version", cross86Version)
                                     settings.put("fexcorePreset", fexcorePreset)
                                     settings.put("emulator", emulator.lowercase())
                                     settings.put("envVars", envVars)
@@ -704,6 +729,7 @@ fun ShortcutSettingsScreen(
                                         shortcut.putExtra("rcfileId", if (rcfileId.toIntOrNull() != container.getRCFileId()) rcfileId else null)
 
                                         shortcut.putExtra("fexcoreVersion", if (fexcoreVersion != container.getFEXCoreVersion()) fexcoreVersion else null)
+                                        shortcut.putExtra("cross86Version", if (cross86Version != container.getCross86Version()) cross86Version else null)
                                         shortcut.putExtra("fexcorePreset", if (fexcorePreset != container.getFEXCorePreset()) fexcorePreset else null)
 
                                         val startupIdx = startupSelection.toIntOrNull() ?: 0
@@ -891,7 +917,11 @@ fun ShortcutSettingsScreen(
                 ContainerSpinnerRow(
                     label = stringResource(R.string.dll_emulator),
                     entries = emulatorEntries,
-                    selected = if (emulator.lowercase(Locale.ENGLISH) == "fexcore") "FEXCore" else "Box64",
+                    selected = when (emulator.lowercase(Locale.ENGLISH)) {
+                        "fexcore" -> "FEXCore"
+                        "cross86" -> "Cross86"
+                        else -> "Box64"
+                    },
                     enabled = isArm64EC,
                     onSelected = { emulator = it.lowercase(Locale.ENGLISH) }
                 )
@@ -1015,7 +1045,7 @@ fun ShortcutSettingsScreen(
                             // На wine другой архитектуры переопределения эмулятора
                             // не действуют — сбрасываем на значения контейнера
                             val drop = if (archMismatch) setOf(
-                                "emulator", "fexcoreVersion", "fexcorePreset",
+                                "emulator", "fexcoreVersion", "fexcorePreset", "cross86Version",
                                 "useUnixLibs", "box64Version",
                             ) else null
                             val moved = shortcut.moveToContainer(target, drop, inheritContainer)
@@ -1183,7 +1213,7 @@ fun ShortcutSettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         // ======== Box86/Box64 Section ========
-                        if (emulator.lowercase(Locale.ENGLISH) != "fexcore") {
+                        if (emulator.lowercase(Locale.ENGLISH) == "box64") {
                             SectionCard(title = stringResource(R.string.box64), icon = Icons.Filled.Code) {
                                 ContainerSpinnerRowWithDownload(
                                     label = stringResource(R.string.version),
@@ -1314,6 +1344,18 @@ fun ShortcutSettingsScreen(
                                         fexcoreImportLauncher.launch("*/*")
                                     }) { Icon(Icons.Filled.FileOpen, "Import Preset") }
                                 }
+                            }
+                        }
+
+                        // ======== Cross86 Section (experimental) ========
+                        if (isArm64EC && emulator.lowercase(Locale.ENGLISH) == "cross86") {
+                            SectionCard(title = "Cross86 · ${stringResource(R.string.experimental)}", icon = Icons.Filled.Memory) {
+                                ContainerSpinnerRow(
+                                    label = stringResource(R.string.version),
+                                    entries = cross86Versions,
+                                    selected = cross86Version,
+                                    onSelected = { cross86Version = it }
+                                )
                             }
                         }
 

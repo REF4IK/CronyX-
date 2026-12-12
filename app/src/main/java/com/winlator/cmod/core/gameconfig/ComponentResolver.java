@@ -8,6 +8,7 @@ import com.winlator.cmod.contents.AdrenotoolsManager;
 import com.winlator.cmod.contents.ContentProfile;
 import com.winlator.cmod.contents.ContentsManager;
 import com.winlator.cmod.contents.Downloader;
+import com.winlator.cmod.core.DefaultVersion;
 import com.winlator.cmod.core.DriverResolver;
 
 import org.json.JSONObject;
@@ -72,6 +73,10 @@ public class ComponentResolver {
                     ContentProfile.ContentType.CONTENT_TYPE_BOX64, "Box64");
                 checkSimple(result, containerSettings, "fexcoreVersion",
                     ContentProfile.ContentType.CONTENT_TYPE_FEXCORE, "FEXCore");
+                if ("cross86".equalsIgnoreCase(containerSettings.optString("emulator"))) {
+                    String version = containerSettings.optString("cross86Version", DefaultVersion.CROSS86);
+                    checkVersion(result, version, ContentProfile.ContentType.CONTENT_TYPE_CROSS86, "Cross86");
+                }
 
                 String gpuConfig = containerSettings.optString("graphicsDriverConfig", "");
                 if (!gpuConfig.isEmpty()) {
@@ -109,7 +114,13 @@ public class ComponentResolver {
     private void checkVersion(ArrayList<ComponentStatus> result, String version,
                                ContentProfile.ContentType type, String label) {
         ComponentStatus status = new ComponentStatus(label, version, false);
-        status.installed = isInstalledByContentDir(type);
+        if (type == ContentProfile.ContentType.CONTENT_TYPE_CROSS86) {
+            // Bundled DLLs are extracted to the Wine prefix on first launch.
+            try (java.io.InputStream ignored = context.getAssets().open("cross86/cross86-" + version + ".tzst")) {
+                status.installed = true;
+            } catch (java.io.IOException ignored) {}
+        }
+        if (!status.installed) status.installed = isInstalledByContentDir(type);
         if (!status.installed) status.installed = isInstalledByProfile(type);
         if (!status.installed) findDownloadableProfile(status, type, version);
         result.add(status);

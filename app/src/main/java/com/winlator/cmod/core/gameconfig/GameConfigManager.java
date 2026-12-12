@@ -47,6 +47,7 @@ public class GameConfigManager {
             cs.put("box64Version", container.getBox64Version());
             cs.put("box64Preset", container.getBox64Preset());
             cs.put("fexcoreVersion", container.getFEXCoreVersion());
+            cs.put("cross86Version", container.getCross86Version());
             cs.put("fexcorePreset", container.getFEXCorePreset());
             cs.put("emulator", container.getEmulator());
             cs.put("envVars", container.getEnvVars());
@@ -99,6 +100,7 @@ public class GameConfigManager {
         putShortcutIf(shortcut, "box64Version", cs, "box64Version");
         putShortcutIf(shortcut, "box64Preset", cs, "box64Preset");
         putShortcutIf(shortcut, "fexcoreVersion", cs, "fexcoreVersion");
+        putShortcutIf(shortcut, "cross86Version", cs, "cross86Version");
         putShortcutIf(shortcut, "fexcorePreset", cs, "fexcorePreset");
         putShortcutIf(shortcut, "emulator", cs, "emulator");
         putShortcutIf(shortcut, "wineVersion", cs, "wineVersion");
@@ -131,6 +133,7 @@ public class GameConfigManager {
         if (cs.has("box64Version")) container.setBox64Version(cs.getString("box64Version"));
         if (cs.has("box64Preset")) container.setBox64Preset(cs.getString("box64Preset"));
         if (cs.has("fexcoreVersion")) container.setFEXCoreVersion(cs.getString("fexcoreVersion"));
+        if (cs.has("cross86Version")) container.setCross86Version(cs.getString("cross86Version"));
         if (cs.has("fexcorePreset")) container.setFEXCorePreset(cs.getString("fexcorePreset"));
         if (cs.has("emulator")) container.setEmulator(cs.getString("emulator"));
         if (cs.has("wineVersion")) container.setWineVersion(cs.getString("wineVersion"));

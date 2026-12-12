@@ -761,6 +761,7 @@ private fun buildChips(shortcut: Shortcut, gameVersion: String?): List<Pair<Stri
     if (dxw.contains("vkd3d")) chips.add("VKD3D" to dxwConfig["vkd3dVersion"])
     if (emulator.contains("box64")) chips.add("Box64" to c.getBox64Version().takeIf { it.isNotBlank() })
     if (emulator.contains("fex")) chips.add("FEX" to c.getFEXCoreVersion().takeIf { it.isNotBlank() })
+    if (emulator.contains("cross")) chips.add("Cross86" to shortcut.getExtra("cross86Version", c.getCross86Version()).takeIf { it.isNotBlank() })
     chips.add("Version" to gameVersion)
     return chips
 }

@@ -255,7 +255,7 @@ private val containerCardSizeCache = java.util.concurrent.ConcurrentHashMap<Int,
 private fun containerChipSignature(c: Container): String = listOf(
     c.name, c.wineVersion ?: "", c.dxWrapper ?: "", c.dxWrapperConfig ?: "",
     c.graphicsDriverConfig ?: "", c.emulator ?: "", c.box64Version ?: "",
-    c.getFEXCoreVersion() ?: "",
+    c.getFEXCoreVersion() ?: "", c.getCross86Version() ?: "",
 ).joinToString("|")
 
 /** Чипы (Wine/DXVK/Turnip/Box64-FEX) — вызывать из Dispatchers.IO. */
@@ -292,13 +292,16 @@ private fun computeContainerChips(
     }
     // Дефолт этого форка — FEXCore: вместо Box64 показываем FEX.
     val isFex = (container.emulator ?: "").lowercase().contains("fex")
+    val isCross = (container.emulator ?: "").lowercase().contains("cross")
     return ContainerCardInfo(
         signature = signature,
         wineText = "${wineInfo.version} ${wineInfo.arch ?: ""}".trim(),
         dxvkText = dxvkText,
         turnipText = turnipText,
-        emulatorLabel = if (isFex) "FEX" else "Box64",
-        emulatorText = if (isFex) {
+        emulatorLabel = if (isCross) "Cross86" else if (isFex) "FEX" else "Box64",
+        emulatorText = if (isCross) {
+            container.getCross86Version()?.ifBlank { DefaultVersion.CROSS86 } ?: DefaultVersion.CROSS86
+        } else if (isFex) {
             container.getFEXCoreVersion()?.ifBlank { DefaultVersion.FEXCORE } ?: DefaultVersion.FEXCORE
         } else {
             container.box64Version?.ifBlank { "-" } ?: "-"

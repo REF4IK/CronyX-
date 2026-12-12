@@ -110,6 +110,7 @@ public class Container {
     private String controllerMapping = new String(new char[XrControllerMapping.values().length]);
     private String fexcoreVersion = DefaultVersion.FEXCORE;
     private String box64Version = DefaultVersion.BOX64;
+    private String cross86Version = DefaultVersion.CROSS86;
     private String emulator;
     private boolean isRelativeMouseMovement;
 
@@ -372,6 +373,10 @@ public class Container {
     public String getBox64Version() { return box64Version; }
 
     public void setBox64Version(String version) { this.box64Version = version; }
+
+    public String getCross86Version() { return cross86Version; }
+
+    public void setCross86Version(String version) { this.cross86Version = version; }
 
     public void setEmulator(String emulator) {
         this.emulator = emulator;
@@ -726,6 +731,7 @@ public class Container {
             data.put("box64Preset", box64Preset);
             data.put("fexcoreVersion", fexcoreVersion);
             data.put("fexcorePreset", fexcorePreset);
+            data.put("cross86Version", cross86Version);
             data.put("desktopTheme", desktopTheme);
             data.put("extraData", extraData);
             data.put("rcfileId", rcfileId);
@@ -836,6 +842,9 @@ public class Container {
                     break;
                 case "fexcorePreset":
                     setFEXCorePreset(data.getString(key));
+                    break;
+                case "cross86Version":
+                    setCross86Version(data.getString(key));
                     break;
                 case "audioDriver" :
                     setAudioDriver(data.getString(key));

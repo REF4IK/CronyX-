@@ -221,6 +221,7 @@ fun ContainerEditScreen(
     var box64Preset by remember { mutableStateOf(container?.box64Preset ?: sp.getString("box64_preset", Box86_64Preset.COMPATIBILITY) ?: Box86_64Preset.COMPATIBILITY) }
     var rcfileId by remember { mutableStateOf(container?.getRCFileId() ?: 0) }
     var fexcoreVersion by remember { mutableStateOf(container?.getFEXCoreVersion() ?: DefaultVersion.FEXCORE) }
+    var cross86Version by remember { mutableStateOf(container?.getCross86Version() ?: DefaultVersion.CROSS86) }
     var fexcorePreset by remember { mutableStateOf(container?.getFEXCorePreset() ?: FEXCorePreset.INTERMEDIATE) }
     var startupSelection by remember { mutableStateOf((container?.startupSelection ?: Container.STARTUP_SELECTION_ESSENTIAL).toInt()) }
     var wow64Mode by remember { mutableStateOf(container?.isWoW64Mode ?: true) }
@@ -323,6 +324,7 @@ fun ContainerEditScreen(
     var fexcoreVersions by remember {
         mutableStateOf(loadFEXCoreVersions(ctx, contentsManager))
     }
+    val cross86Versions = remember { loadCross86Versions(ctx, contentsManager) }
 
     var presetsRefreshKey by remember { mutableStateOf(0) }
 
@@ -390,6 +392,7 @@ fun ContainerEditScreen(
                     box64Version = box64Version,
                     box64Preset = box64Preset,
                     fexcoreVersion = fexcoreVersion,
+                    cross86Version = cross86Version,
                     fexcorePreset = fexcorePreset,
                     desktopTheme = desktopTheme,
                     rcfileId = rcfileId,
@@ -449,6 +452,9 @@ fun ContainerEditScreen(
                     lines.add("Emulator: " + settings.optString("emulator", "-"))
                     lines.add("Box64: " + settings.optString("box64Version", "-") + " / " + settings.optString("box64Preset", "-"))
                     lines.add("FEXCore: " + settings.optString("fexcoreVersion", "-") + " / " + settings.optString("fexcorePreset", "-"))
+                    if (settings.optString("emulator").equals("cross86", ignoreCase = true)) {
+                        lines.add("Cross86: " + settings.optString("cross86Version", DefaultVersion.CROSS86))
+                    }
                     lines.add("Box64 preset config: " + (if (settings.has("box64PresetProfile")) ctx.getString(R.string.included) else ctx.getString(R.string.not_set)))
                     lines.add("FEXCore preset config: " + (if (settings.has("fexcorePresetProfile")) ctx.getString(R.string.included) else ctx.getString(R.string.not_set)))
                     lines.add(ctx.getString(R.string.startup_selection) + ": " + settings.optInt("startupSelection", 0))
@@ -532,6 +538,7 @@ fun ContainerEditScreen(
                                             cpuList = cpuList, cpuListWoW64 = cpuListWoW64, wow64Mode = wow64Mode,
                                             startupSelection = startupSelection, box64Version = box64Version, box64Preset = box64Preset,
                                             fexcoreVersion = fexcoreVersion, fexcorePreset = fexcorePreset, desktopTheme = desktopTheme,
+                                            cross86Version = cross86Version,
                                             rcfileId = rcfileId, midiSoundFont = midiSoundFont, lcAll = lcAll,
                                             primaryController = primaryController, controllerMapping = controllerMapping,
                                             wineVersion = wineVersion, enableXInput = enableXInput, enableDInput = enableDInput,
@@ -736,7 +743,11 @@ fun ContainerEditScreen(
                 ContainerSpinnerRow(
                     label = stringResource(R.string.emulator),
                     entries = ctx.resources.getStringArray(R.array.emulator_entries).toList(),
-                    selected = if (emulator.lowercase(Locale.ENGLISH) == "fexcore") "FEXCore" else "Box64",
+                    selected = when (emulator.lowercase(Locale.ENGLISH)) {
+                        "fexcore" -> "FEXCore"
+                        "cross86" -> "Cross86"
+                        else -> "Box64"
+                    },
                     enabled = isArm64EC,
                     onSelected = { emulator = it.lowercase(Locale.ENGLISH) },
                 )
@@ -848,6 +859,8 @@ fun ContainerEditScreen(
                     rcfileId = rcfileId, onRcfileIdChange = { rcfileId = it },
                     fexcoreVersion = fexcoreVersion, onFexcoreVersionChange = { fexcoreVersion = it },
                     fexcoreVersions = fexcoreVersions,
+                    cross86Version = cross86Version, onCross86VersionChange = { cross86Version = it },
+                    cross86Versions = cross86Versions,
                     fexcorePreset = fexcorePreset, onFexcorePresetChange = { fexcorePreset = it },
                     useUnixLibs = useUnixLibs, onUseUnixLibsChange = { useUnixLibs = it },
                     startupSelection = startupSelection, onStartupSelectionChange = { startupSelection = it },
@@ -1104,6 +1117,7 @@ fun ContainerEditScreen(
                         if (settings.has("box64Version")) box64Version = settings.getString("box64Version")
                         if (settings.has("box64Preset")) box64Preset = settings.getString("box64Preset")
                         if (settings.has("fexcoreVersion")) fexcoreVersion = settings.getString("fexcoreVersion")
+                        if (settings.has("cross86Version")) cross86Version = settings.getString("cross86Version")
                         if (settings.has("fexcorePreset")) fexcorePreset = settings.getString("fexcorePreset")
                         if (settings.has("desktopTheme")) desktopTheme = settings.getString("desktopTheme")
                         if (settings.has("rcfileId")) rcfileId = settings.getInt("rcfileId")
@@ -1481,6 +1495,18 @@ private fun loadFEXCoreVersions(ctx: Context, manager: ContentsManager): List<St
     return list.distinct()
 }
 
+private fun loadCross86Versions(ctx: Context, manager: ContentsManager): List<String> {
+    manager.syncContents()
+    val list = ctx.resources.getStringArray(R.array.cross86_version_entries).toMutableList()
+    val profiles = manager.getProfiles(ContentProfile.ContentType.CONTENT_TYPE_CROSS86) ?: emptyList()
+    for (profile in profiles) {
+        if (profile.remoteUrl == null || ContentsManager.getInstallDir(ctx, profile).exists()) {
+            list.add(ContentsManager.getEntryName(profile).substringAfter('-'))
+        }
+    }
+    return list.distinct()
+}
+
 private fun loadGpuCards(ctx: Context): JSONArray {
     return try { JSONArray(com.winlator.cmod.core.FileUtils.readString(ctx, "gpu_cards.json")) }
     catch (_: Exception) { JSONArray() }
@@ -1534,6 +1560,7 @@ private fun saveContainer(
     cpuList: String, cpuListWoW64: String, wow64Mode: Boolean,
     startupSelection: Int, box64Version: String, box64Preset: String,
     fexcoreVersion: String, fexcorePreset: String, desktopTheme: String,
+    cross86Version: String,
     rcfileId: Int, midiSoundFont: String, lcAll: String,
     primaryController: Int, controllerMapping: String, wineVersion: String,
     enableXInput: Boolean, enableDInput: Boolean, dinputMapperType: Int,
@@ -1597,6 +1624,7 @@ private fun saveContainer(
         container.box64Version = box64Version
         container.box64Preset = box64Preset
         container.setFEXCoreVersion(fexcoreVersion)
+        container.setCross86Version(cross86Version)
         container.setFEXCorePreset(fexcorePreset)
         container.desktopTheme = desktopTheme
         container.setRcfileId(rcfileId)
@@ -1637,6 +1665,7 @@ private fun saveContainer(
             data.put("box64Version", box64Version)
             data.put("box64Preset", box64Preset)
             data.put("fexcoreVersion", fexcoreVersion)
+            data.put("cross86Version", cross86Version)
             data.put("fexcorePreset", fexcorePreset)
             data.put("desktopTheme", desktopTheme)
             data.put("rcfileId", rcfileId)
@@ -1707,6 +1736,7 @@ private fun buildContainerProfileJsonCompose(
     cpuList: String, cpuListWoW64: String, wow64Mode: Boolean,
     startupSelection: Int, box64Version: String, box64Preset: String,
     fexcoreVersion: String, fexcorePreset: String, desktopTheme: String,
+    cross86Version: String,
     rcfileId: Int, midiSoundFont: String, lcAll: String,
     primaryController: Int, controllerMapping: String,
     enableXInput: Boolean, enableDInput: Boolean, dinputMapperType: Int,
@@ -1743,6 +1773,7 @@ private fun buildContainerProfileJsonCompose(
     settings.put("box64Version", box64Version)
     settings.put("box64Preset", box64Preset)
     settings.put("fexcoreVersion", fexcoreVersion)
+    settings.put("cross86Version", cross86Version)
     settings.put("fexcorePreset", fexcorePreset)
     settings.put("desktopTheme", desktopTheme)
     settings.put("rcfileId", rcfileId)

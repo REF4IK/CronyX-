@@ -76,6 +76,11 @@ public class GameConfigBundler {
         String fexcoreVersion = settings.optString("fexcoreVersion", "");
         bundledCount += addInstalledContentVersionToArchive(zos, ContentProfile.ContentType.CONTENT_TYPE_FEXCORE, fexcoreVersion);
 
+        if ("cross86".equalsIgnoreCase(settings.optString("emulator"))) {
+            String cross86Version = settings.optString("cross86Version", DefaultVersion.CROSS86);
+            bundledCount += addInstalledContentVersionToArchive(zos, ContentProfile.ContentType.CONTENT_TYPE_CROSS86, cross86Version);
+        }
+
         String gpuConfig = settings.optString("graphicsDriverConfig", Container.DEFAULT_GRAPHICSDRIVERCONFIG);
         String graphicsDriverVersion = GraphicsDriverConfigDialog.getVersion(gpuConfig);
         bundledCount += addGraphicsDriverToArchive(zos, graphicsDriverVersion);

@@ -20,6 +20,7 @@ import com.winlator.cmod.container.Shortcut;
 import com.winlator.cmod.contents.ContentProfile;
 import com.winlator.cmod.contents.ContentsManager;
 import com.winlator.cmod.core.Callback;
+import com.winlator.cmod.core.Cross86WineRegistry;
 import com.winlator.cmod.core.DefaultVersion;
 import com.winlator.cmod.core.EnvVars;
 import com.winlator.cmod.core.FileUtils;
@@ -177,11 +178,15 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
 
         String wowbox64Version = container.getBox64Version();
         String fexcoreVersion = container.getFEXCoreVersion();
+        String cross86Version = container.getCross86Version();
+        String effectiveEmulator = container.getEmulator();
         boolean unixLibsEnabled = container.isUseUnixLibs();
 
         if (shortcut != null) {
             wowbox64Version = shortcut.getExtra("box64Version", shortcut.container.getBox64Version());
             fexcoreVersion = shortcut.getExtra("fexcoreVersion", shortcut.container.getFEXCoreVersion());
+            cross86Version = shortcut.getExtra("cross86Version", shortcut.container.getCross86Version());
+            effectiveEmulator = shortcut.getExtra("emulator", shortcut.container.getEmulator());
             unixLibsEnabled = "1".equals(shortcut.getExtra("useUnixLibs", unixLibsEnabled ? "1" : "0"));
         }
 
@@ -214,6 +219,34 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         } else {
             Log.d("BionicProgramLauncherComponent", "FEXCore already loaded for launch: version=" + fexcoreVersion);
         }
+
+        // Cross86 uses Wine's ARM64EC and WoW64 host-DLL interfaces.
+        File cross86Wow64 = new File(system32dir, "cross86-wow64.dll");
+        File cross86Arm64ec = new File(system32dir, "cross86-arm64ec.dll");
+        if ("cross86".equalsIgnoreCase(effectiveEmulator)
+                && (!cross86Version.equals(container.getExtra("cross86Version"))
+                || cross86Wow64.length() == 0 || cross86Arm64ec.length() == 0)) {
+            Log.d("BionicProgramLauncherComponent", "Loading Cross86: version=" + cross86Version);
+            ContentProfile profile = contentsManager.getProfileByEntryName("cross86-" + cross86Version);
+            if (profile != null) {
+                if (!contentsManager.applyContent(profile)) {
+                    throw new IllegalStateException("Failed to apply Cross86 " + cross86Version);
+                }
+            } else {
+                if (!TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context,
+                        "cross86/cross86-" + cross86Version + ".tzst", system32dir)) {
+                    throw new IllegalStateException("Failed to extract Cross86 " + cross86Version);
+                }
+            }
+            if (cross86Wow64.length() == 0 || cross86Arm64ec.length() == 0) {
+                throw new IllegalStateException("Cross86 " + cross86Version + " is missing translator DLLs");
+            }
+            container.putExtra("cross86Version", cross86Version);
+            containerDataChanged = true;
+        }
+
+        Cross86WineRegistry.reconcile(new File(rootDir, "home/xuser/.wine"),
+                "cross86".equalsIgnoreCase(effectiveEmulator));
 
         // Re-stamp the shared FEX unixlib .so slot to match the DLLs above.
         // Done UNCONDITIONALLY so the shared slot always agrees with the effective
@@ -557,7 +590,10 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         else {
             if (wineInfo.isArm64EC()) {
                 command = winePath + "/" + guestExecutable;
-                if (emulator.toLowerCase().equals("fexcore"))
+                if ("cross86".equalsIgnoreCase(emulator)) {
+                    envVars.put("HODLL", "cross86-wow64.dll");
+                    envVars.put("HODLL64", "cross86-arm64ec.dll");
+                } else if (emulator.toLowerCase().equals("fexcore"))
                     envVars.put("HODLL", "libwow64fex.dll");
                 else
                     envVars.put("HODLL", "wowbox64.dll");

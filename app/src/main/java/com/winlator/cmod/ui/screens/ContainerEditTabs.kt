@@ -948,6 +948,8 @@ fun AdvancedTab(
     rcfileId: Int, onRcfileIdChange: (Int) -> Unit,
     fexcoreVersion: String, onFexcoreVersionChange: (String) -> Unit,
     fexcoreVersions: List<String>,
+    cross86Version: String, onCross86VersionChange: (String) -> Unit,
+    cross86Versions: List<String>,
     fexcorePreset: String, onFexcorePresetChange: (String) -> Unit,
     useUnixLibs: Boolean, onUseUnixLibsChange: (Boolean) -> Unit,
     startupSelection: Int, onStartupSelectionChange: (Int) -> Unit,
@@ -984,7 +986,7 @@ fun AdvancedTab(
         Modifier.fillMaxWidth().padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (emulator.lowercase(java.util.Locale.ENGLISH) != "fexcore") {
+        if (emulator.lowercase(java.util.Locale.ENGLISH) == "box64") {
             // Box64; на arm64ec wine вместо него используется WOWBox64
             SectionCard(
                 title = if (isArm64EC) "WOWBox64" else stringResource(R.string.box64),
@@ -1064,6 +1066,17 @@ fun AdvancedTab(
                     IconButton(onClick = onFexcorePresetExport) { Icon(Icons.Filled.Publish, stringResource(R.string.export_container_profile)) }
                     IconButton(onClick = onFexcorePresetImport) { Icon(Icons.Filled.Download, stringResource(R.string.import_container_profile)) }
                 }
+            }
+        }
+
+        if (isArm64EC && emulator.equals("cross86", ignoreCase = true)) {
+            SectionCard(title = "Cross86 · ${stringResource(R.string.experimental)}", icon = Icons.Filled.Memory) {
+                ContainerSpinnerRow(
+                    label = stringResource(R.string.version),
+                    entries = cross86Versions,
+                    selected = cross86Version,
+                    onSelected = onCross86VersionChange,
+                )
             }
         }
 

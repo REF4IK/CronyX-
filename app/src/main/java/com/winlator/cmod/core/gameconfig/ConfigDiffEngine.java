@@ -97,6 +97,7 @@ public class ConfigDiffEngine {
             case "box64Version": return c.getBox64Version();
             case "fexcorePreset": return c.getFEXCorePreset();
             case "fexcoreVersion": return c.getFEXCoreVersion();
+            case "cross86Version": return c.getCross86Version();
             case "desktopTheme": return c.getDesktopTheme();
             case "wineVersion": return c.getWineVersion();
             default: return "";

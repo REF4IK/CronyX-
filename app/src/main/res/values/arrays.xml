@@ -251,6 +251,9 @@
     <string-array name="fexcore_version_entries">
         <item>2611</item>
     </string-array>
+    <string-array name="cross86_version_entries">
+        <item>0.1.0-df58927d</item>
+    </string-array>
     <string-array name="dinput_mapper_type_entries">
         <item>@string/dinput_legacy</item>
         <item>@string/dinput_modern</item>
@@ -476,6 +479,7 @@
     <string-array name="emulator_entries">
         <item>FEXCore</item>
         <item>Box64</item>
+        <item>Cross86</item>
     </string-array>
     <string-array name="wine_entries">
         <item>proton-9.0-x86_64</item>

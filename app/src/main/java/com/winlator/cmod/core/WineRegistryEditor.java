@@ -13,6 +13,8 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
@@ -75,6 +77,7 @@ public class WineRegistryEditor implements Closeable {
     }
 
     private static boolean lineHasName(String line) {
+        if (line.startsWith("@=")) return true;
         int index;
         return (index = line.indexOf('"')) != -1 &&
                 (index = line.indexOf('"', index)) != -1 &&
@@ -84,8 +87,16 @@ public class WineRegistryEditor implements Closeable {
     @Override
     public void close() {
         if (modified && cloneFile.exists()) {
-            cloneFile.renameTo(file);
+            replaceFile(cloneFile, file);
         } else cloneFile.delete();
+    }
+
+    private static void replaceFile(File source, File destination) {
+        try {
+            Files.move(source.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to update Wine registry: " + destination, e);
+        }
     }
 
     private void resetLastParentKeyPositionIfNeed(String newKey) {
@@ -141,7 +152,7 @@ public class WineRegistryEditor implements Closeable {
 
         if (success) {
             modified = true;
-            tempFile.renameTo(cloneFile);
+            replaceFile(tempFile, cloneFile);
             return new Location(offset, totalLength, totalLength);
         } else {
             tempFile.delete();
@@ -391,7 +402,7 @@ public class WineRegistryEditor implements Closeable {
 
         if (success) {
             modified = true;
-            tempFile.renameTo(cloneFile);
+            replaceFile(tempFile, cloneFile);
         } else tempFile.delete();
     }
 
@@ -517,7 +528,7 @@ public class WineRegistryEditor implements Closeable {
 
         if (success) {
             modified = true;
-            tempFile.renameTo(cloneFile);
+            replaceFile(tempFile, cloneFile);
         } else tempFile.delete();
         return success;
     }
