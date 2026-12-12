@@ -135,8 +135,14 @@ if not "%ERR%"=="0" (
   exit /b %ERR%
 )
 
+set "BUILT_APK=%PROJECT_DIR%\app\build-win\outputs\apk\debug\app-debug.apk"
+if not exist "%BUILT_APK%" (
+  echo ERROR: Gradle finished but the APK was not found: "%BUILT_APK%"
+  exit /b 1
+)
+
 echo.
 echo BUILD OK
-echo APK should be here:
-echo D:\procect vscode\sdkkkk\build-win\outputs\apk\debug\app-debug.apk
+echo APK:
+echo %BUILT_APK%
 exit /b 0
