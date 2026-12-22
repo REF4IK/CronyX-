@@ -89,6 +89,9 @@
     <string name="steam_ui_preparing">Подготовка…</string>
     <string name="steam_ui_save_launch">Сохранить запуск</string>
     <string name="steam_ui_client">Клиент Steam</string>
+    <string name="steam_ui_native">Native</string>
+    <string name="steam_native_open_host">Открыть нативный хост</string>
+    <string name="steam_native_host_notice">Импорт комплекта ARM64, запуск и диагностика ядра. Для запуска нужен совместимый runtime; интерфейс Steam и запуск игр ещё не подключены.</string>
     <string name="steam_ui_launch">Запуск Steam</string>
     <string name="steam_ui_launch_saved">Запуск сохранён</string>
     <string name="steam_ui_connect_achievements">Подключите Steam, чтобы загрузить достижения</string>
@@ -139,6 +142,10 @@
     <string name="steam_ui_cancel">Отмена</string>
     <string name="steam_ui_uninstall">Удалить</string>
     <string name="steam_ui_configure_game_first">Сначала настройте игру</string>
+    <string name="steam_pc_engine_settings">Настройки ПК-движка</string>
+    <string name="steam_compat_unavailable">Steam не смог выбрать CronyX Proton. Установка остановлена, чтобы не скачивать дополнительные компоненты.</string>
+    <string name="steam_valve_missing_exe">Сначала установите Windows-версию игры в Steam.</string>
+    <string name="steam_valve_no_windows_exe">Windows-версии этой игры не установлено. Удалите игру и установите снова.</string>
     <string name="steam_ui_configure_mode_exe">Сначала выберите способ запуска и исполняемый файл</string>
     <string name="steam_ui_enable_signin">Включите Steam и войдите перед игрой</string>
     <string name="steam_ui_exit_configure">Выйдите из игры перед настройкой</string>

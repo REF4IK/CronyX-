@@ -71,7 +71,6 @@ private val drawerItems = listOf(
     DrawerItem(R.string.saves, Icons.Filled.Save, Screen.Saves),
     DrawerItem(R.string.box64_rc_file, Icons.Filled.Code, Screen.Box86_64RC),
     DrawerItem(R.string.contents, Icons.Filled.Extension, Screen.Contents),
-    DrawerItem(R.string.steam, Icons.Filled.Folder, Screen.Steam),
     DrawerItem(R.string.adrenotools_gpu_drivers, Icons.Filled.Adb, Screen.Adrenotools),
     DrawerItem(R.string.settings, Icons.Filled.Settings, Screen.Settings),
     DrawerItem(R.string.about, Icons.Filled.Info, Screen.About),

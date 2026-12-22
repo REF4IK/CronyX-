@@ -13,6 +13,7 @@ import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.Toast;
 
 import androidx.preference.PreferenceManager;
 
@@ -67,7 +68,7 @@ public class XrActivity extends XServerDisplayActivity implements TextWatcher {
     @Override
     public synchronized void onPause() {
         EditText text = findViewById(R.id.XRTextInput);
-        text.removeTextChangedListener(this);
+        if (text != null) text.removeTextChangedListener(this);
         super.onPause();
     }
 
@@ -78,6 +79,7 @@ public class XrActivity extends XServerDisplayActivity implements TextWatcher {
         mouseSpeed = new com.winlator.cmod.core.MmkvPreferences().getFloat("cursor_speed", 1.0f);
 
         EditText text = findViewById(R.id.XRTextInput);
+        if (text == null) return;
         text.setVisibility(View.VISIBLE);
         text.getEditableText().clear();
         text.addTextChangedListener(this);
@@ -86,7 +88,8 @@ public class XrActivity extends XServerDisplayActivity implements TextWatcher {
     @Override
     public synchronized void onDestroy() {
         super.onDestroy();
-        System.exit(0);
+        // Cold finishes (guest never started) return to the caller instead of killing the process.
+        if (isGuestEnvironmentStarted()) System.exit(0);
     }
 
     @Override

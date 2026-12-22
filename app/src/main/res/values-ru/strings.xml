@@ -1256,6 +1256,9 @@
     <string name="fm_item_actions">&#x0414;&#x0435;&#x0439;&#x0441;&#x0442;&#x0432;&#x0438;&#x044F; &#x0441; &#x044D;&#x043B;&#x0435;&#x043C;&#x0435;&#x043D;&#x0442;&#x043E;&#x043C;</string>
     <string name="fm_drives_root">&#x0414;&#x0438;&#x0441;&#x043A;&#x0438; &#x043A;&#x043E;&#x043D;&#x0442;&#x0435;&#x0439;&#x043D;&#x0435;&#x0440;&#x0430;</string>
     <string name="steam">Steam</string>
+    <string name="steam_native_card_subtitle">Нативный клиент · Big Picture</string>
+    <string name="steam_native_launch">Запустить нативный Steam</string>
+    <string name="steam_native_launch_failed">Не удалось открыть нативный Steam</string>
     <string name="steam_menu_description">Установите Steam в контейнер, запускайте клиент и импортируйте установленные Steam-игры как ярлыки, которые стартуют через steam.exe -applaunch.</string>
     <string name="steam_install_or_update">Установить Steam</string>
     <string name="steam_run_client">Запустить Steam</string>

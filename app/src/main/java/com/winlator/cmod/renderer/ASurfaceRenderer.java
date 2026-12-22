@@ -52,7 +52,7 @@ public class ASurfaceRenderer implements HostRenderer, WindowManager.OnWindowMod
     private boolean gameCursorVisible = true;
     private final Drawable rootCursorDrawable;
     private Cursor lastCursor = null;
-    private boolean surfaceInitialized = false;
+    private volatile boolean surfaceInitialized = false;
     private int renderListSize = 0;
     private Rect cachedDesktopDst = null;
     private int cachedDesktopSrcW = 0, cachedDesktopSrcH = 0;
@@ -179,6 +179,7 @@ public class ASurfaceRenderer implements HostRenderer, WindowManager.OnWindowMod
 
     // ---- Window surface management ----
     private WindowSurface getOrCreateWindowSurface(int contentId, int w, int h, String debugName) {
+        if (!surfaceInitialized) return null;
         WindowSurface ws = windowSurfaces.get(contentId);
         if (ws != null && (ws.width != w || ws.height != h)) {
             windowSurfaces.remove(contentId);
@@ -268,22 +269,45 @@ public class ASurfaceRenderer implements HostRenderer, WindowManager.OnWindowMod
     }
 
     // ---- Surface lifecycle ----
+    // Clears every Java-side scene/geometry cache so a fresh native context
+    // (init or reattach) never inherits stale registrations, rects, or serials.
+    private void resetSceneCaches() {
+        windowSurfaces.clear();
+        cachedDesktopDst = null;
+        cachedDesktopSrcW = 0;
+        cachedDesktopSrcH = 0;
+        desktopWindow = null;
+        renderListSize = 0;
+        renderList.clear();
+        pendingPresentSerial = 0;
+        forceFirstFrame = true;
+        skipFPSCount.set(0);
+    }
+
     public void onSurfaceCreated(Surface surface) {
         Log.d("ASurfaceRenderer", "onSurfaceCreated surfaceInitialized=" + surfaceInitialized + " surface=" + surface);
         if (surfaceInitialized) {
             boolean ok = nativeReattachSurface(surface);
             Log.d("ASurfaceRenderer", "onSurfaceCreated reattach ok=" + ok);
-            if (!ok) {
-                surfaceInitialized = false;
-                nativeDestroy();
-            } else {
+            if (ok) {
+                resetSceneCaches();
+                updateTransform();
+                nativeInitScanout();
+                sendCursorToNative(lastCursor);
                 updateScene();
+                resubmitAllBuffers();
                 return;
             }
+            surfaceInitialized = false;
+            nativeDestroy();
         }
-        skipFPSCount.set(0);
+        resetSceneCaches();
         surfaceInitialized = nativeInit(surface, xServer.screenInfo.width, xServer.screenInfo.height);
         Log.d("ASurfaceRenderer", "onSurfaceCreated nativeInit result=" + surfaceInitialized);
+        if (!surfaceInitialized) {
+            Log.e("ASurfaceRenderer", "SurfaceControl initialization failed; renderer remains inactive");
+            return;
+        }
         if (surfaceInitialized) {
             NATIVE_CONTEXT_GENERATION.incrementAndGet();
             nativeSetSfCallbackTarget(this);
@@ -322,19 +346,18 @@ public class ASurfaceRenderer implements HostRenderer, WindowManager.OnWindowMod
 
     public void onSurfaceDestroyed() {
         if (surfaceInitialized) {
+            surfaceInitialized = false;
             nativeDestroyScanout();
             nativeDestroy();
-            surfaceInitialized = false;
         }
-        skipFPSCount.set(0);
-        windowSurfaces.clear();
-        cachedDesktopDst = null;
+        resetSceneCaches();
     }
 
     @Override public int getSurfaceWidth() { return surfaceWidth; }
     @Override public int getSurfaceHeight() { return surfaceHeight; }
 
     private void updateTransform() {
+        if (!surfaceInitialized) return;
         Log.d("ASurfaceRenderer", "updateTransform vOff=" + viewTransformation.viewOffsetX + "," + viewTransformation.viewOffsetY +
                 " vSize=" + viewTransformation.viewWidth + "x" + viewTransformation.viewHeight +
                 " surf=" + surfaceWidth + "x" + surfaceHeight);
@@ -353,6 +376,7 @@ public class ASurfaceRenderer implements HostRenderer, WindowManager.OnWindowMod
     }
 
     public void updateScene() {
+        if (!surfaceInitialized) return;
         Log.d("ASurfaceRenderer", "updateScene START");
         renderListSize = 0;
         try (XLock xl = xServer.lock(XServer.Lockable.WINDOW_MANAGER, XServer.Lockable.DRAWABLE_MANAGER)) {
@@ -468,6 +492,7 @@ public class ASurfaceRenderer implements HostRenderer, WindowManager.OnWindowMod
 
     // ---- Cursor handling ----
     private void sendCursorToNative(Cursor cursor) {
+        if (!surfaceInitialized) return;
         if (!containerCursorVisible) return;
         Drawable cd = cursor != null ? cursor.cursorImage : rootCursorDrawable;
         if (cursor != null && !cursor.isVisible()) return;
@@ -481,7 +506,7 @@ public class ASurfaceRenderer implements HostRenderer, WindowManager.OnWindowMod
 
     // ---- Buffer submission ----
     private void pushCpuImageToNative(int windowId, Drawable drawable) {
-        if (drawable == null) return;
+        if (!surfaceInitialized || drawable == null) return;
         Window pw = xServer.inputDeviceManager.getPointWindow();
         Cursor cursor = pw != null ? pw.attributes.getCursor() : null;
         if (cursor != null && gameCursorVisible != cursor.isVisible()) {
@@ -490,7 +515,9 @@ public class ASurfaceRenderer implements HostRenderer, WindowManager.OnWindowMod
         }
         synchronized (drawable.renderLock) {
             if (drawable.getTexture() instanceof AHBImage g) {
-                g.prepareScanoutSources();
+                // Direct scanout (sfCompatMode == false) submits the source AHB
+                // as-is; converter registration is only needed for the compat path.
+                if (sfCompatMode) g.prepareScanoutSources();
                 long ahbPtr = g.getScanoutHardwareBufferPtr();
                 Log.d("ASurfaceRenderer", "pushCpuImageToNative id=" + windowId + " ahbPtr=0x" + Long.toHexString(ahbPtr) + " w=" + drawable.width + " h=" + drawable.height);
                 if (ahbPtr != 0) {
@@ -508,7 +535,7 @@ public class ASurfaceRenderer implements HostRenderer, WindowManager.OnWindowMod
     }
 
     private void pushGpuImageToNative(int windowId, Drawable drawable, int xSerial) {
-        if (drawable == null) return;
+        if (!surfaceInitialized || drawable == null) return;
         Window pw = xServer.inputDeviceManager.getPointWindow();
         Cursor cursor = pw != null ? pw.attributes.getCursor() : null;
         if (cursor != null && gameCursorVisible != cursor.isVisible()) {
@@ -587,8 +614,10 @@ public class ASurfaceRenderer implements HostRenderer, WindowManager.OnWindowMod
                 lastCursor = cursor;
                 sendCursorToNative(cursor);
             }
-            nativeScanoutSetCursorPos(x, y, (short) cursor.hotSpotX, (short) cursor.hotSpotY,
-                    containerCursorVisible && gameCursorVisible);
+            if (surfaceInitialized) {
+                nativeScanoutSetCursorPos(x, y, (short) cursor.hotSpotX, (short) cursor.hotSpotY,
+                        containerCursorVisible && gameCursorVisible);
+            }
         }
     }
 
@@ -607,7 +636,7 @@ public class ASurfaceRenderer implements HostRenderer, WindowManager.OnWindowMod
                 }
             }
             if (content.getTexture() instanceof AHBImage g) {
-                g.prepareScanoutSources();
+                if (sfCompatMode) g.prepareScanoutSources();
             }
         }
         updateScene();
@@ -620,15 +649,14 @@ public class ASurfaceRenderer implements HostRenderer, WindowManager.OnWindowMod
     @Override
     public void onUnmapWindow(Window window) {
         windowSurfaces.remove(window.id);
-        nativeUnregisterWindowSC(window.id);
+        if (surfaceInitialized) nativeUnregisterWindowSC(window.id);
         updateScene();
     }
 
     public void onDestroyWindow(Window window) {
         if (window == desktopWindow) desktopWindow = null;
         windowSurfaces.remove(window.id);
-        windowSurfaces.remove(window.id);
-        nativeUnregisterWindowSC(window.id);
+        if (surfaceInitialized) nativeUnregisterWindowSC(window.id);
         updateScene();
     }
 
@@ -642,7 +670,7 @@ public class ASurfaceRenderer implements HostRenderer, WindowManager.OnWindowMod
         }
         if (resized) {
             windowSurfaces.remove(window.id);
-            nativeUnregisterWindowSC(window.id);
+            if (surfaceInitialized) nativeUnregisterWindowSC(window.id);
         }
         updateScene();
     }
@@ -662,7 +690,7 @@ public class ASurfaceRenderer implements HostRenderer, WindowManager.OnWindowMod
     public void setCursorVisible(boolean visible) {
         containerCursorVisible = visible;
         if (visible) sendCursorToNative(lastCursor);
-        else nativeScanoutSetCursorVisibility(false);
+        else if (surfaceInitialized) nativeScanoutSetCursorVisibility(false);
     }
 
     @Override
@@ -711,11 +739,11 @@ public class ASurfaceRenderer implements HostRenderer, WindowManager.OnWindowMod
     @Override
     public void forceCleanup() {
         if (surfaceInitialized) {
+            surfaceInitialized = false;
             nativeDestroyScanout();
             nativeDestroy();
-            surfaceInitialized = false;
         }
-        windowSurfaces.clear();
+        resetSceneCaches();
     }
 
     @Override

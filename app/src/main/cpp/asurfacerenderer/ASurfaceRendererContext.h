@@ -35,6 +35,7 @@ public:
     ASurfaceRendererContext(ANativeWindow* window, int cWidth, int cHeight);
     ~ASurfaceRendererContext();
 
+    bool isReady() const { return scanoutApiLoaded && fnSCCreateFromWin && window; }
     bool reattachSurface(ANativeWindow* newWindow);
 
     void initScanout();
@@ -167,7 +168,6 @@ private:
     void* fnSTSetVisibility    = nullptr;
     void* fnSTSetGeometry      = nullptr;
     void* fnSTSetBufferTransparency = nullptr;
-    void* fnSTSetBufferTransform    = nullptr;
     void* fnSTReparent         = nullptr;
     void* fnSTSetOnComplete    = nullptr;
     void* fnSTStatsGetPreviousReleaseFenceFd = nullptr;

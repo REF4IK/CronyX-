@@ -12,6 +12,7 @@
 #include <functional>
 #include <cerrno>
 #include <chrono>
+#include <climits>
 #include <fcntl.h>
 #include <poll.h>
 #include <vector>
@@ -42,7 +43,6 @@ typedef void  (*pfn_STSetZOrder)(void*, void*, int32_t);
 typedef void  (*pfn_STSetVisibility)(void*, void*, int8_t);
 typedef void  (*pfn_STSetGeometry)(void*, void*, const ARect*, const ARect*, int32_t);
 typedef void  (*pfn_STSetBufferTransparency)(void*, void*, int8_t);
-typedef void  (*pfn_STSetBufferTransform)(void*, void*, int32_t);
 typedef void  (*pfn_STSetOnComplete)(void* transaction, void* context,
                                      void (*callback)(void* context, void* stats));
 typedef int   (*pfn_STStatsGetPreviousReleaseFenceFd)(void* stats, void* surface_control);
@@ -61,9 +61,16 @@ typedef void  (*pfn_STReparent)(void*, void*, void*);
 #define ST_REPARENT(t,sc,p)    if(fnSTReparent) ((pfn_STReparent)fnSTReparent)((t),(sc),(p))
 
 #define AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM 5
+// ASurfaceTransaction_setGeometry transform flags: 0 (NONE) keeps the previous
+// transform, 1 (IDENTITY) requests identity. All callers here want identity.
+#ifndef ASURFACE_TRANSACTION_TRANSFORM_IDENTITY
+#define ASURFACE_TRANSACTION_TRANSFORM_IDENTITY 1
+#endif
 
 void ASurfaceRendererContext::oneShot(std::function<void(void*)> fill) {
+    if (!isReady()) return;
     void* tx = ST_CREATE();
+    if (!tx) return;
     fill(tx);
     ST_APPLY(tx);
     ST_DELETE(tx);
@@ -72,10 +79,8 @@ void ASurfaceRendererContext::oneShot(std::function<void(void*)> fill) {
 CallbackTarget::~CallbackTarget() {
     if (globalRef && vm) {
         JNIEnv* env = nullptr;
-        bool attached = false;
         if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_EDETACHED) {
             vm->AttachCurrentThreadAsDaemon(reinterpret_cast<JNIEnv**>(&env), nullptr);
-            attached = true;
         }
         if (env) env->DeleteGlobalRef(globalRef);
     }
@@ -84,13 +89,19 @@ CallbackTarget::~CallbackTarget() {
 ASurfaceRendererContext::ASurfaceRendererContext(ANativeWindow* win, int cWidth, int cHeight)
         : window(win), surfaceWidth(cWidth), surfaceHeight(cHeight), containerWidth(cWidth), containerHeight(cHeight)
 {
-    loadScanoutApi();
-    initGPUConverter();
+    if (window && cWidth > 0 && cHeight > 0 && loadScanoutApi()) {
+        initGPUConverter();
+    }
 }
 
 ASurfaceRendererContext::~ASurfaceRendererContext() {
     // Stop accepting new frames and drain the pool's condition waiters.
     beginShutdown();
+
+    if (currentTx) {
+        ST_DELETE(currentTx);
+        currentTx = nullptr;
+    }
 
     // Retire every live SurfaceControl via OnComplete callbacks so their slots
     // are released before we tear down the pool.
@@ -136,30 +147,34 @@ bool ASurfaceRendererContext::loadScanoutApi() {
     void* lib = dlopen("libandroid.so", RTLD_NOW | RTLD_NOLOAD);
     if (!lib) lib = dlopen("libandroid.so", RTLD_NOW);
     if (!lib) { SCANOUT_LOG("loadScanoutApi: dlopen failed: %s", dlerror()); return false; }
-    fnSCCreateFromWin = dlsym(lib, "ASurfaceControl_createFromWindow");
-    fnSCRelease       = dlsym(lib, "ASurfaceControl_release");
-    fnSTCreate        = dlsym(lib, "ASurfaceTransaction_create");
-    fnSTDelete        = dlsym(lib, "ASurfaceTransaction_delete");
-    fnSTApply         = dlsym(lib, "ASurfaceTransaction_apply");
-    fnSTSetBuffer     = dlsym(lib, "ASurfaceTransaction_setBuffer");
+    const char* missingSymbol = nullptr;
+    auto required = [&](void*& function, const char* name) {
+        function = dlsym(lib, name);
+        if (!function && !missingSymbol) missingSymbol = name;
+    };
+    required(fnSCCreateFromWin, "ASurfaceControl_createFromWindow");
+    required(fnSCRelease, "ASurfaceControl_release");
+    required(fnSTCreate, "ASurfaceTransaction_create");
+    required(fnSTDelete, "ASurfaceTransaction_delete");
+    required(fnSTApply, "ASurfaceTransaction_apply");
+    required(fnSTSetBuffer, "ASurfaceTransaction_setBuffer");
     fnSTSetZOrder     = dlsym(lib, "ASurfaceTransaction_setZOrder");
-    fnSTSetVisibility = dlsym(lib, "ASurfaceTransaction_setVisibility");
-    fnSTSetGeometry   = dlsym(lib, "ASurfaceTransaction_setGeometry");
-    fnSTSetOnComplete = dlsym(lib, "ASurfaceTransaction_setOnComplete");
-    fnSTSetBufferTransparency = dlsym(lib, "ASurfaceTransaction_setBufferTransparency");
-    fnSTSetBufferTransform = dlsym(lib, "ASurfaceTransaction_setBufferTransform");
-    fnSTReparent      = dlsym(lib, "ASurfaceTransaction_reparent");
-    fnSTStatsGetPreviousReleaseFenceFd = dlsym(lib, "ASurfaceTransactionStats_getPreviousReleaseFenceFd");
+    required(fnSTSetVisibility, "ASurfaceTransaction_setVisibility");
+    // API 29 setGeometry already sets the transform; all callers request identity.
+    required(fnSTSetGeometry, "ASurfaceTransaction_setGeometry");
+    required(fnSTSetOnComplete, "ASurfaceTransaction_setOnComplete");
+    required(fnSTSetBufferTransparency, "ASurfaceTransaction_setBufferTransparency");
+    required(fnSTReparent, "ASurfaceTransaction_reparent");
+    required(fnSTStatsGetPreviousReleaseFenceFd, "ASurfaceTransactionStats_getPreviousReleaseFenceFd");
+    // libandroid is also a linked dependency of asurface_renderer.
+    dlclose(lib);
 
-    bool coreOk = fnSCCreateFromWin && fnSCRelease && fnSTCreate && fnSTDelete && fnSTApply && fnSTSetBuffer && fnSTSetVisibility &&
-                  fnSTSetGeometry && fnSTSetOnComplete && fnSTSetBufferTransparency && fnSTSetBufferTransform && fnSTReparent &&
-                  fnSTStatsGetPreviousReleaseFenceFd;
-    if (!coreOk) {
-        SCANOUT_LOG("loadScanoutApi: surface symbols missing");
+    if (missingSymbol) {
+        SCANOUT_LOG("loadScanoutApi: required symbol missing: %s", missingSymbol);
         fnSCCreateFromWin = fnSCRelease = fnSTCreate = fnSTDelete = fnSTApply =
         fnSTStatsGetPreviousReleaseFenceFd = fnSTSetBufferTransparency =
         fnSTSetBuffer = fnSTSetZOrder = fnSTSetVisibility = fnSTSetOnComplete =
-        fnSTSetGeometry = fnSTReparent = fnSTSetBufferTransform = nullptr;
+        fnSTSetGeometry = fnSTReparent = nullptr;
         return false;
     }
     SCANOUT_LOG("loadScanoutApi: OK");
@@ -277,7 +292,7 @@ void ASurfaceRendererContext::applyCursorGeometry(short x, short y, short hotX, 
     ARect srcR{ 0, 0, scanoutCursorBufW, scanoutCursorBufH };
     ARect dstR{ px, py, px + curW, py + curH };
     void* tx = ST_CREATE();
-    ST_SETGEO(tx, scanoutCursorSC, &srcR, &dstR, 0);
+    ST_SETGEO(tx, scanoutCursorSC, &srcR, &dstR, ASURFACE_TRANSACTION_TRANSFORM_IDENTITY);
     ST_SETVIS(tx, scanoutCursorSC, cursorVisible);
     ST_APPLY(tx);
     ST_DELETE(tx);
@@ -569,6 +584,7 @@ bool ASurfaceRendererContext::attachTransactionCompleteCallback(void* transactio
 }
 
 void ASurfaceRendererContext::beginTransaction() {
+    if (!isReady() || shutdownStarted.load(std::memory_order_acquire)) return;
     if (!currentTx) {
         currentTx = ST_CREATE();
     }
@@ -599,7 +615,7 @@ void ASurfaceRendererContext::updateWindow(int64_t contentId, bool visible, int 
     if (visible) {
         ARect local_srcR{srcL, srcT, srcR, srcB};
         ARect local_dstR{dstL, dstT, dstR, dstB};
-        ST_SETGEO(tx, sc, &local_srcR, &local_dstR, 0);
+        ST_SETGEO(tx, sc, &local_srcR, &local_dstR, ASURFACE_TRANSACTION_TRANSFORM_IDENTITY);
         ST_SETZORDER(tx, sc, zOrder);
     }
 
@@ -744,11 +760,12 @@ void ASurfaceRendererContext::initGPUConverter() {
     // GL objects during nativeInit rather than stalling the first real frame.
     if (!blitConverter->initialize()) {
         LOGE("BlitConverter EGL/GL pre-initialization failed");
+    } else {
+        LOGI("BlitConverter initialized");
     }
 
     acceptingConvertedFrames.store(true,  std::memory_order_release);
     shutdownStarted.store(false, std::memory_order_release);
-    LOGI("BlitConverter initialized");
 }
 
 void ASurfaceRendererContext::beginShutdown() {
@@ -798,8 +815,10 @@ void ASurfaceRendererContext::destroyConvertedBufferPool() {
     {
         std::lock_guard<std::mutex> lock(state->mutex);
         if (state->pendingCallbacks != 0) {
-            LOGW("Destroying converted pool with %zu callbacks still pending",
+            LOGW("Retaining converted pool for %zu pending callbacks",
                  state->pendingCallbacks);
+            // Each callback owns state and holds raw slot pointers until completion.
+            return;
         }
         slots.swap(state->slots);
     }

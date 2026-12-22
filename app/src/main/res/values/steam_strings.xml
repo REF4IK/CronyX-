@@ -89,6 +89,9 @@
     <string name="steam_ui_preparing">Preparing…</string>
     <string name="steam_ui_save_launch">Save Steam launch</string>
     <string name="steam_ui_client">Steam Client</string>
+    <string name="steam_ui_native">Native</string>
+    <string name="steam_native_open_host">Open native host</string>
+    <string name="steam_native_host_notice">Import an ARM64 bundle, launch and diagnose the core. Launch requires a compatible runtime; Steam UI and game launch are not connected yet.</string>
     <string name="steam_ui_launch">Steam launch</string>
     <string name="steam_ui_launch_saved">Steam launch saved</string>
     <string name="steam_ui_connect_achievements">Connect Steam to load achievements</string>
@@ -139,6 +142,10 @@
     <string name="steam_ui_cancel">Cancel</string>
     <string name="steam_ui_uninstall">Uninstall</string>
     <string name="steam_ui_configure_game_first">Configure the game first</string>
+    <string name="steam_pc_engine_settings">PC engine settings</string>
+    <string name="steam_compat_unavailable">Steam could not select CronyX Proton. Installation stopped to avoid downloading extra runtimes.</string>
+    <string name="steam_valve_missing_exe">Install the Windows version of this game in Steam first.</string>
+    <string name="steam_valve_no_windows_exe">The Windows version of this game is not installed. Remove the game and install it again.</string>
     <string name="steam_ui_configure_mode_exe">Configure the launch method and executable first</string>
     <string name="steam_ui_enable_signin">Enable Steam and sign in before playing</string>
     <string name="steam_ui_exit_configure">Exit the game before configuring</string>

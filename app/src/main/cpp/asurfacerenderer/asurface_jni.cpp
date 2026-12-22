@@ -14,33 +14,45 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
     return JNI_VERSION_1_6;
 }
 
-extern "C" JNIEXPORT bool JNICALL
+extern "C" JNIEXPORT jboolean JNICALL
 Java_com_winlator_cmod_renderer_ASurfaceRenderer_nativeInit(
         JNIEnv* env, jobject, jobject surface, jint w, jint h)
 {
-    ANativeWindow* win = ANativeWindow_fromSurface(env, surface);
-    if (!win) return false;
-
     ASurfaceRendererContext* old;
+    jboolean ready = JNI_FALSE;
     {
         std::unique_lock lk(g_ctxMutex);
-        auto* ctx = new ASurfaceRendererContext(win, w, h);
-        ctx->javaVm = g_javaVm;
         old = g_ctx;
-        g_ctx = ctx;
+        g_ctx = nullptr;
+        ANativeWindow* win = surface && w > 0 && h > 0
+                ? ANativeWindow_fromSurface(env, surface) : nullptr;
+        if (win) {
+            auto ctx = std::make_unique<ASurfaceRendererContext>(win, w, h);
+            if (ctx->isReady()) {
+                ctx->javaVm = g_javaVm;
+                g_ctx = ctx.release();
+                ready = JNI_TRUE;
+            }
+        }
     }
     delete old;
 
-    return true;
+    return ready;
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_renderer_ASurfaceRenderer_nativeDestroy(JNIEnv*, jobject) {
-    std::unique_lock lk(g_ctxMutex);
-    auto* ctx = g_ctx;
-    if (!ctx) return;
-    ctx->beginShutdown();
-    g_ctx = nullptr;
+    ASurfaceRendererContext* ctx = nullptr;
+    {
+        std::unique_lock lk(g_ctxMutex);
+        ctx = g_ctx;
+        if (!ctx) return;
+        ctx->beginShutdown();
+        g_ctx = nullptr;
+    }
+    // The destructor may wait up to 2000ms for pending SF callbacks; do not
+    // hold g_ctxMutex across delete so other JNI calls observe null instead
+    // of blocking on the lock.
     delete ctx;
 }
 

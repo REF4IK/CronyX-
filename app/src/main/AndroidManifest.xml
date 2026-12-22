@@ -38,6 +38,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
 
+    <!-- extractNativeLibs=true (ниже): нативные библиотеки извлекаются в nativeLibraryDir,
+         чтобы PIE-загрузчики (libsteambootstrap.so, steamedroid loader) можно было exec() через ProcessBuilder -->
     <application
         android:name="com.winlator.cmod.PluviaApp"
         android:label="Winlator CMOD"
@@ -51,6 +53,7 @@
         android:hardwareAccelerated="true"
         android:largeHeap="true"
         android:supportsRtl="true"
+        android:extractNativeLibs="true"
         tools:ignore="DataExtractionRules,GoogleAppIndexingWarning">
 
         <!-- Main activity -->
@@ -156,28 +159,6 @@
             android:theme="@style/AppTheme"
             android:exported="false" />
 
-        <activity
-            android:name="com.winlator.cmod.steam.ui.SteamFriendsActivity"
-            android:screenOrientation="sensor"
-            android:exported="false"
-            android:theme="@style/AppThemeFullscreen"
-            android:configChanges="orientation|screenSize|keyboardHidden" />
-
-        <activity
-            android:name=".steam.StoreSettingsActivity"
-            android:screenOrientation="sensor"
-            android:theme="@style/AppThemeFullscreen"
-            android:windowSoftInputMode="adjustResize"
-            android:exported="false" />
-
-        <activity
-            android:name=".steam.SteamActivity"
-            android:screenOrientation="sensor"
-            android:theme="@style/AppThemeFullscreen"
-            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation"
-            android:windowSoftInputMode="adjustResize"
-            android:exported="false" />
-
         <receiver
             android:name=".ShortcutBroadcastReceiver"
             android:exported="true">
@@ -217,11 +198,6 @@
 
         <service
             android:name=".WinlatorForegroundService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
-
-        <service
-            android:name=".steam.SteamService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 

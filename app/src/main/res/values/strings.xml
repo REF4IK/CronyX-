@@ -1003,6 +1003,9 @@
     <string name="shortcuts">Shortcuts</string>
     <string name="file_manager">File Manager</string>
     <string name="steam">Steam</string>
+    <string name="steam_native_card_subtitle">Native client · Big Picture</string>
+    <string name="steam_native_launch">Launch native Steam</string>
+    <string name="steam_native_launch_failed">Could not open the native Steam launcher</string>
     <string name="steam_menu_description">Install Steam into a container, launch the client, and import installed Steam games as shortcuts that start through steam.exe -applaunch.</string>
     <string name="steam_install_or_update">Install Steam</string>
     <string name="steam_run_client">Run Steam</string>

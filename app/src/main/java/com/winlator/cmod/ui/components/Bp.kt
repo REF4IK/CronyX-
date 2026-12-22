@@ -1,4 +1,4 @@
-package com.winlator.cmod.steam.ui
+package com.winlator.cmod.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -527,11 +527,7 @@ fun BpAvatar(hash: String, onClick: () -> Unit, size: Int = 36) {
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (hash.matches(Regex("[a-fA-F0-9]{40}")) && hash.any { it != '0' }) {
-            SteamArt("https://avatars.akamai.steamstatic.com/${hash}_medium.jpg", Modifier.fillMaxSize())
-        } else {
-            Icon(Icons.Outlined.Person, null, Modifier.size((size * 0.55f).dp), tint = BpColors.Dim)
-        }
+        Icon(Icons.Outlined.Person, null, Modifier.size((size * 0.55f).dp), tint = BpColors.Dim)
     }
 }
 

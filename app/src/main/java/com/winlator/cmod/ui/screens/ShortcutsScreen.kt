@@ -5,7 +5,6 @@ import com.winlator.cmod.ui.components.GlassSolidPill
 import androidx.compose.foundation.shape.CircleShape
 import com.winlator.cmod.ui.components.GlassChip
 import com.winlator.cmod.ui.components.GlassSurface
-import com.winlator.cmod.ui.components.GlassBottomNavClearance
 import com.winlator.cmod.ui.components.GlassTokens
 import com.winlator.cmod.ui.components.glassCardBorder
 import com.winlator.cmod.ui.components.glassCardFill
@@ -25,6 +24,8 @@ import android.widget.VideoView
 import android.widget.MediaController
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
@@ -51,6 +52,7 @@ import com.winlator.cmod.core.DohOkHttp
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -62,6 +64,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -89,7 +92,6 @@ import com.winlator.cmod.core.GameTitleMatcher
 import com.winlator.cmod.core.MmkvPreferences
 import com.winlator.cmod.core.ShortcutCoverFetcher
 import com.winlator.cmod.core.SteamImageCache
-import com.winlator.cmod.steam.SteamShortcut
 import com.winlator.cmod.core.gameconfig.GameConfigManager
 import com.winlator.cmod.core.gameconfig.CloudConfigRepoV2
 import com.winlator.cmod.win32.PEParser
@@ -195,9 +197,7 @@ fun ShortcutsScreen(
     } else {
 Column(modifier = Modifier.fillMaxSize()) {
     Box(modifier = Modifier.fillMaxSize().weight(1f)) {
-        if (isGridView && shortcuts.isEmpty()) {
-            ShortcutsEmptyState(Modifier.fillMaxSize())
-        } else if (isGridView) {
+        if (isGridView) {
             // Grid view — большие карточки
             LazyVerticalGrid(
                 columns = GridCells.Fixed(spanCount),
@@ -221,27 +221,21 @@ Column(modifier = Modifier.fillMaxSize()) {
                 modifier = Modifier.fillMaxSize(),
             ) {
                 val listColumns = if (maxWidth >= 650.dp) 2 else 1
-                if (shortcuts.isEmpty()) {
-                    ShortcutsEmptyState(
-                        Modifier.fillMaxSize().padding(bottom = GlassBottomNavClearance + 8.dp),
-                    )
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(listColumns),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 176.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(9.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(shortcuts, key = { it.file?.absolutePath ?: "${it.container.id}:${it.name}" }) { shortcut ->
-                            ShortcutCard(
-                                shortcut = shortcut,
-                                modifier = Modifier.animateItem(),
-                                onClick = { runShortcut(ctx, shortcut) },
-                                onLongClick = { shortcutForCoverPicker = shortcut },
-                                onOpenDetails = { shortcutForSteamInfo = shortcut },
-                            )
-                        }
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(listColumns),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 176.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(shortcuts, key = { it.file?.absolutePath ?: "${it.container.id}:${it.name}" }) { shortcut ->
+                        ShortcutCard(
+                            shortcut = shortcut,
+                            modifier = Modifier.animateItem(),
+                            onClick = { runShortcut(ctx, shortcut) },
+                            onLongClick = { shortcutForCoverPicker = shortcut },
+                            onOpenDetails = { shortcutForSteamInfo = shortcut },
+                        )
                     }
                 }
             }
@@ -598,30 +592,6 @@ private fun GameInfoDialog(info: GameInfo, shortcut: Shortcut, onDismiss: () -> 
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
     )
-}
-
-@Composable
-private fun ShortcutsEmptyState(modifier: Modifier = Modifier) {
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Icon(
-                Icons.Filled.VideogameAsset,
-                contentDescription = null,
-                modifier = Modifier.size(64.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = stringResource(R.string.no_shortcuts),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1425,6 +1395,20 @@ private fun fetchGameDetails(appId: Int, locale: String, callback: (SteamGameInf
     attempt(0)
 }
 
+private fun steamInfoAppIdOf(shortcut: Shortcut): Int? =
+    shortcut.getExtra("steamInfoAppId")?.toIntOrNull()?.takeIf { it > 0 }
+        ?: shortcut.getExtra("steamAppId")?.toIntOrNull()?.takeIf { it > 0 }
+
+private fun saveSteamInfoAppId(shortcut: Shortcut, id: Int?) {
+    shortcut.putExtra("steamInfoAppId", id?.takeIf { it > 0 }?.toString())
+    val managed = shortcut.getExtra("steamAppId").toIntOrNull()?.takeIf { it > 0 } != null &&
+        (shortcut.getExtra("steamLaunchMode").isNotBlank() ||
+            shortcut.getExtra("steamConfigured").isNotBlank() ||
+            shortcut.getExtra("steamExecutable").isNotBlank())
+    if (!managed) shortcut.putExtra("steamAppId", null)
+    shortcut.saveData()
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SteamInfoDialog(
@@ -1441,7 +1425,7 @@ fun SteamInfoDialog(
     val isRussian = locale == "ru"
 
     val initialAppId = remember(shortcut) {
-        SteamShortcut.infoAppId(shortcut)
+        steamInfoAppIdOf(shortcut)
             ?: STEAM_NAME_TO_APP_ID_CACHE[shortcut.name]
             ?: getCachedAppIdByName(ctx, shortcut.name)
     }
@@ -1478,7 +1462,7 @@ fun SteamInfoDialog(
         if (appId <= 0) return
         STEAM_NAME_TO_APP_ID_CACHE[shortcut.name] = appId
         saveCachedAppIdByName(ctx, shortcut.name, appId)
-        SteamShortcut.saveInfoAppId(shortcut, appId)
+        saveSteamInfoAppId(shortcut, appId)
     }
 
     fun loadDetails(appId: Int) {
@@ -1497,7 +1481,7 @@ fun SteamInfoDialog(
                 STEAM_GAME_INFO_CACHE.remove(appId)
                 deleteGameInfoFromDiskCache(ctx, appId)
                 // Clear shortcut's cached appId
-                SteamShortcut.saveInfoAppId(shortcut, null)
+                saveSteamInfoAppId(shortcut, null)
             }
         }
         isLoading = true
@@ -1514,7 +1498,7 @@ fun SteamInfoDialog(
                 } else {
                     android.util.Log.w("CoverArt", "Fetched game info mismatch: shortcut=${shortcut.name} vs game=${info.name} appId=$appId — re-searching")
                     // Name mismatch — clear cached appId and re-search
-                    SteamShortcut.saveInfoAppId(shortcut, null)
+                    saveSteamInfoAppId(shortcut, null)
                     STEAM_NAME_TO_APP_ID_CACHE.remove(shortcut.name)
                     deleteCachedAppIdByName(ctx, shortcut.name)
                     STEAM_GAME_INFO_CACHE.remove(appId)
@@ -1534,7 +1518,7 @@ fun SteamInfoDialog(
             } else {
                 // appdetails returns null for bundle/package ids (e.g. a DLC bundle stored
                 // by an older version). Resolve a real app by name before giving up.
-                SteamShortcut.saveInfoAppId(shortcut, null)
+                saveSteamInfoAppId(shortcut, null)
                 STEAM_NAME_TO_APP_ID_CACHE.remove(shortcut.name)
                 deleteCachedAppIdByName(ctx, shortcut.name)
                 fetchAppIdByName(shortcut.name) { resolvedId ->
@@ -1578,7 +1562,7 @@ fun SteamInfoDialog(
             }
             return@LaunchedEffect
         }
-        val cachedAppId = SteamShortcut.infoAppId(shortcut)
+        val cachedAppId = steamInfoAppIdOf(shortcut)
             ?: STEAM_NAME_TO_APP_ID_CACHE[shortcut.name]
             ?: getCachedAppIdByName(ctx, shortcut.name)
         if (cachedAppId != null && cachedAppId > 0) {

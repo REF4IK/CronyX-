@@ -7,9 +7,6 @@ import android.system.OsConstants;
 
 import com.winlator.cmod.container.Container;
 import com.winlator.cmod.container.Shortcut;
-import com.winlator.cmod.steam.SteamGames;
-import com.winlator.cmod.steam.SteamShortcut;
-
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -508,18 +505,6 @@ public final class GameLocalInputBridge {
     private static File resolveExecutable(Context context, Container container, Shortcut shortcut) {
         if (context == null || container == null || shortcut == null || shortcut.isTemporary()) return null;
         try {
-            Integer appId = SteamShortcut.appId(shortcut);
-            if (appId != null) {
-                if (!"1".equals(shortcut.getExtra("steamConfigured"))) return null;
-                File root = SteamGames.INSTANCE.directory(context, appId).getCanonicalFile();
-                String relative = shortcut.getExtra("steamExecutable").replace('\\', '/');
-                if (relative.isEmpty() || relative.startsWith("/") || relative.contains(":")
-                        || !safePath(relative)) return null;
-                File candidate = new File(root, relative).getCanonicalFile();
-                if (!candidate.toPath().startsWith(root.toPath())) return null;
-                return reliableExecutable(context, container, candidate);
-            }
-
             String exec = null;
             if (shortcut.file != null && shortcut.file.isFile()) {
                 String section = "";

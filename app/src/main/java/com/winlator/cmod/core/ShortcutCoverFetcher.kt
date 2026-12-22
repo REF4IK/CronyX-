@@ -6,7 +6,6 @@ import android.graphics.BitmapFactory
 import android.util.Log
 import com.google.gson.GsonBuilder
 import com.winlator.cmod.container.Shortcut
-import com.winlator.cmod.steam.SteamShortcut
 import com.winlator.cmod.steamgrid.SteamGridDBApi
 import com.winlator.cmod.steamgrid.SteamGridGridsResponse
 import com.winlator.cmod.steamgrid.SteamGridGridsResponseDeserializer
@@ -358,7 +357,8 @@ object ShortcutCoverFetcher {
         val stamp = maxOf(shortcut.file?.lastModified() ?: 0L, exe?.lastModified() ?: 0L)
         TITLE_CACHE[key]?.takeIf { it.stamp == stamp }?.let { return it.appId to it.title }
 
-        val extraAppId = SteamShortcut.infoAppId(shortcut)
+        val extraAppId = shortcut.getExtra("steamInfoAppId")?.toIntOrNull()?.takeIf { it > 0 }
+            ?: shortcut.getExtra("steamAppId")?.toIntOrNull()?.takeIf { it > 0 }
         val identity = exe?.let {
             try {
                 GameTitleParser.identify(it)

@@ -219,14 +219,6 @@ import com.winlator.cmod.renderer.ASurfaceRenderer;
 import com.winlator.cmod.xserver.Drawable;
 import com.winlator.cmod.widget.XServerView;
 
-import com.winlator.cmod.steam.SteamAchievements;
-import com.winlator.cmod.steam.SteamActivity;
-import com.winlator.cmod.steam.SteamCloud;
-import com.winlator.cmod.steam.SteamCloudShutdown;
-import com.winlator.cmod.steam.SteamLaunch;
-import com.winlator.cmod.steam.SteamSession;
-import com.winlator.cmod.steam.SteamSocial;
-
 
 import com.winlator.cmod.widget.FrameRating;
 
@@ -529,13 +521,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     private static final long SAVE_INTERVAL_MS = 1000;
 
-    private volatile boolean ownsSteamSessionPause;
     private final AtomicBoolean exitStarted = new AtomicBoolean(false);
     private volatile boolean guestEnvironmentStarted;
     private volatile boolean ownsContainerSession;
     private volatile int guestExitGeneration;
 
-    public void markSteamSessionPaused() { ownsSteamSessionPause = true; }
+    protected final boolean isGuestEnvironmentStarted() { return guestEnvironmentStarted; }
 
 
 
@@ -1119,13 +1110,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
                     Log.d("XServerDisplayActivity", "Shortcut loaded: name=" + shortcut.name + ", path=" + shortcut.path);
 
-                    if (!SteamLaunch.canLaunch(this, shortcut)) {
-                        if (launchReport != null) launchReport.stage("launch_rejected", "Steam launch prerequisites are not satisfied");
-                        Toast.makeText(this, "Configure the Steam game first, then enable Steam and sign in if required.", Toast.LENGTH_LONG).show();
-                        finish();
-                        return;
-                    }
-
                     // Restore per-game runtime settings (FPS counter, input controls, etc.)
 
                     loadRuntimeSettingsFromShortcut();
@@ -1445,23 +1429,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         }
 
-        final boolean steamLaunch = SteamLaunch.isSteamShortcut(shortcut);
-
-        if (steamLaunch) {
-
-            String steamTitle = getIntent().getStringExtra("shortcut_name");
-
-            if (steamTitle != null && !steamTitle.isEmpty()) preloaderTitle = steamTitle;
-
-            preloaderDialog.setSteamBootMode(true);
-
-            preloaderDialog.setSteamAppId(shortcut.getExtra("steamAppId"));
-
-        }
+        final boolean steamLaunch = false;
 
         if (preloaderTitle != null) preloaderDialog.setTitle(preloaderTitle);
 
-        if (preloaderSubtitle != null && !steamLaunch) preloaderDialog.setSubtitle(preloaderSubtitle);
+        if (preloaderSubtitle != null) preloaderDialog.setSubtitle(preloaderSubtitle);
 
         preloaderDialog.show(R.string.starting_up);
 
@@ -1838,6 +1810,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
 
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        // A singleTask delivery must leave an existing Wine session and its launch intent intact.
+    }
+
     // Method to parse container_id from .desktop file
 
     private int parseContainerIdFromDesktopFile(File desktopFile) {
@@ -2083,6 +2061,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     private void savePlaytimeData() {
 
+        if (playtimePrefs == null || shortcutName == null || shortcutName.isEmpty()) return;
+
         long endTime = System.currentTimeMillis();
 
         long playtime = endTime - startTime;
@@ -2113,8 +2093,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         editor.apply();
 
-
-
         // Reset startTime to the current time for the next interval
 
         startTime = System.currentTimeMillis();
@@ -2126,6 +2104,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
     private void incrementPlayCount() {
+
+        if (playtimePrefs == null || shortcutName == null || shortcutName.isEmpty()) return;
 
         SharedPreferences.Editor editor = playtimePrefs.edit();
 
@@ -2143,7 +2123,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     private boolean isExiting = false;
 
-    public void exitSteamLaunchFailure() { exit(); }
 
     private void exit() {
         if (Looper.myLooper() != Looper.getMainLooper()) {
@@ -2167,15 +2146,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         // РўСЏР¶С‘Р»СѓСЋ СЂР°Р±РѕС‚Сѓ (СЃРѕС…СЂР°РЅРµРЅРёРµ, СѓР±РёР№СЃС‚РІРѕ wine-РїСЂРѕС†РµСЃСЃРѕРІ, РѕС‡РёСЃС‚РєСѓ СЂРµРЅРґРµСЂРµСЂР°)
         // РІС‹РїРѕР»РЅСЏРµРј РІ С„РѕРЅРѕРІРѕРј РїРѕС‚РѕРєРµ, С‡С‚РѕР±С‹ UI РЅРµ В«Р·Р°РІРёСЃР°Р»В» РїСЂРё РІС‹С…РѕРґРµ РёР· РєРѕРЅС‚РµР№РЅРµСЂР°
         new Thread(() -> {
-            SteamCloudShutdown.Result cloudResult = SteamCloudShutdown.skipped();
             String backupError = null;
             try {
                 saveRuntimeSettingsToShortcut();
-
-                if (guestEnvironmentStarted && SteamLaunch.isSteamShortcut(shortcut) && "RealSteam".equals(shortcut.getExtra("steamLaunchMode"))) {
-                    runOnUiThread(() -> preloaderDialog.setStageOnUiThread(getString(R.string.steam_cloud_exit_wait)));
-                    cloudResult = SteamCloud.awaitShutdown(this, shortcut);
-                }
 
                 ProcessHelper.terminateAllWineProcesses();
 
@@ -2229,7 +2202,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             }
 
             // UI-РґРµР№СЃС‚РІРёСЏ вЂ” С‚РѕР»СЊРєРѕ РЅР° РіР»Р°РІРЅРѕРј РїРѕС‚РѕРєРµ
-            final SteamCloudShutdown.Result finalCloudResult = cloudResult;
             final String finalBackupError = backupError;
             runOnUiThread(() -> {
                 if (xServerView != null) xServerView.setVisibility(View.GONE);
@@ -2238,16 +2210,15 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 if (preloaderDialog != null && preloaderDialog.isShowing()) preloaderDialog.close();
 
                 Runnable finishExit = () -> {
-                    if (returnToSteamLibraryIfNeeded()) {
-                        XServerDisplayActivity.super.finish();
-                        return;
-                    }
                     Intent mainIntent = new Intent(this, MainActivity.class);
                     mainIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                     startActivity(mainIntent);
                     XServerDisplayActivity.super.finish();
                 };
-                SteamCloud.showExitOutcome(this, finalCloudResult, finalBackupError, finishExit);
+                if (finalBackupError != null) {
+                    Toast.makeText(this, "Game saves backup failed: " + finalBackupError, Toast.LENGTH_LONG).show();
+                }
+                finishExit.run();
             });
         }, "game-exit-saves").start();
     }
@@ -2276,15 +2247,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         handler.removeCallbacks(savePlaytimeRunnable);
 
         if (restartTriggerObserver != null) restartTriggerObserver.stopWatching();
-
-        if (ownsSteamSessionPause) {
-            ownsSteamSessionPause = false;
-            if (SteamLaunch.isSteamShortcut(shortcut)) {
-                SteamSocial.closeGuest();
-                SteamAchievements.stop();
-            }
-            SteamSession.endGame(getApplicationContext());
-        }
 
         if (ownsContainerSession && !isExiting && container != null) {
             ownsContainerSession = false;
@@ -2492,35 +2454,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
 
-    private boolean returnToSteamLibraryIfNeeded() {
-
-        Intent sourceIntent = getIntent();
-
-        if (sourceIntent == null || !sourceIntent.getBooleanExtra("return_to_steam_library", false)) {
-
-            return false;
-
-        }
-
-
-
-        Intent intent = new Intent(this, SteamActivity.class);
-
-        int appId = sourceIntent.getIntExtra("steam_library_app_id", 0);
-
-        if (appId > 0) {
-
-            intent.putExtra("steam_app_id", appId);
-
-        }
-
-        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-
-        startActivity(intent);
-
-        return true;
-
-    }
 
 
 
@@ -2551,12 +2484,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         }
 
         closeGameRumbleSession();
-
-        if (!isFinishing()) {
-
-            returnToSteamLibraryIfNeeded();
-
-        }
 
         super.finish();
 
@@ -4251,7 +4178,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
 
-        SteamLaunch.apply(this, shortcut, envVars);
 
         // Pass final envVars to the launcher
         if (waylandMode) applyWaylandLaunchEnv(envVars);

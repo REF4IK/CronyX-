@@ -74,7 +74,7 @@ public class LaunchReportEnhancementsTest {
         assertTrue(end.text.contains("row-7999"));
         assertFalse(end.text.contains("user@example.com"));
         assertTrue(end.text.lines().count() <= 4000);
-        String copy = Files.readString(store.exportFile(temp.newFolder(), "process.log").toPath());
+        String copy = new String(Files.readAllBytes(store.exportFile(temp.newFolder(), "process.log").toPath()), StandardCharsets.UTF_8);
         assertTrue(copy.contains("row-0")); assertTrue(copy.contains("row-7999"));
         assertFalse(copy.contains("user@example.com"));
         try { store.fragment("../latest", false); fail("Traversal accepted"); }
@@ -208,8 +208,8 @@ public class LaunchReportEnhancementsTest {
         JsonObject snapshot = store.snapshot(); snapshot.addProperty("schemaVersion", 2);
         snapshot.remove("logStats"); snapshot.remove("observed"); snapshot.remove("processes");
         File directory = new File(root, snapshot.get("id").getAsString());
-        Files.writeString(new File(directory, "report.json").toPath(), snapshot.toString());
-        Files.writeString(new File(directory, "wine-previous.log").toPath(), "legacy-previous\n");
+        Files.write(new File(directory, "report.json").toPath(), snapshot.toString().getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(directory, "wine-previous.log").toPath(), "legacy-previous\n".getBytes(StandardCharsets.UTF_8));
         LaunchReportStore reopened = LaunchReportStore.latest(root, new LaunchReportStore.Redactor());
         assertTrue(reopened.fragment("wine-previous.log", false).text.contains("legacy-previous"));
         assertEquals(2, reopened.snapshot().get("schemaVersion").getAsInt());

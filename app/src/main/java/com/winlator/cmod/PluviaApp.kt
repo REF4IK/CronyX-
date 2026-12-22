@@ -1,8 +1,11 @@
 package com.winlator.cmod
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.Application
+import android.content.Context
 import android.os.Bundle
+import android.os.Process
 import android.util.Log
 import com.winlator.cmod.ui.UiStrings
 import com.winlator.cmod.utils.NetworkMonitor
@@ -15,10 +18,13 @@ import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import android.os.Build.VERSION.SDK_INT
 import java.io.File
+import java.io.FileInputStream
 import com.tencent.mmkv.MMKV
 
 class PluviaApp : Application(), ImageLoaderFactory {
     override fun newImageLoader(): ImageLoader {
+        // :steamcore has no UI/image pipeline; never build the main-process network loader there.
+        if (isNativeCoreProcess()) return ImageLoader.Builder(this).build()
         val cacheDir = File(filesDir, "steam_image_cache")
         if (!cacheDir.exists()) cacheDir.mkdirs()
 
@@ -59,6 +65,8 @@ class PluviaApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // The dedicated native core must not initialize account, network or UI singletons.
+        if (isNativeCoreProcess()) return
         com.winlator.cmod.core.LaunchReportManager.initialize(this)
 
         MMKV.initialize(this)
@@ -111,6 +119,30 @@ class PluviaApp : Application(), ImageLoaderFactory {
                 kotlin.system.exitProcess(10)
             }
         }
+    }
+
+    private fun isNativeCoreProcess(): Boolean {
+        val processName = if (SDK_INT >= 28) {
+            Application.getProcessName()
+        } else {
+            val manager = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            manager?.runningAppProcesses?.firstOrNull { it.pid == Process.myPid() }?.processName
+                ?: runCatching {
+                    FileInputStream("/proc/self/cmdline").use { input ->
+                        val bytes = ByteArray(256)
+                        val count = input.read(bytes)
+                        if (count <= 0) "" else {
+                            val end = (0 until count).firstOrNull { bytes[it] == 0.toByte() } ?: count
+                            String(bytes, 0, end, Charsets.UTF_8)
+                        }
+                    }
+                }.getOrDefault("")
+        }
+        // :steamclient hosts SteamClientCoreService (native adapter path);
+        // it must skip MMKV/UI/account init exactly like :steamcore —
+        // opening DefaultMMKV here crashes (mode mismatch vs main process).
+        return processName == "$packageName:steamcore" ||
+            processName == "$packageName:steamclient"
     }
 
     companion object {

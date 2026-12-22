@@ -77,9 +77,9 @@ import com.winlator.cmod.box86_64.rc.RCFile
 import com.winlator.cmod.midi.MidiManager
 import com.winlator.cmod.contentdialog.ShortcutSettingsDialog
 import com.winlator.cmod.saves.CustomFilePickerActivity
-import com.winlator.cmod.steam.ui.BpColors
-import com.winlator.cmod.steam.ui.BpFlatIcon
-import com.winlator.cmod.steam.ui.BpSectionTitle
+import com.winlator.cmod.ui.components.BpColors
+import com.winlator.cmod.ui.components.BpFlatIcon
+import com.winlator.cmod.ui.components.BpSectionTitle
 import com.winlator.cmod.xenvironment.ImageFs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

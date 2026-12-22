@@ -159,15 +159,15 @@ public class LaunchReportLogsTest {
         LaunchReportStore old = create(root, new LaunchReportStore.Redactor());
         File directory = new File(root, old.snapshot().get("id").getAsString());
         for (LaunchReportLogRouter.Source source : LaunchReportLogRouter.Source.values()) {
-            Files.writeString(new File(directory, source.fileName()).toPath(), "owned");
-            Files.writeString(new File(directory, source.previousFileName()).toPath(), "owned");
+            Files.write(new File(directory, source.fileName()).toPath(), "owned".getBytes(StandardCharsets.UTF_8));
+            Files.write(new File(directory, source.previousFileName()).toPath(), "owned".getBytes(StandardCharsets.UTF_8));
         }
         File unrelated = new File(directory, "user-notes.txt");
-        Files.writeString(unrelated.toPath(), "do not delete or export");
+        Files.write(unrelated.toPath(), "do not delete or export".getBytes(StandardCharsets.UTF_8));
         // Retention orders sessions by their start, not a late exit writer's filesystem mtime.
         JsonObject oldest = old.snapshot();
         oldest.addProperty("startedAt", 1);
-        Files.writeString(new File(directory, "report.json").toPath(), oldest.toString());
+        Files.write(new File(directory, "report.json").toPath(), oldest.toString().getBytes(StandardCharsets.UTF_8));
         for (int i = 0; i < 3; i++) create(root, new LaunchReportStore.Redactor()).finish("closed");
         assertTrue(unrelated.isFile());
         assertArrayEquals(new String[]{"user-notes.txt"}, directory.list());
@@ -183,8 +183,8 @@ public class LaunchReportLogsTest {
         data.addProperty("schemaVersion", 1);
         data.remove("logLayout");
         File directory = new File(root, data.get("id").getAsString());
-        Files.writeString(new File(directory, "report.json").toPath(), data.toString());
-        Files.writeString(new File(directory, "process.log").toPath(), "info:  Legacy combined output\n");
+        Files.write(new File(directory, "report.json").toPath(), data.toString().getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(directory, "process.log").toPath(), "info:  Legacy combined output\n".getBytes(StandardCharsets.UTF_8));
         LaunchReportStore legacy = LaunchReportStore.latest(root, new LaunchReportStore.Redactor());
         legacy.recover();
         assertEquals("combined", legacy.snapshot().get("logLayout").getAsString());

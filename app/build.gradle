@@ -51,6 +51,15 @@ android {
         jvmTarget = '17'
     }
 
+    testOptions {
+        unitTests {
+            // Android stub methods (Log.d etc.) return defaults in unit
+            // tests instead of throwing "not mocked" — several pure-logic
+            // production paths log unconditionally (LaunchReport tests).
+            returnDefaultValues = true
+        }
+    }
+
     // Keep Winlator’s buildTypes
     buildTypes {
         debug {
@@ -208,6 +217,10 @@ dependencies {
     implementation libs.protobuf.java
     implementation libs.javasteam
     implementation libs.javasteam.depotdownloader
+
+    testImplementation libs.junit
+    // Host JVM extraction tests need desktop Zstd natives; Android uses the AAR above.
+    testRuntimeOnly 'com.github.luben:zstd-jni:1.5.2-3'
 }
 
 // Добавляем пустую задачу для исправления ошибки Android Studio

@@ -49,9 +49,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.winlator.cmod.R
-import com.winlator.cmod.steam.ui.BpColors
-import com.winlator.cmod.steam.ui.BpFlatIcon
-import com.winlator.cmod.steam.ui.BpSectionTitle
+import com.winlator.cmod.ui.components.BpColors
+import com.winlator.cmod.ui.components.BpFlatIcon
+import com.winlator.cmod.ui.components.BpSectionTitle
 import com.winlator.cmod.box86_64.Box86_64Preset
 import com.winlator.cmod.box86_64.Box86_64PresetManager
 import com.winlator.cmod.container.Container
