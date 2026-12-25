@@ -166,7 +166,11 @@ fun XServerMenuOverlay(
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val panelWidth = (maxWidth - 140.dp).coerceIn(300.dp, 410.dp)
+        val panelWidth = if (selectedId == R.id.main_menu_fps_counter) {
+            (maxWidth - 140.dp).coerceIn(300.dp, 600.dp)
+        } else {
+            (maxWidth - 140.dp).coerceIn(300.dp, 410.dp)
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()

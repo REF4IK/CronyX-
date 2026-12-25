@@ -8,6 +8,7 @@ import com.winlator.cmod.ui.components.glassTitleColor
 import com.winlator.cmod.ui.components.GlassPill
 import com.winlator.cmod.ui.components.GlassSolidPill
 import com.winlator.cmod.ui.components.GlassFieldShape
+import com.winlator.cmod.ui.components.GlassSwitch
 import com.winlator.cmod.ui.components.glassFieldColors
 import android.app.ActivityManager
 import android.content.BroadcastReceiver
@@ -54,6 +55,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.winlator.cmod.R
@@ -631,7 +633,6 @@ fun XPanelEffects(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
 fun XPanelFps(onDismiss: () -> Unit, onConfigChanged: () -> Unit) {
     val ctx = LocalContext.current
     val config = remember { FpsCounterConfig(ctx) }
-    var enabled by remember { mutableStateOf(config.isEnabled()) }
     var showFps by remember { mutableStateOf(config.isModuleVisible(FpsCounterConfig.Module.FPS)) }
     var showRam by remember { mutableStateOf(config.isModuleVisible(FpsCounterConfig.Module.RAM)) }
     var showGpu by remember { mutableStateOf(config.isModuleVisible(FpsCounterConfig.Module.GPU)) }
@@ -648,6 +649,7 @@ fun XPanelFps(onDismiss: () -> Unit, onConfigChanged: () -> Unit) {
     var showGpuFreq by remember { mutableStateOf(config.isModuleVisible(FpsCounterConfig.Module.GPU_FREQ)) }
     var showBatteryLevel by remember { mutableStateOf(config.isModuleVisible(FpsCounterConfig.Module.BATTERY_LEVEL)) }
     var horizontalLayout by remember { mutableStateOf(config.isHorizontalLayout()) }
+    var enabled by remember { mutableStateOf(config.isEnabled()) }
     var backgroundOpacity by remember { mutableFloatStateOf(config.getBackgroundOpacity().toFloat()) }
     var counterScale by remember { mutableFloatStateOf(config.getCounterScale().toFloat().coerceAtLeast(60f)) }
     var fpsLimit by remember { mutableFloatStateOf(config.getFpsLimit().toFloat()) }
@@ -657,6 +659,8 @@ fun XPanelFps(onDismiss: () -> Unit, onConfigChanged: () -> Unit) {
     GamePanelShell(
         footer = {
             GameFooterOkCancel(
+                okText = stringResource(android.R.string.ok),
+                cancelText = stringResource(android.R.string.cancel),
                 onCancel = onDismiss,
                 onOk = {
                     config.setEnabled(enabled)
@@ -687,34 +691,133 @@ fun XPanelFps(onDismiss: () -> Unit, onConfigChanged: () -> Unit) {
             )
         }
     ) { bottomPadding ->
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = bottomPadding)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = bottomPadding)
+        ) {
             GameSwitchRow(stringResource(R.string.fps_counter_enabled), enabled) { enabled = it }
             GameSliderRow(
                 label = if (fpsLimit == 0f) stringResource(R.string.fps_counter_no_limit) else "${fpsLimit.toInt()}",
-                valueText = "", value = fpsLimit, onValueChange = { fpsLimit = it.roundToInt().toFloat() },
-                valueRange = 0f..240f, steps = 0
+                valueText = "",
+                value = fpsLimit,
+                onValueChange = { fpsLimit = it.roundToInt().toFloat() },
+                valueRange = 0f..240f,
+                steps = 0
             )
             GameSectionTitle(stringResource(R.string.fps_counter_modules_title))
-            GameCheckRow(stringResource(R.string.fps_counter_show_fps), showFps) { showFps = it }
-            GameCheckRow(stringResource(R.string.fps_counter_show_ram), showRam) { showRam = it }
-            GameCheckRow(stringResource(R.string.fps_counter_show_gpu), showGpu) { showGpu = it }
-            GameCheckRow(stringResource(R.string.fps_counter_show_gpu_load), showGpuLoad) { showGpuLoad = it }
-            GameCheckRow(stringResource(R.string.fps_counter_show_gpu_temp), showGpuTemp) { showGpuTemp = it }
-            GameCheckRow(stringResource(R.string.fps_counter_show_cpu_load), showCpuLoad) { showCpuLoad = it }
-            GameCheckRow(stringResource(R.string.fps_counter_show_cpu_temp), showCpuTemp) { showCpuTemp = it }
-            GameCheckRow(stringResource(R.string.fps_counter_show_renderer), showRenderer) { showRenderer = it }
-            GameCheckRow(stringResource(R.string.fps_counter_show_neuralscale), showNeuralScale) { showNeuralScale = it }
-            GameCheckRow(stringResource(R.string.fps_counter_show_frame_time_graph), showFrameTimeGraph) { showFrameTimeGraph = it }
-            GameCheckRow(stringResource(R.string.fps_counter_show_battery_temp), showBatteryTemp) { showBatteryTemp = it }
-            GameCheckRow(stringResource(R.string.fps_counter_show_battery_voltage), showBatteryVoltage) { showBatteryVoltage = it }
-            GameCheckRow(stringResource(R.string.fps_short_cpu_cores), showCpuCores) { showCpuCores = it }
-            GameCheckRow(stringResource(R.string.fps_short_gpu_freq), showGpuFreq) { showGpuFreq = it }
-            GameCheckRow(stringResource(R.string.fps_short_battery_level), showBatteryLevel) { showBatteryLevel = it }
-            GameSwitchRow(stringResource(R.string.fps_counter_horizontal_layout), horizontalLayout) { horizontalLayout = it }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    FpsCompactModuleRow(
+                        label = stringResource(R.string.fps_counter_show_fps),
+                        checked = showFps,
+                        onCheckedChange = { showFps = it }
+                    )
+                    FpsCompactModuleRow(
+                        label = stringResource(R.string.fps_counter_show_ram),
+                        checked = showRam,
+                        onCheckedChange = { showRam = it }
+                    )
+                    FpsCompactModuleRow(
+                        label = stringResource(R.string.fps_counter_show_gpu),
+                        checked = showGpu,
+                        onCheckedChange = { showGpu = it }
+                    )
+                    FpsCompactModuleRow(
+                        label = stringResource(R.string.fps_counter_show_gpu_load),
+                        checked = showGpuLoad,
+                        onCheckedChange = { showGpuLoad = it }
+                    )
+                    FpsCompactModuleRow(
+                        label = stringResource(R.string.fps_counter_show_gpu_temp),
+                        checked = showGpuTemp,
+                        onCheckedChange = { showGpuTemp = it }
+                    )
+                    FpsCompactModuleRow(
+                        label = stringResource(R.string.fps_counter_show_cpu_load),
+                        checked = showCpuLoad,
+                        onCheckedChange = { showCpuLoad = it }
+                    )
+                    FpsCompactModuleRow(
+                        label = stringResource(R.string.fps_counter_show_cpu_temp),
+                        checked = showCpuTemp,
+                        onCheckedChange = { showCpuTemp = it }
+                    )
+                    FpsCompactModuleRow(
+                        label = stringResource(R.string.fps_counter_show_renderer),
+                        checked = showRenderer,
+                        onCheckedChange = { showRenderer = it }
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    FpsCompactModuleRow(
+                        label = stringResource(R.string.fps_counter_show_neuralscale),
+                        checked = showNeuralScale,
+                        onCheckedChange = { showNeuralScale = it }
+                    )
+                    FpsCompactModuleRow(
+                        label = stringResource(R.string.fps_counter_show_frame_time_graph),
+                        checked = showFrameTimeGraph,
+                        onCheckedChange = { showFrameTimeGraph = it }
+                    )
+                    FpsCompactModuleRow(
+                        label = stringResource(R.string.fps_counter_show_battery_temp),
+                        checked = showBatteryTemp,
+                        onCheckedChange = { showBatteryTemp = it }
+                    )
+                    FpsCompactModuleRow(
+                        label = stringResource(R.string.fps_counter_show_battery_voltage),
+                        checked = showBatteryVoltage,
+                        onCheckedChange = { showBatteryVoltage = it }
+                    )
+                    FpsCompactModuleRow(
+                        label = stringResource(R.string.fps_short_cpu_cores),
+                        checked = showCpuCores,
+                        onCheckedChange = { showCpuCores = it }
+                    )
+                    FpsCompactModuleRow(
+                        label = stringResource(R.string.fps_short_gpu_freq),
+                        checked = showGpuFreq,
+                        onCheckedChange = { showGpuFreq = it }
+                    )
+                    FpsCompactModuleRow(
+                        label = stringResource(R.string.fps_short_battery_level),
+                        checked = showBatteryLevel,
+                        onCheckedChange = { showBatteryLevel = it }
+                    )
+                }
+            }
+            FpsCompactSwitchRow(
+                label = stringResource(R.string.fps_counter_horizontal_layout),
+                checked = horizontalLayout,
+                onCheckedChange = { horizontalLayout = it }
+            )
             GameSectionTitle(stringResource(R.string.fps_counter_background_opacity_title))
-            GameSliderRow("", "${((backgroundOpacity / 255f) * 100).toInt()}%", backgroundOpacity, { backgroundOpacity = it }, 0f..255f)
+            GameSliderRow(
+                label = "",
+                valueText = "${((backgroundOpacity / 255f) * 100).toInt()}%",
+                value = backgroundOpacity,
+                onValueChange = { backgroundOpacity = it },
+                valueRange = 0f..255f
+            )
             GameSectionTitle(stringResource(R.string.fps_counter_scale_title))
-            GameSliderRow("", "${counterScale.toInt()}%", counterScale, { counterScale = it }, 60f..200f)
+            GameSliderRow(
+                label = "",
+                valueText = "${counterScale.toInt()}%",
+                value = counterScale,
+                onValueChange = { counterScale = it },
+                valueRange = 60f..200f
+            )
             GameSectionTitle(stringResource(R.string.fps_counter_style_title))
             val styles = listOf(
                 stringResource(R.string.fps_counter_style_default),
@@ -727,8 +830,79 @@ fun XPanelFps(onDismiss: () -> Unit, onConfigChanged: () -> Unit) {
                 stringResource(R.string.fps_counter_style_gamehub)
             )
             GameChipGroup(styles, counterStyle.coerceIn(styles.indices), { counterStyle = it })
-            GameSwitchRow(stringResource(R.string.fps_counter_white_fonts), whiteFonts) { whiteFonts = it }
+            FpsCompactSwitchRow(
+                label = stringResource(R.string.fps_counter_white_fonts),
+                checked = whiteFonts,
+                onCheckedChange = { whiteFonts = it }
+            )
         }
+    }
+}
+
+@Composable
+private fun FpsCompactModuleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(32.dp)
+            .clip(GameCardShape)
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        GlassSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.height(32.dp)
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = label,
+            color = glassTitleColor(),
+            fontSize = 13.sp,
+            lineHeight = 15.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun FpsCompactSwitchRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .clip(GameCardShape)
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            color = glassTitleColor(),
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(6.dp))
+        GlassSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.height(32.dp)
+        )
     }
 }
 

@@ -104,7 +104,7 @@ public class FpsCounterConfig {
             case BATTERY_LEVEL:
                 return prefs.getBoolean(KEY_SHOW_BATTERY_LEVEL, false);
             case NEURALSCALE:
-                return prefs.getBoolean(KEY_SHOW_NEURALSCALE, true);
+                return prefs.getBoolean(KEY_SHOW_NEURALSCALE, false);
             default:
                 return false;
         }
@@ -232,7 +232,7 @@ public class FpsCounterConfig {
             .putBoolean(KEY_SHOW_CPU_CORES, false)
             .putBoolean(KEY_SHOW_GPU_FREQ, false)
             .putBoolean(KEY_SHOW_BATTERY_LEVEL, false)
-            .putBoolean(KEY_SHOW_NEURALSCALE, true)
+            .putBoolean(KEY_SHOW_NEURALSCALE, false)
             .putBoolean(KEY_HORIZONTAL_LAYOUT, false)
             .putInt(KEY_BACKGROUND_OPACITY, DEFAULT_BACKGROUND_OPACITY)
             .putInt(KEY_COUNTER_SCALE, 60)

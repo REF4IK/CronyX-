@@ -437,15 +437,15 @@
     <string name="fps_counter_orientation_title">Ориентация компоновки</string>
     <string name="fps_counter_scroll_hint">Прокрутите, чтобы увидеть все параметры</string>
     <string name="fps_counter_settings_title">Настройки счётчика FPS</string>
-    <string name="fps_counter_show_battery_temp">Показать температуру батареи</string>
-    <string name="fps_counter_show_battery_voltage">Показать потребление энергии</string>
-    <string name="fps_counter_show_cpu_temp">Показать температуру процессора</string>
-    <string name="fps_counter_show_fps">Показать FPS</string>
-    <string name="fps_counter_show_frame_time_graph">Показать график времени кадра</string>
-    <string name="fps_counter_show_gpu">Показать информацию о GPU</string>
-    <string name="fps_counter_show_gpu_load">Показать загрузку GPU</string>
-    <string name="fps_counter_show_ram">Показать использование RAM</string>
-    <string name="fps_counter_show_renderer">Показать информацию о рендерере</string>
+    <string name="fps_counter_show_battery_temp">Температура батареи</string>
+    <string name="fps_counter_show_battery_voltage">Потребление энергии</string>
+    <string name="fps_counter_show_cpu_temp">Температура процессора</string>
+    <string name="fps_counter_show_fps">FPS</string>
+    <string name="fps_counter_show_frame_time_graph">График времени кадра</string>
+    <string name="fps_counter_show_gpu">Информация о GPU</string>
+    <string name="fps_counter_show_gpu_load">Загрузка GPU</string>
+    <string name="fps_counter_show_ram">Использование RAM</string>
+    <string name="fps_counter_show_renderer">Информация о рендерере</string>
     <string name="fps_counter_scale_title">Масштаб счётчика</string>
     <string name="fps_counter_scale">Масштаб</string>
     <string name="fps_counter_text_size_title">Размер текста</string>
@@ -1591,8 +1591,8 @@
     <string name="wfg_flow_resolution_note">Большее разрешение потока может улучшить детализацию движения, но сильнее нагрузит GPU.</string>
     <string name="lsfg_global_lossless_dll_installed">Глобальный Lossless.dll выбран: %1$s</string>
     <string name="lsfg_global_lossless_dll_missing">Глобальный Lossless.dll не выбран. Новые контейнеры будут использовать этот файл после выбора здесь.</string>
-    <string name="fps_counter_show_cpu_load">Показать загрузку CPU</string>
-    <string name="fps_counter_show_gpu_temp">Показать температуру GPU</string>
+    <string name="fps_counter_show_cpu_load">Загрузка CPU</string>
+    <string name="fps_counter_show_gpu_temp">Температура GPU</string>
 
     <!-- Shortcut Settings Activity -->
     <string name="shortcut_settings">Настройки ярлыка</string>
@@ -1654,7 +1654,7 @@
     <string name="fps_short_batt_temp">Темп. бат.</string>
     <string name="fps_short_power">Питание</string>
     <string name="fps_short_cpu_cores">Ядра CPU</string>
-    <string name="fps_short_gpu_freq">Част. GPU</string>
+    <string name="fps_short_gpu_freq">Частота GPU</string>
     <string name="fps_short_battery_level">Заряд</string>
 
     <!-- Game Detail / Steam-style page -->
