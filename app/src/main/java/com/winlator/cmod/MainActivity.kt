@@ -57,7 +57,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var preferences: SharedPreferences
-    private lateinit var containerManager: ContainerManager
+    private val containerManager by lazy { ContainerManager(this) }
 
     // Compatibility fields for old Java fragments
     @JvmField
@@ -160,8 +160,6 @@ class MainActivity : AppCompatActivity() {
         setSupportActionBar(hiddenToolbar)
         supportActionBar?.hide()
 
-        containerManager = ContainerManager(this)
-
         val editInputControls = intent.getBooleanExtra("edit_input_controls", false)
         val selectedProfileId = intent.getIntExtra("selected_profile_id", 0)
 
@@ -202,10 +200,7 @@ class MainActivity : AppCompatActivity() {
                             offsetRatioY = wallpaperOffsetY,
                             modifier = Modifier.fillMaxSize(),
                         )
-                        Surface(
-                            modifier = Modifier.fillMaxSize(),
-                            color = Color.Transparent,
-                        ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
                             WinlatorApp(
                                 isDarkMode = darkMode,
                                 preferences = prefsRef,

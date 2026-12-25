@@ -10,6 +10,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -125,28 +128,14 @@ class TaskManagerDialog(private val activity: XServerDisplayActivity) : ContentD
                 ViewGroup.LayoutParams.MATCH_PARENT
             ))
 
-            // Set owners on all levels via reflection to guarantee Compose can resolve them in this dialog window
-            try {
-                val viewClass = Class.forName("android.view.View")
-                val viewTreeLifecycleOwnerClass = Class.forName("androidx.lifecycle.ViewTreeLifecycleOwner")
-                val setLifecycleMethod = viewTreeLifecycleOwnerClass.getMethod("set", viewClass, Class.forName("androidx.lifecycle.LifecycleOwner"))
-                val viewTreeViewModelStoreOwnerClass = Class.forName("androidx.lifecycle.ViewTreeViewModelStoreOwner")
-                val setViewModelStoreMethod = viewTreeViewModelStoreOwnerClass.getMethod("set", viewClass, Class.forName("androidx.lifecycle.ViewModelStoreOwner"))
-                val viewTreeSavedStateRegistryOwnerClass = Class.forName("androidx.savedstate.ViewTreeSavedStateRegistryOwner")
-                val setSavedStateMethod = viewTreeSavedStateRegistryOwnerClass.getMethod("set", viewClass, Class.forName("androidx.savedstate.SavedStateRegistryOwner"))
-
-                val setOwners = { view: View ->
-                    setLifecycleMethod.invoke(null, view, activity)
-                    setViewModelStoreMethod.invoke(null, view, activity)
-                    setSavedStateMethod.invoke(null, view, activity)
-                }
-
-                window?.decorView?.let { setOwners(it) }
-                setOwners(contentView)
-                setOwners(composeView)
-            } catch (e: Exception) {
-                e.printStackTrace()
+            val setOwners = { view: View ->
+                view.setViewTreeLifecycleOwner(activity)
+                view.setViewTreeViewModelStoreOwner(activity)
+                view.setViewTreeSavedStateRegistryOwner(activity)
             }
+            window?.decorView?.let { setOwners(it) }
+            setOwners(contentView)
+            setOwners(composeView)
         }
 
         setOnDismissListener {

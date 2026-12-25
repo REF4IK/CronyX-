@@ -33,8 +33,8 @@ import java.util.Comparator;
 import java.util.concurrent.Executors;
 
 public class ContainerManager {
-    private final ArrayList<Container> containers = new ArrayList<>();
-    private int maxContainerId = 0;
+    private volatile ArrayList<Container> containers = new ArrayList<>();
+    private volatile int maxContainerId = 0;
     private final File homeDir;
     private final Context context;
 
@@ -62,9 +62,9 @@ public class ContainerManager {
     }
 
     // Load containers from the home directory
-    private void loadContainers() {
-        containers.clear();
-        maxContainerId = 0;
+    private synchronized void loadContainers() {
+        ArrayList<Container> loaded = new ArrayList<>();
+        int maxId = 0;
 
         try {
             File[] files = homeDir.listFiles();
@@ -79,8 +79,8 @@ public class ContainerManager {
                             container.setRootDir(new File(homeDir, ImageFs.USER + "-" + container.id));
                             JSONObject data = new JSONObject(FileUtils.readString(container.getConfigFile()));
                             container.loadData(data);
-                            containers.add(container);
-                            maxContainerId = Math.max(maxContainerId, container.id);
+                            loaded.add(container);
+                            maxId = Math.max(maxId, container.id);
                         }
                     }
                 }
@@ -88,6 +88,15 @@ public class ContainerManager {
         } catch (JSONException | NullPointerException e) {
             Log.e("ContainerManager", "Error loading containers", e);
         }
+        containers = loaded;
+        maxContainerId = maxId;
+    }
+
+    private synchronized void addContainer(Container container) {
+        ArrayList<Container> updated = new ArrayList<>(containers);
+        updated.add(container);
+        containers = updated;
+        maxContainerId = Math.max(maxContainerId, container.id);
     }
 
 
@@ -154,8 +163,7 @@ public class ContainerManager {
 //            }
 
             container.saveData();
-            maxContainerId++;
-            containers.add(container);
+            addContainer(container);
             return container;
         } catch (JSONException e) {
             e.printStackTrace();
@@ -208,13 +216,16 @@ public class ContainerManager {
         dstContainer.setFsr4AntiThrottle(srcContainer.isFsr4AntiThrottle());
         dstContainer.saveData();
 
-        maxContainerId++;
-        containers.add(dstContainer);
+        addContainer(dstContainer);
     }
 
 
-    private void removeContainer(Container container) {
-        if (FileUtils.delete(container.getRootDir())) containers.remove(container);
+    private synchronized void removeContainer(Container container) {
+        if (FileUtils.delete(container.getRootDir())) {
+            ArrayList<Container> updated = new ArrayList<>(containers);
+            updated.remove(container);
+            containers = updated;
+        }
     }
 
     public ArrayList<Shortcut> loadShortcuts() {
@@ -364,8 +375,7 @@ public class ContainerManager {
                 newContainer.setRootDir(newContainerDir);
                 newContainer.setName(importDir.getName());
                 newContainer.saveData();
-                containers.add(newContainer);
-                maxContainerId++;
+                addContainer(newContainer);
 
                 Log.d("ContainerManager", "Container imported successfully to: " + newContainerDir.getPath());
                 // Make sure to run the callback after successful import

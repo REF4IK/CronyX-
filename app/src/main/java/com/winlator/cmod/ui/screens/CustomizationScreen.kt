@@ -271,14 +271,16 @@ fun CustomizationScreen(
                     value = uiScale,
                     valueRange = 0.85f..1.3f,
                     label = "${(uiScale * 100).toInt()}%",
-                ) { uiScale = it; saveFloat(ThemePrefs.UI_SCALE, it) }
+                    onValueChangeFinished = { saveFloat(ThemePrefs.UI_SCALE, uiScale) },
+                ) { uiScale = it }
                 SettingsDivider()
                 SliderSettingRow(
                     title = stringResource(com.winlator.cmod.R.string.font_scale),
                     value = fontScale,
                     valueRange = 0.85f..1.3f,
                     label = "${(fontScale * 100).toInt()}%",
-                ) { fontScale = it; saveFloat(ThemePrefs.FONT_SCALE, it) }
+                    onValueChangeFinished = { saveFloat(ThemePrefs.FONT_SCALE, fontScale) },
+                ) { fontScale = it }
             }
 
             // Меню X-Server: скрытие неиспользуемых пунктов
@@ -348,7 +350,8 @@ fun CustomizationScreen(
                     value = animDurationMs.toFloat(),
                     valueRange = 100f..600f,
                     label = "$animDurationMs мс",
-                ) { animDurationMs = it.toInt(); saveInt("animation_duration_ms", it.toInt()) }
+                    onValueChangeFinished = { saveInt("animation_duration_ms", animDurationMs) },
+                ) { animDurationMs = it.toInt() }
                 SettingsDivider()
                 // Превью выбранной анимации: проигрывается при смене стиля
                 // или по тапу на область
@@ -528,7 +531,8 @@ fun CustomizationScreen(
                         value = uiWallpaperSurfaceAlpha.toFloat(),
                         valueRange = 0f..100f,
                         label = "$uiWallpaperSurfaceAlpha%",
-                    ) { uiWallpaperSurfaceAlpha = it.toInt(); saveInt("ui_wallpaper_surface_alpha", it.toInt()) }
+                        onValueChangeFinished = { saveInt("ui_wallpaper_surface_alpha", uiWallpaperSurfaceAlpha) },
+                    ) { uiWallpaperSurfaceAlpha = it.toInt() }
                 }
                 SettingsDivider()
                 SliderSettingRow(
@@ -536,7 +540,8 @@ fun CustomizationScreen(
                     value = uiWallpaperDarken.toFloat(),
                     valueRange = 0f..100f,
                     label = "$uiWallpaperDarken%",
-                ) { uiWallpaperDarken = it.toInt(); saveInt(ThemePrefs.UI_WALLPAPER_DARKEN, it.toInt()) }
+                    onValueChangeFinished = { saveInt(ThemePrefs.UI_WALLPAPER_DARKEN, uiWallpaperDarken) },
+                ) { uiWallpaperDarken = it.toInt() }
                 if (!isAnimatedWallpaper(uiWallpaper)) {
                     SettingsDivider()
                     SliderSettingRow(
@@ -544,7 +549,8 @@ fun CustomizationScreen(
                         value = uiWallpaperBlur.toFloat(),
                         valueRange = 0f..100f,
                         label = "$uiWallpaperBlur%",
-                    ) { uiWallpaperBlur = it.toInt(); saveInt(ThemePrefs.UI_WALLPAPER_BLUR, it.toInt()) }
+                        onValueChangeFinished = { saveInt(ThemePrefs.UI_WALLPAPER_BLUR, uiWallpaperBlur) },
+                    ) { uiWallpaperBlur = it.toInt() }
                 }
             }
 
@@ -745,6 +751,7 @@ private fun SliderSettingRow(
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
     label: String,
+    onValueChangeFinished: (() -> Unit)? = null,
     onValueChange: (Float) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -755,6 +762,7 @@ private fun SliderSettingRow(
         Slider(
             value = value,
             onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
             valueRange = valueRange,
             steps = 8,
         

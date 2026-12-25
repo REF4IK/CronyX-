@@ -2119,4 +2119,5 @@
     <string name="wine_download_title">Загрузка Wine</string>
     <string name="import_driver">Импорт драйвера</string>
     <string name="wayland_x11_only_feature">Эта функция доступна только с дисплейным сервером X11.</string>
+    <string name="saving_container">Сохранение контейнера…</string>
 </resources>

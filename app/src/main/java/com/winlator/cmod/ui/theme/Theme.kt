@@ -563,7 +563,7 @@ fun getColorSchemeFor(
 
 @Composable
 fun SharedPreferences.observeString(key: String, defaultValue: String): State<String> {
-    val state = remember { mutableStateOf(getString(key, defaultValue) ?: defaultValue) }
+    val state = remember(this, key, defaultValue) { mutableStateOf(getString(key, defaultValue) ?: defaultValue) }
     DisposableEffect(this, key) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, k ->
             if (k == key) {
@@ -580,7 +580,7 @@ fun SharedPreferences.observeString(key: String, defaultValue: String): State<St
 
 @Composable
 fun SharedPreferences.observeBoolean(key: String, defaultValue: Boolean): State<Boolean> {
-    val state = remember { mutableStateOf(getBoolean(key, defaultValue)) }
+    val state = remember(this, key, defaultValue) { mutableStateOf(getBoolean(key, defaultValue)) }
     DisposableEffect(this, key) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, k ->
             if (k == key) {
@@ -597,7 +597,7 @@ fun SharedPreferences.observeBoolean(key: String, defaultValue: Boolean): State<
 
 @Composable
 fun SharedPreferences.observeInt(key: String, defaultValue: Int): State<Int> {
-    val state = remember { mutableStateOf(getInt(key, defaultValue)) }
+    val state = remember(this, key, defaultValue) { mutableStateOf(getInt(key, defaultValue)) }
     DisposableEffect(this, key) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, k ->
             if (k == key) {
@@ -614,7 +614,7 @@ fun SharedPreferences.observeInt(key: String, defaultValue: Int): State<Int> {
 
 @Composable
 fun SharedPreferences.observeFloat(key: String, defaultValue: Float): State<Float> {
-    val state = remember { mutableStateOf(getFloat(key, defaultValue)) }
+    val state = remember(this, key, defaultValue) { mutableStateOf(getFloat(key, defaultValue)) }
     DisposableEffect(this, key) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, k ->
             if (k == key) {
@@ -642,7 +642,8 @@ fun WinlatorTheme(
     val context = LocalContext.current
     val prefs = remember { MmkvPreferences() }
 
-    val themeMode by prefs.observeString(ThemePrefs.THEME_MODE, ThemePrefs.resolveThemeMode(prefs))
+    val defaultThemeMode = remember(prefs) { ThemePrefs.resolveThemeMode(prefs) }
+    val themeMode by prefs.observeString(ThemePrefs.THEME_MODE, defaultThemeMode)
     val themeId by prefs.observeString(ThemePrefs.THEME_ID, ThemePrefs.DEFAULT_THEME_ID)
     val customColor by prefs.observeInt(ThemePrefs.CUSTOM_THEME_COLOR, 0xFF1A6C59.toInt())
     val dynamicEnabled by prefs.observeBoolean(ThemePrefs.DYNAMIC_COLOR, false)
@@ -661,22 +662,21 @@ fun WinlatorTheme(
 
     val effectiveDark = forceDark || ThemePrefs.isDarkFromMode(themeMode, darkTheme)
 
-    val colorScheme = if (dynamicEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    val dynamicScheme = if (dynamicEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         if (effectiveDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else {
-        remember(themeId, effectiveDark, customPrimary, customSecondary, customBackground, customSurface) {
-            getColorSchemeFor(
-                themeId,
-                effectiveDark,
-                customPrimary,
-                CustomThemeColors(
-                    primaryArgb = customPrimary,
-                    secondaryArgb = customSecondary,
-                    backgroundArgb = customBackground,
-                    surfaceArgb = customSurface,
-                ),
-            )
-        }
+    } else null
+    val colorScheme = remember(dynamicScheme, themeId, effectiveDark, customPrimary, customSecondary, customBackground, customSurface) {
+        dynamicScheme ?: getColorSchemeFor(
+            themeId,
+            effectiveDark,
+            customPrimary,
+            CustomThemeColors(
+                primaryArgb = customPrimary,
+                secondaryArgb = customSecondary,
+                backgroundArgb = customBackground,
+                surfaceArgb = customSurface,
+            ),
+        )
     }
 
     // Обои установлены (изображение/GIF/видео): поверхности становятся
@@ -685,52 +685,56 @@ fun WinlatorTheme(
     val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val translucentSurfaces = remember(uiWallpaper) { uiWallpaper.isNotEmpty() } && !isLandscape
-    val effectiveColorScheme = if (translucentSurfaces) {
-        val alpha = (surfaceAlpha.coerceIn(0, 100) / 100f)
-        colorScheme.copy(
-            background = colorScheme.background.copy(alpha = alpha),
-            surface = colorScheme.surface.copy(alpha = alpha),
-            surfaceVariant = colorScheme.surfaceVariant.copy(alpha = alpha),
-            surfaceContainer = colorScheme.surfaceContainer.copy(alpha = alpha),
-            surfaceContainerHigh = colorScheme.surfaceContainerHigh.copy(alpha = alpha),
-            surfaceContainerHighest = colorScheme.surfaceContainerHighest.copy(alpha = alpha),
-            surfaceContainerLow = colorScheme.surfaceContainerLow.copy(alpha = alpha),
-            surfaceContainerLowest = colorScheme.surfaceContainerLowest.copy(alpha = alpha),
-        )
-    } else {
-        colorScheme
+    val effectiveColorScheme = remember(colorScheme, translucentSurfaces, surfaceAlpha) {
+        if (translucentSurfaces) {
+            val alpha = (surfaceAlpha.coerceIn(0, 100) / 100f)
+            colorScheme.copy(
+                background = colorScheme.background.copy(alpha = alpha),
+                surface = colorScheme.surface.copy(alpha = alpha),
+                surfaceVariant = colorScheme.surfaceVariant.copy(alpha = alpha),
+                surfaceContainer = colorScheme.surfaceContainer.copy(alpha = alpha),
+                surfaceContainerHigh = colorScheme.surfaceContainerHigh.copy(alpha = alpha),
+                surfaceContainerHighest = colorScheme.surfaceContainerHighest.copy(alpha = alpha),
+                surfaceContainerLow = colorScheme.surfaceContainerLow.copy(alpha = alpha),
+                surfaceContainerLowest = colorScheme.surfaceContainerLowest.copy(alpha = alpha),
+            )
+        } else {
+            colorScheme
+        }
     }
 
     // extraSmall/extraLarge задаются явно: AlertDialog берёт радиус из extraLarge,
     // а Surface без явного shape — из small. Без этого стеклянные диалоги получали
     // углы от дефолтного ключа темы, а не 26dp, как карточки.
-    val shapes = when (cornerRadius) {
-        "small" -> Shapes(
-            extraSmall = RoundedCornerShape(4.dp),
-            small = RoundedCornerShape(4.dp),
-            medium = RoundedCornerShape(8.dp),
-            large = RoundedCornerShape(12.dp),
-            extraLarge = RoundedCornerShape(12.dp),
-        )
-        "large" -> Shapes(
-            extraSmall = RoundedCornerShape(12.dp),
-            small = RoundedCornerShape(12.dp),
-            medium = RoundedCornerShape(18.dp),
-            large = RoundedCornerShape(26.dp),
-            extraLarge = RoundedCornerShape(26.dp),
-        )
-        else -> Shapes(
-            extraSmall = RoundedCornerShape(6.dp),
-            small = RoundedCornerShape(8.dp),
-            medium = RoundedCornerShape(16.dp),
-            large = RoundedCornerShape(24.dp),
-            extraLarge = RoundedCornerShape(24.dp),
-        )
+    val shapes = remember(cornerRadius) {
+        when (cornerRadius) {
+            "small" -> Shapes(
+                extraSmall = RoundedCornerShape(4.dp),
+                small = RoundedCornerShape(4.dp),
+                medium = RoundedCornerShape(8.dp),
+                large = RoundedCornerShape(12.dp),
+                extraLarge = RoundedCornerShape(12.dp),
+            )
+            "large" -> Shapes(
+                extraSmall = RoundedCornerShape(12.dp),
+                small = RoundedCornerShape(12.dp),
+                medium = RoundedCornerShape(18.dp),
+                large = RoundedCornerShape(26.dp),
+                extraLarge = RoundedCornerShape(26.dp),
+            )
+            else -> Shapes(
+                extraSmall = RoundedCornerShape(6.dp),
+                small = RoundedCornerShape(8.dp),
+                medium = RoundedCornerShape(16.dp),
+                large = RoundedCornerShape(24.dp),
+                extraLarge = RoundedCornerShape(24.dp),
+            )
+        }
     }
 
     val view = LocalView.current
     if (!view.isInEditMode) {
-        SideEffect {
+        LaunchedEffect(effectiveDark) {
             // Цвет статус-бара задан прозрачным в MainActivity (edge-to-edge),
             // здесь только светлая/тёмная иконография
             WindowCompat.getInsetsController((view.context as Activity).window, view).isAppearanceLightStatusBars = !effectiveDark

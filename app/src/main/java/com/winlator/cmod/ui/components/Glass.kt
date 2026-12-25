@@ -69,9 +69,15 @@ object GlassTokens {
  */
 val GlassBottomNavClearance: Dp = 96.dp
 
+private val GlassCardShape = RoundedCornerShape(GlassTokens.CardRadius)
+private val GlassSheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+
 /** Тёмное ли стекло: зависит от яркости фона темы, а не от флага. */
 @Composable
-fun glassIsDark(): Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f
+fun glassIsDark(): Boolean {
+    val bg = MaterialTheme.colorScheme.background
+    return remember(bg) { bg.luminance() < 0.5f }
+}
 
 /**
  * Ставится равным true внутри [GlassSurface]/[SettingsGroupCard].
@@ -108,24 +114,34 @@ fun glassBorder(): BorderStroke {
 }
 
 @Composable
-fun glassDividerColor(): Color =
-    if (glassIsDark()) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.07f)
+fun glassDividerColor(): Color {
+    val dark = glassIsDark()
+    return remember(dark) { if (dark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.07f) }
+}
 
 @Composable
-fun glassTitleColor(): Color =
-    if (glassIsDark()) Color(0xFFF2F2F4) else Color(0xFF15161A)
+fun glassTitleColor(): Color {
+    val dark = glassIsDark()
+    return remember(dark) { if (dark) Color(0xFFF2F2F4) else Color(0xFF15161A) }
+}
 
 @Composable
-fun glassDescColor(): Color =
-    if (glassIsDark()) Color(0xFF9A9AA0) else Color(0xFF63666D)
+fun glassDescColor(): Color {
+    val dark = glassIsDark()
+    return remember(dark) { if (dark) Color(0xFF9A9AA0) else Color(0xFF63666D) }
+}
 
 @Composable
-fun glassValueColor(): Color =
-    if (glassIsDark()) Color(0xFFC9C9CE) else Color(0xFF454A52)
+fun glassValueColor(): Color {
+    val dark = glassIsDark()
+    return remember(dark) { if (dark) Color(0xFFC9C9CE) else Color(0xFF454A52) }
+}
 
 @Composable
-fun glassChevronColor(): Color =
-    if (glassIsDark()) Color(0xFF6E6E74) else Color(0xFF9AA0A8)
+fun glassChevronColor(): Color {
+    val dark = glassIsDark()
+    return remember(dark) { if (dark) Color(0xFF6E6E74) else Color(0xFF9AA0A8) }
+}
 
 /**
  * Базовая стеклянная панель. Всё стекло в приложении идёт отсюда.
@@ -133,7 +149,7 @@ fun glassChevronColor(): Color =
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(GlassTokens.CardRadius),
+    shape: Shape = GlassCardShape,
     padded: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -145,13 +161,8 @@ fun GlassSurface(
     ) {
         Column(
             modifier = modifier
-                // clip = false обязателен: при клипе HWUI обрезает подъёмность
-                // границами слоя, и тень рисуется ВНУТРИ карточки квадратной полосой.
                 .shadow(10.dp, shape, clip = false)
                 .clip(shape)
-                // Непрозрачная база под стекло. Без неё полупрозрачная заливка
-                // пропускает наружную тень насквозь, и прямоугольник тени
-                // проступает внутри карточки — это и был «квадрат».
                 .background(glassSheetFill())
                 .background(glassFillBrush())
                 .border(glassBorder(), shape)
@@ -190,7 +201,7 @@ internal fun Modifier.glassGroupDivider(): Modifier {
 fun <T> GlassList(
     items: List<T>,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(GlassTokens.CardRadius),
+    shape: Shape = GlassCardShape,
     itemContent: @Composable (T) -> Unit,
 ) {
     GlassSurface(modifier = modifier, shape = shape) {
@@ -409,7 +420,7 @@ fun GlassSectionHeader(
 fun glassAccent(): Color {
     val primary = MaterialTheme.colorScheme.primary
     // Очень тёмный primary (напр. teal #1A6C59 на чёрном) даёт нечитаемый трек
-    return if (primary.luminance() < 0.18f) GlassTokens.AccentFallback else primary
+    return remember(primary) { if (primary.luminance() < 0.18f) GlassTokens.AccentFallback else primary }
 }
 
 /** Пилюля-чип (как «UID 1420106», «Не верифицирован», «Недавние»). */
@@ -497,7 +508,7 @@ fun GlassSheetContent(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+    val shape = GlassSheetShape
     CompositionLocalProvider(
         LocalGlassGrouped provides true,
         LocalContentColor provides glassTitleColor(),
@@ -533,7 +544,7 @@ fun GlassPill(
     contentPadding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
     content: @Composable RowScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(GlassTokens.CardRadius)
+    val shape = GlassCardShape
     CompositionLocalProvider(
         LocalContentColor provides if (enabled) glassTitleColor() else glassTitleColor().copy(alpha = 0.38f),
     ) {
@@ -563,7 +574,7 @@ fun GlassSolidPill(
     contentPadding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
     content: @Composable RowScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(GlassTokens.CardRadius)
+    val shape = GlassCardShape
     val accent = glassAccent()
     CompositionLocalProvider(
         LocalContentColor provides if (enabled) Color.White else Color.White.copy(alpha = 0.6f),
@@ -603,6 +614,7 @@ fun GlassSliderRow(
     steps: Int = 0,
     enabled: Boolean = true,
     desc: String = "",
+    onValueChangeFinished: (() -> Unit)? = null,
 ) {
     val accent = glassAccent()
     Column(
@@ -642,6 +654,7 @@ fun GlassSliderRow(
         Slider(
             value = value,
             onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
             enabled = enabled,
             valueRange = valueRange,
             steps = steps,
@@ -667,7 +680,7 @@ fun GlassPillButton(
     enabled: Boolean = true,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
 ) {
-    val shape = RoundedCornerShape(GlassTokens.CardRadius)
+    val shape = GlassCardShape
     Row(
         modifier
             .fillMaxWidth()
@@ -704,8 +717,10 @@ fun GlassPillButton(
  * surfaceVariant: в стекло-стиле такие плашки полупрозрачные.
  */
 @Composable
-fun glassBadgeFill(): Color =
-    if (glassIsDark()) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)
+fun glassBadgeFill(): Color {
+    val dark = glassIsDark()
+    return remember(dark) { if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f) }
+}
 
 /**
  * Цвета ползунка по стекло-стилю: акцентные дорожка и ручка, тёмный
@@ -714,10 +729,11 @@ fun glassBadgeFill(): Color =
 @Composable
 fun glassSliderColors(): SliderColors {
     val accent = glassAccent()
+    val dark = glassIsDark()
     return SliderDefaults.colors(
         thumbColor = accent,
         activeTrackColor = accent,
-        inactiveTrackColor = if (glassIsDark()) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f),
+        inactiveTrackColor = if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f),
         disabledThumbColor = accent.copy(alpha = 0.38f),
         disabledActiveTrackColor = accent.copy(alpha = 0.24f),
     )
@@ -728,12 +744,14 @@ fun glassSliderColors(): SliderColors {
  * живёт поверх затемнения, и сильная альфа сделала бы текст нечитаемым.
  */
 @Composable
-fun glassCardFill(): Color =
+fun glassCardFill(): Color {
+    val dark = glassIsDark()
     // Полупрозрачная панель: Card не умеет градиент, поэтому берётся среднее
     // значение того же стекла, что рисует GlassSurface. Непрозрачные поверхности
     // (диалоги, листы, боковые панели) используют glassSheetFill, иначе сквозь
     // них просвечивает интерфейс.
-    if (glassIsDark()) Color.White.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.72f)
+    return remember(dark) { if (dark) Color.White.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.72f) }
+}
 
 /**
  * Заливка листов (bottom sheet). Почти непрозрачная: лист перекрывает
@@ -741,8 +759,10 @@ fun glassCardFill(): Color =
  * навигация и FAB (баг, замеченный на скриншотах).
  */
 @Composable
-fun glassSheetFill(): Color =
-    if (glassIsDark()) Color(0xFF141419) else Color(0xFFFFFFFF)
+fun glassSheetFill(): Color {
+    val dark = glassIsDark()
+    return remember(dark) { if (dark) Color(0xFF141419) else Color(0xFFFFFFFF) }
+}
 
 /** Грань стеклянной панели диалога. */
 @Composable
@@ -761,6 +781,7 @@ val GlassFieldShape: Shape = RoundedCornerShape(GlassTokens.InnerRadius)
 fun glassFieldColors(): TextFieldColors {
     val dark = glassIsDark()
     val accent = glassAccent()
+    val error = MaterialTheme.colorScheme.error
     val idle = if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.16f)
     val fill = if (dark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.03f)
     return TextFieldDefaults.colors(
@@ -769,11 +790,11 @@ fun glassFieldColors(): TextFieldColors {
         disabledContainerColor = Color.Transparent,
         errorContainerColor = fill,
         cursorColor = accent,
-        errorCursorColor = MaterialTheme.colorScheme.error,
+        errorCursorColor = error,
         focusedIndicatorColor = accent,
         unfocusedIndicatorColor = idle,
         disabledIndicatorColor = idle.copy(alpha = 0.4f),
-        errorIndicatorColor = MaterialTheme.colorScheme.error,
+        errorIndicatorColor = error,
     )
 }
 
@@ -872,7 +893,7 @@ fun GlassAlertDialog(
     ) {
         Surface(
             modifier = modifier.fillMaxWidth().padding(16.dp),
-            shape = RoundedCornerShape(GlassTokens.CardRadius),
+            shape = GlassCardShape,
             color = glassSheetFill(),
             contentColor = glassTitleColor(),
             border = glassCardBorder(),

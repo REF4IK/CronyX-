@@ -79,7 +79,9 @@ import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 
 /**
  * Полный перенос ContainerDetailFragment.java на Jetpack Compose.
@@ -96,6 +98,7 @@ fun ContainerEditScreen(
     steamStyle: Boolean = false,
 ) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val contentsManager = remember { ContentsManager(ctx) }
     val sp = remember { MmkvPreferences() }
     val container = remember(isEditMode, containerId) {
@@ -122,8 +125,7 @@ fun ContainerEditScreen(
         } else "")
     }
 
-    val wineVersions = remember { loadWineVersions(ctx, contentsManager) }
-    var wineVersionsState by remember { mutableStateOf(wineVersions) }
+    var wineVersionsState by remember { mutableStateOf<List<String>>(emptyList()) }
     var showProtonDialog by remember { mutableStateOf(false) }
     var openGlVersionRefresh by remember { mutableStateOf(0) }
     val openGlImportLauncher = rememberLauncherForActivityResult(
@@ -142,7 +144,7 @@ fun ContainerEditScreen(
 
     var graphicsDriver by remember { mutableStateOf(container?.graphicsDriver ?: Container.DEFAULT_GRAPHICS_DRIVER) }
     var graphicsDriverConfig by remember { mutableStateOf(container?.graphicsDriverConfig ?: Container.DEFAULT_GRAPHICSDRIVERCONFIG) }
-    var wrapperEntries by remember { mutableStateOf(com.winlator.cmod.contents.WrapperManager.driverEntries(ctx)) }
+    var wrapperEntries by remember { mutableStateOf<List<String>>(emptyList()) }
     var showWrapperDownload by remember { mutableStateOf(false) }
     val displayRendererEntries = remember { ctx.resources.getStringArray(R.array.displayrenderers_entries).map { it.lowercase(Locale.ENGLISH) } }
     var displayRenderer by remember { mutableStateOf(container?.displayRenderer ?: Container.DEFAULT_DISPLAY_RENDERER) }
@@ -280,18 +282,31 @@ fun ContainerEditScreen(
     // Загрузка registry keys из user.reg (edit mode)
     LaunchedEffect(container) {
         if (isEditMode && container != null) {
-            val userReg = File(container.rootDir, ".wine/user.reg")
-            if (userReg.exists()) {
-                WineRegistryEditor(userReg).use { reg ->
-                    csmt = reg.getDwordValue("Software\\Wine\\Direct3D", "csmt", 3) ?: 3
-                    val gpuId = reg.getDwordValue("Software\\Wine\\Direct3D", "VideoPciDeviceID", 1728) ?: 1728
-                    gpuNamePos = findGpuNamePosition(ctx, gpuId)
-                    offscreenRenderingMode = reg.getStringValue("Software\\Wine\\Direct3D", "OffScreenRenderingMode", "fbo") ?: "fbo"
-                    strictShaderMath = reg.getDwordValue("Software\\Wine\\Direct3D", "strict_shader_math", 1) ?: 1
-                    videoMemorySize = reg.getStringValue("Software\\Wine\\Direct3D", "VideoMemorySize", "2048") ?: "2048"
-                    mouseWarpOverride = reg.getStringValue("Software\\Wine\\DirectInput", "MouseWarpOverride", "disable") ?: "disable"
-                    logPixels = reg.getDwordValue("Control Panel\\Desktop", "LogPixels", 96) ?: 96
-                }
+            val values = withContext(Dispatchers.IO) {
+                val userReg = File(container.rootDir, ".wine/user.reg")
+                if (userReg.exists()) {
+                    WineRegistryEditor(userReg).use { reg ->
+                        val gpuId = reg.getDwordValue("Software\\Wine\\Direct3D", "VideoPciDeviceID", 1728) ?: 1728
+                        RegistryValues(
+                            csmt = reg.getDwordValue("Software\\Wine\\Direct3D", "csmt", 3) ?: 3,
+                            gpuNamePos = findGpuNamePosition(ctx, gpuId),
+                            offscreenRenderingMode = reg.getStringValue("Software\\Wine\\Direct3D", "OffScreenRenderingMode", "fbo") ?: "fbo",
+                            strictShaderMath = reg.getDwordValue("Software\\Wine\\Direct3D", "strict_shader_math", 1) ?: 1,
+                            videoMemorySize = reg.getStringValue("Software\\Wine\\Direct3D", "VideoMemorySize", "2048") ?: "2048",
+                            mouseWarpOverride = reg.getStringValue("Software\\Wine\\DirectInput", "MouseWarpOverride", "disable") ?: "disable",
+                            logPixels = reg.getDwordValue("Control Panel\\Desktop", "LogPixels", 96) ?: 96,
+                        )
+                    }
+                } else null
+            }
+            if (values != null) {
+                csmt = values.csmt
+                gpuNamePos = values.gpuNamePos
+                offscreenRenderingMode = values.offscreenRenderingMode
+                strictShaderMath = values.strictShaderMath
+                videoMemorySize = values.videoMemorySize
+                mouseWarpOverride = values.mouseWarpOverride
+                logPixels = values.logPixels
             }
         }
     }
@@ -326,13 +341,36 @@ fun ContainerEditScreen(
     val graphicsDriverVersions = remember { ctx.resources.getStringArray(R.array.wrapper_graphics_driver_version_entries).toList() }
     val dxvkVersions = remember { ctx.resources.getStringArray(R.array.dxvk_version_entries).toList() }
 
-    var box64Versions by remember(isArm64EC) {
-        mutableStateOf(loadBox64Versions(ctx, contentsManager, isArm64EC))
+    var box64Versions by remember(isArm64EC) { mutableStateOf<List<String>>(emptyList()) }
+    var fexcoreVersions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var cross86Versions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var contentsSynced by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val lists = withContext(Dispatchers.IO) {
+            contentsManager.syncContents()
+            ContentLists(
+                wine = loadWineVersions(ctx, contentsManager),
+                box64 = loadBox64Versions(ctx, contentsManager, isArm64EC),
+                fex = loadFEXCoreVersions(ctx, contentsManager),
+                cross = loadCross86Versions(ctx, contentsManager),
+                wrapper = com.winlator.cmod.contents.WrapperManager.driverEntries(ctx),
+            )
+        }
+        wineVersionsState = lists.wine
+        box64Versions = lists.box64
+        fexcoreVersions = lists.fex
+        cross86Versions = lists.cross
+        wrapperEntries = lists.wrapper
+        contentsSynced = true
     }
-    var fexcoreVersions by remember {
-        mutableStateOf(loadFEXCoreVersions(ctx, contentsManager))
+    LaunchedEffect(isArm64EC, contentsSynced) {
+        if (contentsSynced) {
+            box64Versions = withContext(Dispatchers.IO) {
+                loadBox64Versions(ctx, contentsManager, isArm64EC)
+            }
+        }
     }
-    val cross86Versions = remember { loadCross86Versions(ctx, contentsManager) }
 
     var presetsRefreshKey by remember { mutableStateOf(0) }
 
@@ -547,6 +585,7 @@ fun ContainerEditScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {
+                    scope.launch {
                     saveContainer(
                                             ctx = ctx, isEditMode = isEditMode, container = container,
                                             containerManager = containerManager, contentsManager = contentsManager,
@@ -577,6 +616,7 @@ fun ContainerEditScreen(
                                             onPreloader = { text -> showPreloader = true; preloaderText = text },
                                             onPreloaderClose = { showPreloader = false },
                                             onDone = onBack)
+                    }
                 },
                 shape = CircleShape,
                 containerColor = if (steamStyle) BpColors.Accent else MaterialTheme.colorScheme.primary,
@@ -1106,7 +1146,12 @@ fun ContainerEditScreen(
             onDismiss = { showBox64Download = false },
             onInstalled = { installedVersion ->
                 box64Version = installedVersion
-                box64Versions = loadBox64Versions(ctx, contentsManager, isArm64EC)
+                scope.launch {
+                    box64Versions = withContext(Dispatchers.IO) {
+                        contentsManager.syncContents()
+                        loadBox64Versions(ctx, contentsManager, isArm64EC)
+                    }
+                }
             }
         )
     }
@@ -1119,7 +1164,12 @@ fun ContainerEditScreen(
             onDismiss = { showFexcoreDownload = false },
             onInstalled = { installedVersion ->
                 fexcoreVersion = installedVersion
-                fexcoreVersions = loadFEXCoreVersions(ctx, contentsManager)
+                scope.launch {
+                    fexcoreVersions = withContext(Dispatchers.IO) {
+                        contentsManager.syncContents()
+                        loadFEXCoreVersions(ctx, contentsManager)
+                    }
+                }
             }
         )
     }
@@ -1129,10 +1179,18 @@ fun ContainerEditScreen(
             currentDriver = graphicsDriver,
             onDismiss = {
                 showWrapperDownload = false
-                wrapperEntries = com.winlator.cmod.contents.WrapperManager.driverEntries(ctx)
+                scope.launch {
+                    wrapperEntries = withContext(Dispatchers.IO) {
+                        com.winlator.cmod.contents.WrapperManager.driverEntries(ctx)
+                    }
+                }
             },
             onInstalled = { id ->
-                wrapperEntries = com.winlator.cmod.contents.WrapperManager.driverEntries(ctx)
+                scope.launch {
+                    wrapperEntries = withContext(Dispatchers.IO) {
+                        com.winlator.cmod.contents.WrapperManager.driverEntries(ctx)
+                    }
+                }
                 graphicsDriver = id
             }
         )
@@ -1142,7 +1200,14 @@ fun ContainerEditScreen(
         WineDownloadDialog(
             ctx = ctx,
             onDismiss = { showProtonDialog = false },
-            onInstalled = { wineVersionsState = loadWineVersions(ctx, contentsManager) },
+            onInstalled = {
+                scope.launch {
+                    wineVersionsState = withContext(Dispatchers.IO) {
+                        contentsManager.syncContents()
+                        loadWineVersions(ctx, contentsManager)
+                    }
+                }
+            },
         )
     }
 
@@ -1520,7 +1585,6 @@ private fun loadWineVersions(ctx: Context, contentsManager: ContentsManager): Li
     val versions = ctx.resources.getStringArray(R.array.wine_entries)
     list.addAll(versions)
     // Установленные профили Wine (только установленные, без дубликатов)
-    contentsManager.syncContents()
     val profiles = contentsManager.getProfiles(ContentProfile.ContentType.CONTENT_TYPE_WINE) ?: emptyList()
     val deduped = linkedMapOf<String, String>()
     for (profile in profiles) {
@@ -1534,7 +1598,6 @@ private fun loadWineVersions(ctx: Context, contentsManager: ContentsManager): Li
 }
 
 private fun loadBox64Versions(ctx: Context, manager: ContentsManager, isArm64EC: Boolean): List<String> {
-    manager.syncContents()
     val list = mutableListOf<String>()
     val originalItems = ctx.resources.getStringArray(
         if (isArm64EC) R.array.wowbox64_version_entries else R.array.box64_version_entries
@@ -1554,7 +1617,6 @@ private fun loadBox64Versions(ctx: Context, manager: ContentsManager, isArm64EC:
 }
 
 private fun loadFEXCoreVersions(ctx: Context, manager: ContentsManager): List<String> {
-    manager.syncContents()
     val list = mutableListOf<String>()
     val originalItems = ctx.resources.getStringArray(R.array.fexcore_version_entries)
     list.addAll(originalItems)
@@ -1571,7 +1633,6 @@ private fun loadFEXCoreVersions(ctx: Context, manager: ContentsManager): List<St
 }
 
 private fun loadCross86Versions(ctx: Context, manager: ContentsManager): List<String> {
-    manager.syncContents()
     val list = ctx.resources.getStringArray(R.array.cross86_version_entries).toMutableList()
     val profiles = manager.getProfiles(ContentProfile.ContentType.CONTENT_TYPE_CROSS86) ?: emptyList()
     for (profile in profiles) {
@@ -1620,7 +1681,25 @@ private val SDL2_ENV_VARS = listOf(
 
 private data class WaylandAvailability(val available: Boolean, val messageRes: Int)
 
-private fun saveContainer(
+private data class RegistryValues(
+    val csmt: Int,
+    val gpuNamePos: Int,
+    val offscreenRenderingMode: String,
+    val strictShaderMath: Int,
+    val videoMemorySize: String,
+    val mouseWarpOverride: String,
+    val logPixels: Int,
+)
+
+private data class ContentLists(
+    val wine: List<String>,
+    val box64: List<String>,
+    val fex: List<String>,
+    val cross: List<String>,
+    val wrapper: List<String>,
+)
+
+private suspend fun saveContainer(
     ctx: Context, isEditMode: Boolean, container: Container?,
     containerManager: ContainerManager, contentsManager: ContentsManager,
     name: String, screenSize: String, envVars: String,
@@ -1668,51 +1747,55 @@ private fun saveContainer(
     }
 
     if (isEditMode && container != null) {
-        container.name = name
-        container.screenSize = screenSize
-        container.envVars = finalEnvVars
-        container.cpuList = cpuList
-        container.cpuListWoW64 = cpuListWoW64
-        container.graphicsDriver = graphicsDriver
-        container.graphicsDriverConfig = graphicsDriverConfig
-        container.displayRenderer = displayRenderer
-        container.x11Server = x11Server
-        container.displayBackend = displayBackend
-        container.sfCompatMode = sfCompatMode
-        container.dxWrapper = dxwrapper
-        container.dDrawWrapper = ddrawrapper
-        container.dxWrapperConfig = dxwrapperConfig
-        neuralScale.applyTo(container)
-        container.putExtra("openglDriver", if (openglDriver == "system") null else openglDriver)
-        container.putExtra("freedrenoVersion", freedrenoVersion)
-        container.putExtra("builtinDecoder", videoDecoder)
-        container.putExtra("softwareDecoding", if (videoSoftwareDecoding) "1" else "0")
-        container.audioDriver = audioDriver
-        container.audioDriverConfig = audioDriverConfig
-        container.emulator = emulator
-        container.winComponents = wincomponents
-        container.drives = drives
-        container.isFullscreenStretched = fullscreenStretched
-        container.isUseUnixLibs = useUnixLibs
-        container.inputType = finalInputType
-        container.isWoW64Mode = wow64Mode
-        container.startupSelection = startupSelection.toByte()
-        container.box64Version = box64Version
-        container.box64Preset = box64Preset
-        container.setFEXCoreVersion(fexcoreVersion)
-        container.setCross86Version(cross86Version)
-        container.setCross86Preset(cross86Preset)
-        container.setCross86Config(cross86Config)
-        container.setFEXCorePreset(fexcorePreset)
-        container.desktopTheme = desktopTheme
-        container.setRcfileId(rcfileId)
-        container.setMidiSoundFont(midiSoundFont)
-        container.setLC_ALL(lcAll)
-        container.primaryController = primaryController
-        container.setControllerMapping(controllerMapping)
-        container.saveData()
-
-        saveWineRegistryKeys(ctx, container, csmt, gpuNamePos, offscreenRenderingMode, strictShaderMath, videoMemorySize, mouseWarpOverride, logPixels)
+        onPreloader(ctx.getString(R.string.saving_container))
+        withContext(Dispatchers.IO) {
+            container.name = name
+            container.screenSize = screenSize
+            container.envVars = finalEnvVars
+            container.cpuList = cpuList
+            container.cpuListWoW64 = cpuListWoW64
+            container.graphicsDriver = graphicsDriver
+            container.graphicsDriverConfig = graphicsDriverConfig
+            container.displayRenderer = displayRenderer
+            container.x11Server = x11Server
+            container.displayBackend = displayBackend
+            container.sfCompatMode = sfCompatMode
+            container.dxWrapper = dxwrapper
+            container.dDrawWrapper = ddrawrapper
+            container.dxWrapperConfig = dxwrapperConfig
+            neuralScale.applyTo(container)
+            container.putExtra("openglDriver", if (openglDriver == "system") null else openglDriver)
+            container.putExtra("freedrenoVersion", freedrenoVersion)
+            container.putExtra("builtinDecoder", videoDecoder)
+            container.putExtra("softwareDecoding", if (videoSoftwareDecoding) "1" else "0")
+            container.audioDriver = audioDriver
+            container.audioDriverConfig = audioDriverConfig
+            container.emulator = emulator
+            container.winComponents = wincomponents
+            container.drives = drives
+            container.isFullscreenStretched = fullscreenStretched
+            container.isUseUnixLibs = useUnixLibs
+            container.inputType = finalInputType
+            container.isWoW64Mode = wow64Mode
+            container.startupSelection = startupSelection.toByte()
+            container.box64Version = box64Version
+            container.box64Preset = box64Preset
+            container.setFEXCoreVersion(fexcoreVersion)
+            container.setCross86Version(cross86Version)
+            container.setCross86Preset(cross86Preset)
+            container.setCross86Config(cross86Config)
+            container.setFEXCorePreset(fexcorePreset)
+            container.desktopTheme = desktopTheme
+            container.setRcfileId(rcfileId)
+            container.setMidiSoundFont(midiSoundFont)
+            container.setLC_ALL(lcAll)
+            container.primaryController = primaryController
+            container.setControllerMapping(controllerMapping)
+            container.saveData()
+    
+            saveWineRegistryKeys(ctx, container, csmt, gpuNamePos, offscreenRenderingMode, strictShaderMath, videoMemorySize, mouseWarpOverride, logPixels)
+        }
+        onPreloaderClose()
         onDone()
     } else {
         onPreloader(ctx.getString(R.string.creating_container))
@@ -1763,22 +1846,25 @@ private fun saveContainer(
                 .also { neuralScale.writeTo(it) })
             data.put("wineVersion", wineVersion)
             data.put("csmtEnabled", csmt)
-            data.put("gpuDeviceId", getGpuId(ctx, gpuNamePos))
+            data.put("gpuDeviceId", withContext(Dispatchers.IO) { getGpuId(ctx, gpuNamePos) })
             data.put("offscreenRenderingMode", offscreenRenderingMode)
             data.put("strictShaderMath", strictShaderMath)
             data.put("videoMemorySize", videoMemorySize)
             data.put("mouseWarpOverride", mouseWarpOverride)
         } catch (e: Exception) { android.widget.Toast.makeText(ctx, e.message, android.widget.Toast.LENGTH_LONG).show() }
 
-        containerManager.createContainerAsync(data, contentsManager) { createdContainer ->
-            if (createdContainer != null) {
-                saveWineRegistryKeys(ctx, createdContainer, csmt, gpuNamePos, offscreenRenderingMode, strictShaderMath, videoMemorySize, mouseWarpOverride, logPixels)
-            }
-            (ctx as? Activity)?.runOnUiThread {
-                onPreloaderClose()
-                onDone()
+        val createdContainer = suspendCancellableCoroutine<Container?> { cont ->
+            containerManager.createContainerAsync(data, contentsManager) { created ->
+                if (cont.isActive) cont.resume(created)
             }
         }
+        if (createdContainer != null) {
+            withContext(Dispatchers.IO) {
+                saveWineRegistryKeys(ctx, createdContainer, csmt, gpuNamePos, offscreenRenderingMode, strictShaderMath, videoMemorySize, mouseWarpOverride, logPixels)
+            }
+        }
+        onPreloaderClose()
+        onDone()
     }
 }
 

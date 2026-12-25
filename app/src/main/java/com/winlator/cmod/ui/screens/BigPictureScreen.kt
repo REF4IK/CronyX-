@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -58,17 +59,13 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import com.winlator.cmod.R
-import com.winlator.cmod.container.ContainerManager
 import com.winlator.cmod.container.Shortcut
 import com.winlator.cmod.core.MmkvPreferences
 import com.winlator.cmod.core.ShortcutCoverFetcher
@@ -106,8 +103,7 @@ fun BigPictureScreen(
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val isPortrait = configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
 
-    val manager = remember { ContainerManager(context) }
-    var allShortcuts by remember { mutableStateOf(manager.loadShortcuts()) }
+    var allShortcuts by remember { mutableStateOf(shortcuts) }
     var selectedIndex by remember { mutableStateOf(0) }
     var zone by remember { mutableStateOf(BpZone.CAROUSEL) }
     var railIndex by remember { mutableStateOf(0) }
@@ -139,14 +135,14 @@ fun BigPictureScreen(
         if (!coverCache.containsKey(s.name) && inFlight.add(s.name)) {
             scope.launch(Dispatchers.IO) {
                 val file = ShortcutCoverFetcher.loadCoverArt(context, s, landscape = false)
-                val img = file?.let { runCatching { BitmapFactory.decodeFile(it.absolutePath)?.asImageBitmap() }.getOrNull() }
+                val img = file?.let { runCatching { decodeCoverBitmap(it.absolutePath)?.asImageBitmap() }.getOrNull() }
                 if (img != null) {
                     coverCache[s.name] = img
                     inFlight.remove(s.name)
                 } else {
                     ShortcutCoverFetcher.fetchCoverArt(context, s, landscape = false) {
                         val f2 = ShortcutCoverFetcher.loadCoverArt(context, s, landscape = false)
-                        val img2 = f2?.let { runCatching { BitmapFactory.decodeFile(it.absolutePath)?.asImageBitmap() }.getOrNull() }
+                        val img2 = f2?.let { runCatching { decodeCoverBitmap(it.absolutePath)?.asImageBitmap() }.getOrNull() }
                         scope.launch {
                             if (img2 != null) coverCache[s.name] = img2
                             inFlight.remove(s.name)
@@ -157,20 +153,14 @@ fun BigPictureScreen(
         }
     }
 
-    // Обновление ярлыков при возврате из игры
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                allShortcuts = manager.loadShortcuts()
-                if (selectedIndex > allShortcuts.lastIndex) {
-                    selectedIndex = allShortcuts.lastIndex.coerceAtLeast(0)
-                }
-                grabFocus()
-            }
+    // Обновление ярлыков при возврате из игры: список приходит из WinlatorApp
+    // (загружается на IO по containersRefreshKey, который растёт на ON_RESUME).
+    LaunchedEffect(shortcuts) {
+        allShortcuts = shortcuts
+        if (selectedIndex > allShortcuts.lastIndex) {
+            selectedIndex = allShortcuts.lastIndex.coerceAtLeast(0)
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        grabFocus()
     }
 
     LaunchedEffect(Unit) { grabFocus() }
@@ -272,28 +262,23 @@ fun BigPictureScreen(
                 }
             },
     ) {
-        // ── Размытый фон из обложки выбранной игры ──
-        Crossfade(
-            targetState = (selected?.name ?: "") to heroCover,
-            animationSpec = tween(350),
-            label = "bp-hero-bg",
-        ) { (_, cover) ->
-            if (cover != null) {
-                Image(
-                    bitmap = cover,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .blur(40.dp),
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Brush.verticalGradient(listOf(Color(0xFF141A24), Color(0xFF0B0D12)))),
-                )
-            }
+        // ── Фон из обложки выбранной игры: затемнение вместо blur-слоя ──
+        val bgCover = heroCover
+        if (bgCover != null) {
+            Image(
+                bitmap = bgCover,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alpha = 0.35f,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(listOf(Color(0xFF141A24), Color(0xFF0B0D12)))),
+            )
         }
         Box(
             modifier = Modifier
@@ -519,6 +504,28 @@ fun BigPictureScreen(
     }
 }
 
+private fun decodeCoverBitmap(path: String, maxSide: Int = 1024): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+    while (maxDim / (sample * 2) >= maxSide) sample *= 2
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    return BitmapFactory.decodeFile(path, opts)
+}
+
+private fun decodeCoverBytes(bytes: ByteArray, maxSide: Int = 1024): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+    while (maxDim / (sample * 2) >= maxSide) sample *= 2
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+}
+
 // ── Блоки ─────────────────────────────────────────────────────────────
 
 @Composable
@@ -671,12 +678,19 @@ private fun GameOptionsSheet(
     onRemoveCover: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    BitmapFactory.decodeStream(input)?.let(onChangeCover)
+            scope.launch {
+                val bmp: Bitmap? = withContext(Dispatchers.IO) {
+                    try {
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        if (bytes != null) decodeCoverBytes(bytes) else null
+                    } catch (_: Exception) {
+                        null
+                    }
                 }
+                if (bmp != null) onChangeCover(bmp)
             }
         }
     }

@@ -83,7 +83,11 @@ fun ImportGameScreen(
     onDone: (Shortcut) -> Unit = {},
 ) {
     val ctx = LocalContext.current
-    val manager = remember { ContainerManager(ctx) }
+    val scope = rememberCoroutineScope()
+    var manager by remember { mutableStateOf<ContainerManager?>(null) }
+    LaunchedEffect(Unit) {
+        manager = withContext(Dispatchers.IO) { ContainerManager(ctx) }
+    }
 
     var name by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
@@ -92,8 +96,12 @@ fun ImportGameScreen(
     var step by remember { mutableStateOf(ImportStep.SHEET) }
     var showContainerPicker by remember { mutableStateOf(false) }
     // Контейнер выбирается в листе «Добавить»; по умолчанию — запрошенный или первый
-    var selectedContainer by remember {
-        mutableStateOf(manager.getContainerById(initialContainerId) ?: manager.containers.firstOrNull())
+    var selectedContainer by remember { mutableStateOf<Container?>(null) }
+    LaunchedEffect(manager) {
+        val m = manager ?: return@LaunchedEffect
+        if (selectedContainer == null) {
+            selectedContainer = m.getContainerById(initialContainerId) ?: m.containers.firstOrNull()
+        }
     }
     var browserFromResults by remember { mutableStateOf(false) }
     var scanResults by remember { mutableStateOf<List<File>>(emptyList()) }
@@ -130,16 +138,24 @@ fun ImportGameScreen(
                 },
                 onFilePicked = { file ->
                     exePath = file.absolutePath
-                    // Имя из манифеста Steam/GOG, PE-версии или чистое имя папки/exe
-                    name = try {
-                        GameTitleParser.suggestName(file)?.takeIf { it.isNotBlank() }
-                            ?: file.nameWithoutExtension
-                    } catch (_: Throwable) {
-                        file.nameWithoutExtension
-                    }
-                    // Извлекаем иконку
-                    exeIcon = try { PEParser.extractIcon(file) } catch (_: Throwable) { null }
+                    name = file.nameWithoutExtension
+                    exeIcon = null
                     step = ImportStep.CONFIRM
+                    scope.launch {
+                        val (suggested, icon) = withContext(Dispatchers.IO) {
+                            // Имя из манифеста Steam/GOG, PE-версии или чистое имя папки/exe
+                            val n = try {
+                                GameTitleParser.suggestName(file)?.takeIf { it.isNotBlank() }
+                                    ?: file.nameWithoutExtension
+                            } catch (_: Throwable) {
+                                file.nameWithoutExtension
+                            }
+                            val ic = try { PEParser.extractIcon(file) } catch (_: Throwable) { null }
+                            n to ic
+                        }
+                        name = suggested
+                        exeIcon = icon
+                    }
                 },
             )
         }
@@ -193,7 +209,7 @@ fun ImportGameScreen(
     // Диалог выбора контейнера
     if (showContainerPicker) {
         ContainerPickerDialog(
-            containers = manager.containers,
+            containers = ArrayList(manager?.containers ?: emptyList()),
             onDismiss = { showContainerPicker = false },
             onPick = { c ->
                 selectedContainer = c
@@ -567,15 +583,17 @@ private fun ScanResultRow(
     onToggle: (Boolean) -> Unit,
 ) {
     var icon by remember(file) { mutableStateOf<Bitmap?>(null) }
+    var title by remember(file) { mutableStateOf(file.nameWithoutExtension) }
     LaunchedEffect(file) {
-        icon = withContext(Dispatchers.IO) {
-            try { PEParser.extractIcon(file) } catch (_: Throwable) { null }
+        val (loadedTitle, loadedIcon) = withContext(Dispatchers.IO) {
+            val t = try {
+                GameTitleParser.suggestName(file)?.takeIf { it.isNotBlank() } ?: file.nameWithoutExtension
+            } catch (_: Throwable) { file.nameWithoutExtension }
+            val ic = try { PEParser.extractIcon(file) } catch (_: Throwable) { null }
+            t to ic
         }
-    }
-    val title = remember(file) {
-        try {
-            GameTitleParser.suggestName(file)?.takeIf { it.isNotBlank() } ?: file.nameWithoutExtension
-        } catch (_: Throwable) { file.nameWithoutExtension }
+        title = loadedTitle
+        icon = loadedIcon
     }
 
     GlassSurface(
@@ -886,8 +904,10 @@ private fun ImportConfirmUI(
     onImported: () -> Unit,
 ) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var coverBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var showCoverBrowser by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -1020,12 +1040,20 @@ private fun ImportConfirmUI(
                             onContainerMissing()
                             return@GlassSolidPill
                         }
-                        try {
-                            importExeToContainer(ctx, File(exePath), target, name, description)
-                            AppUtils.showToast(ctx, R.string.game_imported)
-                            onImported()
-                        } catch (e: Exception) {
-                            AppUtils.showToast(ctx, "Error: ${e.message}")
+                        if (importing) return@GlassSolidPill
+                        importing = true
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    importExeToContainer(ctx, File(exePath), target, name, description)
+                                }
+                                AppUtils.showToast(ctx, R.string.game_imported)
+                                onImported()
+                            } catch (e: Exception) {
+                                AppUtils.showToast(ctx, "Error: ${e.message}")
+                            } finally {
+                                importing = false
+                            }
                         }
                     },
                 ) {
@@ -1041,8 +1069,12 @@ private fun ImportConfirmUI(
             title = stringResource(R.string.add_cover),
             onBack = { showCoverBrowser = false },
             onFilePicked = { file ->
-                try { coverBitmap = BitmapFactory.decodeFile(file.absolutePath) } catch (_: Exception) {}
                 showCoverBrowser = false
+                scope.launch {
+                    coverBitmap = withContext(Dispatchers.IO) {
+                        try { BitmapFactory.decodeFile(file.absolutePath) } catch (_: Exception) { null }
+                    }
+                }
             },
         )
     }

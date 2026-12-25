@@ -27,7 +27,7 @@ import java.nio.file.Files;
         public final Container container;
         public final String name;
         public final String path;
-        public final Bitmap icon;
+        private Bitmap icon;
         public final File file;
         public final File iconFile;
         public final String wmClass;
@@ -45,8 +45,8 @@ import java.nio.file.Files;
             this.file = file;
 
             String execArgs = "";
-            Bitmap icon = null;
             File iconFile = null;
+            String iconName = "";
             String wmClass = "";
 
             File[] iconDirs = {container.getIconsDir(64), container.getIconsDir(48), container.getIconsDir(32), container.getIconsDir(16)};
@@ -67,22 +67,7 @@ import java.nio.file.Files;
 
                     if (section.equals("Desktop Entry")) {
                         if (key.equals("Exec")) execArgs = value;
-                        if (key.equals("Icon")) {
-                            for (File iconDir : iconDirs) {
-                                iconFile = new File(iconDir, value+".png");
-                                if (iconFile.isFile()){
-                                    icon = BitmapFactory.decodeFile(iconFile.getPath());
-                                    break;
-                                } else {
-                                    File iconIfNotFound = new File("/data/user/0/" + MainActivity.PACKAGE_NAME + "/files/imagefs/home/xuser/.cache/wallpaper.bmp");
-                                    if (iconIfNotFound.isFile()) {
-                                        icon = BitmapFactory.decodeFile(iconIfNotFound.getPath());
-                                    } else {
-                                        icon = null;
-                                    }
-                                }
-                            }
-                        }
+                        if (key.equals("Icon")) iconName = value;
                         if (key.equals("StartupWMClass")) wmClass = value;
                     }
                     else if (section.equals("Extra Data")) {
@@ -94,8 +79,21 @@ import java.nio.file.Files;
                 }
             }
 
+            if (!iconName.isEmpty()) {
+                for (File iconDir : iconDirs) {
+                    File candidate = new File(iconDir, iconName + ".png");
+                    if (candidate.isFile()) {
+                        iconFile = candidate;
+                        break;
+                    }
+                }
+            }
+            if (iconFile == null) {
+                File fallback = new File("/data/user/0/" + MainActivity.PACKAGE_NAME + "/files/imagefs/home/xuser/.cache/wallpaper.bmp");
+                if (fallback.isFile()) iconFile = fallback;
+            }
+
             this.name = FileUtils.getBasename(file.getPath());
-            this.icon = icon;
             this.iconFile = iconFile;
             this.path = StringUtils.unescape(execArgs.substring(execArgs.lastIndexOf("wine ") + 4));
             this.wmClass = wmClass;
@@ -103,35 +101,7 @@ import java.nio.file.Files;
             this.customCoverArtPath = getExtra("customCoverArtPath");
             this.customIconPath = getExtra("customIconPath");
 
-            // Load cover art if available
-            loadCoverArt();
-            loadCustomIcon();
-
             Container.checkObsoleteOrMissingProperties(extraData);
-        }
-
-        private void loadCoverArt() {
-            if (customCoverArtPath != null && !customCoverArtPath.isEmpty()) {
-                File customCoverArtFile = new File(customCoverArtPath);
-                if (customCoverArtFile.isFile()) {
-                    this.coverArt = BitmapFactory.decodeFile(customCoverArtFile.getPath());
-                    return;
-                }
-            }
-
-            File defaultCoverArtFile = new File(new File(container.getRootDir(), COVER_ART_DIR), this.name + ".png");
-            if (defaultCoverArtFile.isFile()) {
-                this.coverArt = BitmapFactory.decodeFile(defaultCoverArtFile.getPath());
-            }
-        }
-
-        private void loadCustomIcon() {
-            if (customIconPath != null && !customIconPath.isEmpty()) {
-                File customIconFile = new File(customIconPath);
-                if (customIconFile.isFile()) {
-                    this.customIcon = BitmapFactory.decodeFile(customIconFile.getPath());
-                }
-            }
         }
 
         // Getters and setters for coverArt and customCoverArtPath
@@ -154,12 +124,26 @@ import java.nio.file.Files;
             Log.d("Shortcut", "Set and saved custom cover art path: " + customCoverArtPath); // Add a log for debugging
         }
 
+        public Bitmap getIcon() {
+            if (icon == null && iconFile != null && iconFile.isFile()) {
+                icon = BitmapFactory.decodeFile(iconFile.getPath());
+            }
+            return icon;
+        }
+
         public Bitmap getCustomIcon() {
+            if (customIcon == null && customIconPath != null && !customIconPath.isEmpty()) {
+                File customIconFile = new File(customIconPath);
+                if (customIconFile.isFile()) {
+                    customIcon = BitmapFactory.decodeFile(customIconFile.getPath());
+                }
+            }
             return customIcon;
         }
 
         public Bitmap getDisplayIcon() {
-            return customIcon != null ? customIcon : icon;
+            Bitmap custom = getCustomIcon();
+            return custom != null ? custom : getIcon();
         }
 
         public void saveCustomIcon(Bitmap iconBitmap) {
@@ -286,19 +270,19 @@ import java.nio.file.Files;
         }
 
         public void saveData() {
-            String content = "[Desktop Entry]\n";
+            StringBuilder content = new StringBuilder("[Desktop Entry]\n");
             for (String line : FileUtils.readLines(file)) {
                 if (line.contains("[Extra Data]")) break;
-                if (!line.contains("[Desktop Entry]") && !line.isEmpty()) content += line + "\n";
+                if (!line.contains("[Desktop Entry]") && !line.isEmpty()) content.append(line).append("\n");
             }
 
             if (extraData.length() > 0) {
-                content += "\n[Extra Data]\n";
+                content.append("\n[Extra Data]\n");
                 Iterator<String> keys = extraData.keys();
                 while (keys.hasNext()) {
                     String key = keys.next();
                     try {
-                        content += key + "=" + extraData.getString(key) + "\n";
+                        content.append(key).append("=").append(extraData.getString(key)).append("\n");
                     } catch (JSONException e) {}
                 }
             }
@@ -309,7 +293,7 @@ import java.nio.file.Files;
                 return; // Prevent saving to an incorrect file
             }
 
-            FileUtils.writeString(file, content);
+            FileUtils.writeString(file, content.toString());
         }
 
 

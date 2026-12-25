@@ -26,6 +26,9 @@ import com.winlator.cmod.contents.AdrenotoolsManager
 import com.winlator.cmod.contents.ContentProfile
 import com.winlator.cmod.contents.ContentsManager
 import com.winlator.cmod.midi.MidiManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -38,6 +41,7 @@ import java.io.File
 @Composable
 fun InstalledComponentsScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val contentsManager = remember { ContentsManager(ctx) }
     val adrenotoolsManager = remember { AdrenotoolsManager(ctx) }
 
@@ -62,7 +66,8 @@ fun InstalledComponentsScreen(onBack: () -> Unit) {
     }
 
     // Загрузка списка установленных компонентов
-    fun loadInstalledComponents() {
+    suspend fun loadInstalledComponents() {
+        val (loaded, total) = withContext(Dispatchers.IO) {
         contentsManager.syncContents()
         val list = mutableListOf<InstalledComponent>()
 
@@ -121,39 +126,50 @@ fun InstalledComponentsScreen(onBack: () -> Unit) {
             }
         }
 
-        components = list
-        totalSize = list.filter { !it.isSectionHeader() }.sumOf { it.sizeBytes }
+        list to list.filter { !it.isSectionHeader() }.sumOf { it.sizeBytes }
+        }
+        components = loaded
+        totalSize = total
     }
 
     LaunchedEffect(Unit) { loadInstalledComponents() }
 
     // Удаление компонента
     fun deleteComponent(component: InstalledComponent) {
-        when (component.category) {
-            InstalledComponent.ComponentCategory.CONTENT -> {
-                val profile = component.identifier as ContentProfile
-                if (profile.type == ContentProfile.ContentType.CONTENT_TYPE_WINE) {
-                    val containerManager = ContainerManager(ctx)
-                    for (container in containerManager.containers) {
-                        if (container.wineVersion == ContentsManager.getEntryName(profile)) {
-                            Toast.makeText(ctx, ctx.getString(R.string.unable_to_remove_content_since_container_using, container.name), Toast.LENGTH_LONG).show()
-                            return
+        scope.launch {
+            val inUse = withContext(Dispatchers.IO) {
+                when (component.category) {
+                    InstalledComponent.ComponentCategory.CONTENT -> {
+                        val profile = component.identifier as ContentProfile
+                        if (profile.type == ContentProfile.ContentType.CONTENT_TYPE_WINE) {
+                            val containerManager = ContainerManager(ctx)
+                            val usedBy = containerManager.containers.firstOrNull {
+                                it.wineVersion == ContentsManager.getEntryName(profile)
+                            }
+                            if (usedBy != null) return@withContext usedBy.name
                         }
+                        contentsManager.removeContent(profile)
+                        null
                     }
+                    InstalledComponent.ComponentCategory.ADRENOTOOLS -> {
+                        val driverId = component.identifier as String
+                        adrenotoolsManager.removeDriver(driverId)
+                        null
+                    }
+                    InstalledComponent.ComponentCategory.SOUNDFONT -> {
+                        val fileName = component.identifier as String
+                        MidiManager.removeSF2File(ctx, fileName)
+                        null
+                    }
+                    null -> null
                 }
-                contentsManager.removeContent(profile)
             }
-            InstalledComponent.ComponentCategory.ADRENOTOOLS -> {
-                val driverId = component.identifier as String
-                adrenotoolsManager.removeDriver(driverId)
+            if (inUse != null) {
+                Toast.makeText(ctx, ctx.getString(R.string.unable_to_remove_content_since_container_using, inUse), Toast.LENGTH_LONG).show()
+                return@launch
             }
-            InstalledComponent.ComponentCategory.SOUNDFONT -> {
-                val fileName = component.identifier as String
-                MidiManager.removeSF2File(ctx, fileName)
-            }
-            null -> {}
+            loadInstalledComponents()
         }
-        loadInstalledComponents()
     }
 
     Scaffold(

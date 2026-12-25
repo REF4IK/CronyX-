@@ -49,27 +49,36 @@ fun TerminalScreen(onBack: () -> Unit) {
     var commandInput by remember { mutableStateOf("") }
     var isExecuting by remember { mutableStateOf(false) }
 
-    // Initialize environment objects
-    val (xEnv, launcher) = remember {
-        val imageFs = ImageFs.find(ctx)
-        if (!imageFs.isValid) {
-            outputText = "Error: Invalid ImageFs.\n"
-            Pair(null, null)
-        } else {
-            val env = XEnvironment(ctx, imageFs)
-            val contentsManager = ContentsManager(ctx)
-            val l = BionicProgramLauncherComponent(contentsManager, null, null)
-            env.addComponent(l)
-            
-            // Set execute permissions
-            val binDir = File(imageFs.rootDir, "usr/bin")
-            if (binDir.isDirectory) {
-                binDir.listFiles()?.forEach { file ->
-                    FileUtils.chmod(file, 493) // 0755 octal is 493 decimal
+    // Initialize environment objects (off the main thread)
+    var xEnv by remember { mutableStateOf<XEnvironment?>(null) }
+    var launcher by remember { mutableStateOf<BionicProgramLauncherComponent?>(null) }
+    LaunchedEffect(Unit) {
+        val result = withContext(Dispatchers.IO) {
+            val imageFs = ImageFs.find(ctx)
+            if (!imageFs.isValid) {
+                null
+            } else {
+                val env = XEnvironment(ctx, imageFs)
+                val contentsManager = ContentsManager(ctx)
+                val l = BionicProgramLauncherComponent(contentsManager, null, null)
+                env.addComponent(l)
+
+                // Set execute permissions
+                val binDir = File(imageFs.rootDir, "usr/bin")
+                if (binDir.isDirectory) {
+                    binDir.listFiles()?.forEach { file ->
+                        FileUtils.chmod(file, 493) // 0755 octal is 493 decimal
+                    }
                 }
+                Pair(env, l)
             }
+        }
+        if (result == null) {
+            outputText = "Error: Invalid ImageFs.\n"
+        } else {
+            xEnv = result.first
+            launcher = result.second
             outputText = "Terminal initialized.\nEnter command to begin.\n"
-            Pair(env, l)
         }
     }
 
@@ -94,8 +103,9 @@ fun TerminalScreen(onBack: () -> Unit) {
         commandInput = ""
 
         scope.launch {
+            val l = launcher ?: return@launch
             val result = withContext(Dispatchers.IO) {
-                launcher.execShellCommand(inputCmd)
+                l.execShellCommand(inputCmd)
             }
             outputText += result + "\n"
             isExecuting = false

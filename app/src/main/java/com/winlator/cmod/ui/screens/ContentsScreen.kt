@@ -50,6 +50,14 @@ import java.util.concurrent.Executors
 private val URL_REF4IK = "https://github.com/REF4IK/Components-Adrenotools-/releases/download/1/contents.json"
 private val URL_THE412BANNER = "https://raw.githubusercontent.com/The412Banner/winlator-contents/main/contents.json"
 
+private fun dirSize(dir: File): Long {
+    if (dir.isFile) return dir.length()
+    var size = 0L
+    val files = dir.listFiles() ?: return 0
+    for (f in files) size += if (f.isFile) f.length() else dirSize(f)
+    return size
+}
+
 /**
  * Полный перенос ContentsFragment.java на Jetpack Compose.
  * Список контента (Wine/DXVK/VKD3D/Box64/WOWBox64/FEXCore) с фильтром по типу,
@@ -98,19 +106,26 @@ fun ContentsScreen(
     var untrustedFiles by remember { mutableStateOf<List<ContentProfile.ContentFile>?>(null) }
     var untrustedProfile by remember { mutableStateOf<ContentProfile?>(null) }
 
-    // Очистка кэша при выходе
+    // Размеры установленного локального контента (считаются на IO)
+    var localSizes by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    val tempFiles = remember { java.util.Collections.synchronizedList(mutableListOf<File>()) }
+
+    // Очистка только своих временных файлов при выходе (не весь cacheDir)
     DisposableEffect(Unit) {
         onDispose {
+            val toDelete = synchronized(tempFiles) { tempFiles.toList() }
             Thread {
-                com.winlator.cmod.core.FileUtils.clear(ctx.cacheDir)
+                for (f in toDelete) runCatching { f.delete() }
             }.start()
         }
     }
 
     // Первичная синхронизация
     LaunchedEffect(Unit) {
-        contentsManager.syncContents()
-        profiles = contentsManager.getProfiles(currentContentType) ?: emptyList()
+        profiles = withContext(Dispatchers.IO) {
+            contentsManager.syncContents()
+            contentsManager.getProfiles(currentContentType) ?: emptyList()
+        }
     }
 
     // Загрузка удалённых профилей (как onResume в оригинале)
@@ -119,8 +134,10 @@ fun ContentsScreen(
             val contentsUrl = sp.getString("downloadable_contents_url", URL_REF4IK) ?: URL_REF4IK
             val json = withContext(Dispatchers.IO) { Downloader.downloadString(contentsUrl) }
             if (json != null) {
-                contentsManager.setRemoteProfiles(json)
-                profiles = contentsManager.getProfiles(currentContentType) ?: emptyList()
+                profiles = withContext(Dispatchers.IO) {
+                    contentsManager.setRemoteProfiles(json)
+                    contentsManager.getProfiles(currentContentType) ?: emptyList()
+                }
             }
         }
     }
@@ -139,6 +156,12 @@ fun ContentsScreen(
             }
         }
         sizesMap = newSizes
+        localSizes = withContext(Dispatchers.IO) {
+            profiles.filter { it.remoteUrl == null }.associate { p ->
+                val dir = ContentsManager.getInstallDir(ctx, p)
+                ContentsManager.getEntryName(p) to if (dir.exists()) dirSize(dir) else -1L
+            }
+        }
         if (toFetch.isNotEmpty()) {
             scope.launch {
                 for (url in toFetch) {
@@ -162,15 +185,6 @@ fun ContentsScreen(
         bytes < 1024 * 1024 -> "%.2f KB".format(bytes / 1024.0)
         bytes < 1024 * 1024 * 1024 -> "%.2f MB".format(bytes / (1024.0 * 1024.0))
         else -> "%.2f GB".format(bytes / (1024.0 * 1024.0 * 1024.0))
-    }
-
-    // Размер установленного контента (локальный)
-    fun getDirSize(dir: File): Long {
-        if (dir.isFile) return dir.length()
-        var size = 0L
-        val files = dir.listFiles() ?: return 0
-        for (f in files) size += if (f.isFile) f.length() else getDirSize(f)
-        return size
     }
 
     // Установка контента из URI (как onActivityResult + extraContentFile)
@@ -229,6 +243,7 @@ fun ContentsScreen(
         Thread {
             val timestamp = System.currentTimeMillis()
             val output = File(ctx.cacheDir, "temp_$timestamp")
+            tempFiles.add(output)
             val success = Downloader.downloadFile(url, output) { downloaded, total ->
                 if (total > 0) {
                     val percent = (downloaded * 100 / total).toInt()
@@ -249,17 +264,23 @@ fun ContentsScreen(
 
     // Удаление контента с проверкой использования контейнером
     fun removeContent(profile: ContentProfile) {
-        if (profile.type == ContentProfile.ContentType.CONTENT_TYPE_WINE) {
-            val containerManager = ContainerManager(ctx)
-            for (container in containerManager.containers) {
-                if (container.wineVersion == ContentsManager.getEntryName(profile)) {
-                    Toast.makeText(ctx, ctx.getString(R.string.unable_to_remove_content_since_container_using, container.name), Toast.LENGTH_LONG).show()
-                    return
-                }
+        scope.launch {
+            val inUse = withContext(Dispatchers.IO) {
+                if (profile.type == ContentProfile.ContentType.CONTENT_TYPE_WINE) {
+                    val containerManager = ContainerManager(ctx)
+                    containerManager.containers.firstOrNull { it.wineVersion == ContentsManager.getEntryName(profile) }
+                } else null
             }
+            if (inUse != null) {
+                Toast.makeText(ctx, ctx.getString(R.string.unable_to_remove_content_since_container_using, inUse.name), Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            withContext(Dispatchers.IO) {
+                contentsManager.removeContent(profile)
+                contentsManager.syncContents()
+            }
+            reloadList()
         }
-        contentsManager.removeContent(profile)
-        reloadList()
     }
 
     Column(
@@ -322,8 +343,8 @@ fun ContentsScreen(
                                     }
                                 }
                                 else -> {
-                                    val dir = ContentsManager.getInstallDir(ctx, profile)
-                                    if (dir.exists()) ctx.getString(R.string.installed_size) + ": " + formatSize(getDirSize(dir))
+                                    val size = localSizes[ContentsManager.getEntryName(profile)]
+                                    if (size != null && size >= 0) ctx.getString(R.string.installed_size) + ": " + formatSize(size)
                                     else ""
                                 }
                             },

@@ -229,7 +229,10 @@ fun ShortcutSettingsScreen(
     onBack: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val manager = remember { ContainerManager(ctx) }
+    var manager by remember { mutableStateOf<ContainerManager?>(null) }
+    LaunchedEffect(Unit) {
+        manager = withContext(Dispatchers.IO) { ContainerManager(ctx) }
+    }
     val contentsManager = remember { ContentsManager(ctx) }
     val inputControlsManager = remember { InputControlsManager(ctx) }
     val sp = remember { MmkvPreferences() }
@@ -275,12 +278,21 @@ fun ShortcutSettingsScreen(
 
     // Determine if Wine is arm64EC
     val wineVersion = remember { container.wineVersion }
-    val wineInfo = remember { WineInfo.fromIdentifier(ctx, contentsManager, wineVersion) }
-    val isArm64EC = remember { wineInfo.isArm64EC() }
+    var isArm64EC by remember { mutableStateOf(false) }
+    LaunchedEffect(wineVersion) {
+        isArm64EC = withContext(Dispatchers.IO) {
+            contentsManager.syncContents()
+            WineInfo.fromIdentifier(ctx, contentsManager, wineVersion).isArm64EC()
+        }
+    }
 
     // States
     var name by remember { mutableStateOf(shortcut.name) }
     var customIcon by remember { mutableStateOf<Bitmap?>(null) }
+    var displayIcon by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(shortcut) {
+        displayIcon = withContext(Dispatchers.IO) { shortcut.getDisplayIcon() }
+    }
     var execArgs by remember { mutableStateOf(shortcut.getExtra("execArgs")) }
     val screenSizeEntries = remember { ctx.resources.getStringArray(R.array.screen_size_entries).toList() }
     val initialScreenSize = remember { shortcut.getExtra("screenSize", container.screenSize) }
@@ -412,59 +424,65 @@ fun ShortcutSettingsScreen(
     val dialogHelper = remember { ShortcutSettingsDialog(ctx, shortcut) }
     var versionRefreshTrigger by remember { mutableStateOf(0) }
 
-    val box64Versions = remember(isArm64EC, versionRefreshTrigger) {
-        contentsManager.syncContents()
-        val list = mutableListOf<String>()
-        val resId = if (isArm64EC) R.array.wowbox64_version_entries else R.array.box64_version_entries
-        list.addAll(ctx.resources.getStringArray(resId))
+    var box64Versions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var fexcoreVersions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var cross86Versions by remember { mutableStateOf<List<String>>(emptyList()) }
 
-        val contentType = if (isArm64EC) {
-            com.winlator.cmod.contents.ContentProfile.ContentType.CONTENT_TYPE_WOWBOX64
-        } else {
-            com.winlator.cmod.contents.ContentProfile.ContentType.CONTENT_TYPE_BOX64
-        }
+    LaunchedEffect(isArm64EC, versionRefreshTrigger) {
+        box64Versions = withContext(Dispatchers.IO) {
+            contentsManager.syncContents()
+            val list = mutableListOf<String>()
+            val resId = if (isArm64EC) R.array.wowbox64_version_entries else R.array.box64_version_entries
+            list.addAll(ctx.resources.getStringArray(resId))
 
-        contentsManager.getProfiles(contentType)?.forEach { profile ->
-            if (profile.remoteUrl == null || com.winlator.cmod.contents.ContentsManager.getInstallDir(ctx, profile).exists()) {
-                val entryName = com.winlator.cmod.contents.ContentsManager.getEntryName(profile)
-                val firstDashIndex = entryName.indexOf('-')
-                if (firstDashIndex >= 0) {
-                    list.add(entryName.substring(firstDashIndex + 1))
+            val contentType = if (isArm64EC) {
+                com.winlator.cmod.contents.ContentProfile.ContentType.CONTENT_TYPE_WOWBOX64
+            } else {
+                com.winlator.cmod.contents.ContentProfile.ContentType.CONTENT_TYPE_BOX64
+            }
+
+            contentsManager.getProfiles(contentType)?.forEach { profile ->
+                if (profile.remoteUrl == null || com.winlator.cmod.contents.ContentsManager.getInstallDir(ctx, profile).exists()) {
+                    val entryName = com.winlator.cmod.contents.ContentsManager.getEntryName(profile)
+                    val firstDashIndex = entryName.indexOf('-')
+                    if (firstDashIndex >= 0) {
+                        list.add(entryName.substring(firstDashIndex + 1))
+                    }
                 }
             }
+            list.distinct()
         }
-        list.distinct()
     }
 
-    val fexcoreVersions = remember(versionRefreshTrigger) {
-        contentsManager.syncContents()
-        val list = mutableListOf<String>()
-        list.addAll(ctx.resources.getStringArray(R.array.fexcore_version_entries))
-        contentsManager.getProfiles(com.winlator.cmod.contents.ContentProfile.ContentType.CONTENT_TYPE_FEXCORE)?.forEach { profile ->
-            if (profile.remoteUrl == null || com.winlator.cmod.contents.ContentsManager.getInstallDir(ctx, profile).exists()) {
-                val entryName = com.winlator.cmod.contents.ContentsManager.getEntryName(profile)
-                val firstDashIndex = entryName.indexOf('-')
-                if (firstDashIndex >= 0) {
-                    list.add(entryName.substring(firstDashIndex + 1))
+    LaunchedEffect(versionRefreshTrigger) {
+        val (fex, cross) = withContext(Dispatchers.IO) {
+            contentsManager.syncContents()
+            val fexList = mutableListOf<String>()
+            fexList.addAll(ctx.resources.getStringArray(R.array.fexcore_version_entries))
+            contentsManager.getProfiles(com.winlator.cmod.contents.ContentProfile.ContentType.CONTENT_TYPE_FEXCORE)?.forEach { profile ->
+                if (profile.remoteUrl == null || com.winlator.cmod.contents.ContentsManager.getInstallDir(ctx, profile).exists()) {
+                    val entryName = com.winlator.cmod.contents.ContentsManager.getEntryName(profile)
+                    val firstDashIndex = entryName.indexOf('-')
+                    if (firstDashIndex >= 0) {
+                        fexList.add(entryName.substring(firstDashIndex + 1))
+                    }
                 }
             }
-        }
-        list.distinct()
-    }
-
-    val cross86Versions = remember(versionRefreshTrigger) {
-        val list = mutableListOf<String>()
-        list.addAll(ctx.resources.getStringArray(R.array.cross86_version_entries))
-        contentsManager.getProfiles(com.winlator.cmod.contents.ContentProfile.ContentType.CONTENT_TYPE_CROSS86)?.forEach { profile ->
-            if (profile.remoteUrl == null || com.winlator.cmod.contents.ContentsManager.getInstallDir(ctx, profile).exists()) {
-                val entryName = com.winlator.cmod.contents.ContentsManager.getEntryName(profile)
-                val firstDashIndex = entryName.indexOf('-')
-                if (firstDashIndex >= 0) {
-                    list.add(entryName.substring(firstDashIndex + 1))
+            val crossList = mutableListOf<String>()
+            crossList.addAll(ctx.resources.getStringArray(R.array.cross86_version_entries))
+            contentsManager.getProfiles(com.winlator.cmod.contents.ContentProfile.ContentType.CONTENT_TYPE_CROSS86)?.forEach { profile ->
+                if (profile.remoteUrl == null || com.winlator.cmod.contents.ContentsManager.getInstallDir(ctx, profile).exists()) {
+                    val entryName = com.winlator.cmod.contents.ContentsManager.getEntryName(profile)
+                    val firstDashIndex = entryName.indexOf('-')
+                    if (firstDashIndex >= 0) {
+                        crossList.add(entryName.substring(firstDashIndex + 1))
+                    }
                 }
             }
+            fexList.distinct() to crossList.distinct()
         }
-        list.distinct()
+        fexcoreVersions = fex
+        cross86Versions = cross
     }
 
     val graphicsDriverVersions = remember { ctx.resources.getStringArray(R.array.wrapper_graphics_driver_version_entries).toList() }
@@ -473,13 +491,17 @@ fun ShortcutSettingsScreen(
     // Icon picker
     val iconPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
-            try {
-                val bmp = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-                if (bmp != null) {
-                    customIcon = bmp
-                    shortcut.saveCustomIcon(bmp)
-                }
-            } catch (_: Exception) {}
+            moveScope.launch {
+                try {
+                    val bmp = withContext(Dispatchers.IO) {
+                        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                    }
+                    if (bmp != null) {
+                        customIcon = bmp
+                        withContext(Dispatchers.IO) { shortcut.saveCustomIcon(bmp) }
+                    }
+                } catch (_: Exception) {}
+            }
         }
     }
 
@@ -488,41 +510,56 @@ fun ShortcutSettingsScreen(
 
     val box64ImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
-            try {
-                ctx.contentResolver.openInputStream(uri)?.use { inputStream ->
-                    Box86_64PresetManager.importPreset("box64", ctx, inputStream)
+            moveScope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        ctx.contentResolver.openInputStream(uri)?.use { inputStream ->
+                            Box86_64PresetManager.importPreset("box64", ctx, inputStream)
+                        }
+                    }
                     presetsRefreshTrigger++
+                } catch (e: Exception) {
+                    e.printStackTrace()
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
             }
         }
     }
 
     val fexcoreImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
-            try {
-                ctx.contentResolver.openInputStream(uri)?.use { inputStream ->
-                    FEXCorePresetManager.importPreset(ctx, inputStream)
+            moveScope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        ctx.contentResolver.openInputStream(uri)?.use { inputStream ->
+                            FEXCorePresetManager.importPreset(ctx, inputStream)
+                        }
+                    }
                     presetsRefreshTrigger++
+                } catch (e: Exception) {
+                    e.printStackTrace()
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
             }
         }
     }
 
     val cross86ImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
-            try {
-                ctx.contentResolver.openInputStream(uri)?.use { input ->
-                    cross86Preset = Cross86PresetManager.importPreset(ctx, input)
-                    cross86Config = ""
-                    presetsRefreshTrigger++
-                    AppUtils.showToast(ctx, R.string.cross86_preset_imported)
+            moveScope.launch {
+                try {
+                    val imported = withContext(Dispatchers.IO) {
+                        ctx.contentResolver.openInputStream(uri)?.use { input ->
+                            Cross86PresetManager.importPreset(ctx, input)
+                        }
+                    }
+                    if (imported != null) {
+                        cross86Preset = imported
+                        cross86Config = ""
+                        presetsRefreshTrigger++
+                        AppUtils.showToast(ctx, R.string.cross86_preset_imported)
+                    }
+                } catch (e: Exception) {
+                    AppUtils.showToast(ctx, R.string.cross86_preset_import_failed)
                 }
-            } catch (e: Exception) {
-                AppUtils.showToast(ctx, R.string.cross86_preset_import_failed)
             }
         }
     }
@@ -662,6 +699,8 @@ fun ShortcutSettingsScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {
+                    moveScope.launch {
+                        withContext(Dispatchers.IO) {
                                             // Rename if needed (inline, matching old ShortcutSettingsDialog.renameShortcut via reflection)
                                             val newName = name.trim()
                                         if (newName.isNotEmpty() && newName != shortcut.name) {
@@ -786,8 +825,10 @@ fun ShortcutSettingsScreen(
                                         shortcut.putExtra("lc_all", if (lcAll != container.getLC_ALL()) lcAll else null)
 
                                         shortcut.saveData()
-                                        AppUtils.showToast(ctx, R.string.saved)
-                                        onBack()
+                        }
+                        AppUtils.showToast(ctx, R.string.saved)
+                        onBack()
+                    }
             },
                 shape = CircleShape,
                 containerColor = if (steamStyle) BpColors.Accent else MaterialTheme.colorScheme.primary,
@@ -834,9 +875,9 @@ fun ShortcutSettingsScreen(
                             modifier = Modifier.size(48.dp).clip(CircleShape).background(glassBadgeFill()),
                             contentAlignment = Alignment.Center,
                         ) {
-                            val displayIcon = customIcon ?: shortcut.displayIcon
-                            if (displayIcon != null) {
-                                Image(bitmap = displayIcon.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit)
+                            val iconBitmap = customIcon ?: displayIcon
+                            if (iconBitmap != null) {
+                                Image(bitmap = iconBitmap.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit)
                             } else {
                                 Icon(Icons.Filled.Image, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
                             }
@@ -848,7 +889,7 @@ fun ShortcutSettingsScreen(
                             GlassPill(
                                 onClick = {
                                 customIcon = null
-                                shortcut.removeCustomIcon()
+                                moveScope.launch(Dispatchers.IO) { shortcut.removeCustomIcon() }
                             },
                             ) { Text(stringResource(R.string.remove_icon)) }
                         }
@@ -1048,7 +1089,7 @@ fun ShortcutSettingsScreen(
             // Выбор целевого контейнера для переноса (текущий не предлагается)
             if (showMovePicker) {
                 val otherContainers = remember(manager) {
-                    ArrayList(manager.containers.filter { it.id != shortcut.container.id })
+                    ArrayList(manager?.containers?.filter { it.id != shortcut.container.id } ?: emptyList())
                 }
                 ContainerPickerDialog(
                     containers = otherContainers,

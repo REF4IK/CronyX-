@@ -2114,4 +2114,5 @@
     <string name="wine_download_title">Wine Downloads</string>
     <string name="import_driver">Import Driver</string>
     <string name="wayland_x11_only_feature">This feature is available only with the X11 display server.</string>
+    <string name="saving_container">Saving Container…</string>
 </resources>

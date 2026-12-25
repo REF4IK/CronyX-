@@ -56,6 +56,7 @@ object ShortcutCoverFetcher {
 
     private val STEAMGRID_LAST_FAIL = ConcurrentHashMap<String, Long>()
     private val TITLE_CACHE = ConcurrentHashMap<String, ResolvedTitle>()
+    private val IN_FLIGHT = ConcurrentHashMap.newKeySet<String>()
 
     private data class ResolvedTitle(val appId: Int?, val title: String, val stamp: Long)
 
@@ -164,11 +165,15 @@ object ShortcutCoverFetcher {
     }
 
     fun fetchCoverArt(context: Context, shortcut: Shortcut, landscape: Boolean, onDone: () -> Unit) {
-        if (loadCoverArt(context, shortcut, landscape) != null) return
+        val key = "${shortcut.file?.absolutePath ?: shortcut.name}|$landscape"
+        if (!IN_FLIGHT.add(key)) return
 
         COVER_ART_EXECUTOR.execute {
-            val (knownAppId, title) = resolveIdentity(shortcut)
+            var title = shortcut.name
             try {
+                if (loadCoverArt(context, shortcut, landscape) != null) return@execute
+                val (knownAppId, resolvedTitle) = resolveIdentity(shortcut)
+                title = resolvedTitle
                 val appId = knownAppId ?: SteamTitleResolver.findAppId(context, title)
                 if (appId == null || appId <= 0) {
                     Log.w("CoverArt", "Steam CDN: appid not found title=\"$title\" name=${shortcut.name}, falling back to SteamGridDB")
@@ -194,6 +199,8 @@ object ShortcutCoverFetcher {
             } catch (e: Exception) {
                 Log.w("CoverArt", "Steam CDN cover art failed name=${shortcut.name}", e)
                 fetchSteamGridCoverArt(context, shortcut, landscape, title, null, onDone)
+            } finally {
+                IN_FLIGHT.remove(key)
             }
         }
     }

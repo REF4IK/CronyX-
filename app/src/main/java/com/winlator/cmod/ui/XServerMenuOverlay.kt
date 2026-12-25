@@ -1,6 +1,9 @@
 package com.winlator.cmod.ui
 
 import android.view.View
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import com.winlator.cmod.ui.components.GlassTokens
@@ -65,25 +68,9 @@ class XServerMenuController(private val activity: XServerDisplayActivity) {
             }
         }
 
-        try {
-            val viewClass = Class.forName("android.view.View")
-            val viewTreeLifecycleOwnerClass = Class.forName("androidx.lifecycle.ViewTreeLifecycleOwner")
-            val setLifecycleMethod = viewTreeLifecycleOwnerClass.getMethod("set", viewClass, Class.forName("androidx.lifecycle.LifecycleOwner"))
-            val viewTreeViewModelStoreOwnerClass = Class.forName("androidx.lifecycle.ViewTreeViewModelStoreOwner")
-            val setViewModelStoreMethod = viewTreeViewModelStoreOwnerClass.getMethod("set", viewClass, Class.forName("androidx.lifecycle.ViewModelStoreOwner"))
-            val viewTreeSavedStateRegistryOwnerClass = Class.forName("androidx.savedstate.ViewTreeSavedStateRegistryOwner")
-            val setSavedStateMethod = viewTreeSavedStateRegistryOwnerClass.getMethod("set", viewClass, Class.forName("androidx.savedstate.SavedStateRegistryOwner"))
-
-            val setOwners = { view: View ->
-                setLifecycleMethod.invoke(null, view, activity)
-                setViewModelStoreMethod.invoke(null, view, activity)
-                setSavedStateMethod.invoke(null, view, activity)
-            }
-
-            setOwners(composeOverlay)
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+        composeOverlay.setViewTreeLifecycleOwner(activity)
+        composeOverlay.setViewTreeViewModelStoreOwner(activity)
+        composeOverlay.setViewTreeSavedStateRegistryOwner(activity)
     }
 
     fun showMenu() {

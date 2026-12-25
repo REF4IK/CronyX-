@@ -22,7 +22,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.drawWithContent
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -280,7 +283,12 @@ fun WinlatorApp(
     }
     var showMoreSheet by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val appContainerManager = remember(context) { ContainerManager(context) }
+    var appContainerManager by remember(context) { mutableStateOf<ContainerManager?>(null) }
+    LaunchedEffect(context) {
+        appContainerManager = withContext(Dispatchers.IO) { ContainerManager(context) }
+    }
+    val overlayVisible = showGPUPerformance || showDriverStore || showInstalledComponents ||
+        showContainerEdit || showImportGame || showShortcutSettings
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri != null) {
@@ -291,7 +299,8 @@ fun WinlatorApp(
             }
             Thread {
                 try {
-                    appContainerManager.importContainer(importDir) {
+                    val manager = appContainerManager ?: ContainerManager(context)
+                    manager.importContainer(importDir) {
                         (context as? android.app.Activity)?.runOnUiThread {
                             containersRefreshKey++
                             AppUtils.showToast(context, "Container imported successfully.")
@@ -335,6 +344,9 @@ fun WinlatorApp(
         Box(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithContent { if (!overlayVisible) drawContent() },
                 containerColor = Color.Transparent,
                 topBar = {
                     if (!hideTopBarBySteamInfo && currentScreen != Screen.BigPicture) {
@@ -515,7 +527,11 @@ fun WinlatorApp(
                         onBack = { currentScreen = Screen.Containers }
                     )
                     Screen.BigPicture -> {
-                        val shortcuts = remember(containersRefreshKey) { appContainerManager.loadShortcuts() }
+                        var shortcuts by remember { mutableStateOf<List<Shortcut>>(emptyList()) }
+                        LaunchedEffect(containersRefreshKey, appContainerManager) {
+                            val manager = appContainerManager ?: return@LaunchedEffect
+                            shortcuts = withContext(Dispatchers.IO) { manager.loadShortcuts() }
+                        }
                         BigPictureScreen(
                             shortcuts = shortcuts,
                             onRun = { shortcut ->
@@ -556,12 +572,12 @@ fun WinlatorApp(
             // Overlay-экраны поверх всего (со своим TopAppBar, без дублирования).
             // Подложка из обоев: предыдущее меню скрыто, фон — наши обои
             if (showGPUPerformance) {
-                OverlayBackdrop(preferences) {
+                OverlayBackdrop {
                     GPUPerformanceScreen(onBack = { showGPUPerformance = false })
                 }
             }
             if (showDriverStore) {
-                OverlayBackdrop(preferences) {
+                OverlayBackdrop {
                     DriverStoreScreen(
                         onBack = { showDriverStore = false },
                         onDriverInstalled = { adrenotoolsRefreshKey++ },
@@ -569,18 +585,21 @@ fun WinlatorApp(
                 }
             }
             if (showInstalledComponents) {
-                OverlayBackdrop(preferences) {
+                OverlayBackdrop {
                     InstalledComponentsScreen(onBack = { showInstalledComponents = false })
                 }
             }
             if (showContainerEdit) {
-                OverlayBackdrop(preferences) {
-                    ContainerEditScreen(
-                        containerManager = appContainerManager,
-                        containerId = editContainerId,
-                        isEditMode = isContainerEditMode,
-                        onBack = { showContainerEdit = false; containersRefreshKey++ },
-                    )
+                OverlayBackdrop {
+                    val manager = appContainerManager
+                    if (manager != null) {
+                        ContainerEditScreen(
+                            containerManager = manager,
+                            containerId = editContainerId,
+                            isEditMode = isContainerEditMode,
+                            onBack = { showContainerEdit = false; containersRefreshKey++ },
+                        )
+                    }
                 }
             }
 
@@ -602,14 +621,14 @@ fun WinlatorApp(
                 )
             }
             if (showImportGame) {
-                OverlayBackdrop(preferences) {
+                OverlayBackdrop {
                     ImportGameScreen(
                         onBack = { showImportGame = false; containersRefreshKey++ },
                     )
                 }
             }
             if (showShortcutSettings) {
-                OverlayBackdrop(preferences) {
+                OverlayBackdrop {
                     val shortcut = shortcutSettingsShortcut
                     if (shortcut != null) {
                         ShortcutSettingsScreen(
@@ -679,37 +698,15 @@ fun WinlatorApp(
 }
 
 /**
- * Подложка вложенного экрана: обои (или непрозрачный фон, если обоев нет),
- * чтобы скрыть предыдущее меню и показать только обои.
+ * Подложка вложенного экрана: базовый экран не рисуется (см. drawWithContent
+ * у Scaffold), поэтому сквозь прозрачный слой видны корневые обои приложения
+ * без второй копии WallpaperLayer.
  */
 @Composable
 private fun OverlayBackdrop(
-    preferences: SharedPreferences,
     content: @Composable () -> Unit,
 ) {
-    val wpPath by preferences.observeString(com.winlator.cmod.ui.theme.ThemePrefs.UI_WALLPAPER, "")
-    val wpBlur by preferences.observeInt(com.winlator.cmod.ui.theme.ThemePrefs.UI_WALLPAPER_BLUR, 20)
-    val wpDarken by preferences.observeInt(com.winlator.cmod.ui.theme.ThemePrefs.UI_WALLPAPER_DARKEN, 40)
-    val wpLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    val wpScale by preferences.observeFloat(com.winlator.cmod.ui.screens.wallpaperScaleKey(wpLandscape), 1f)
-    val wpOffX by preferences.observeFloat(com.winlator.cmod.ui.screens.wallpaperOffsetXKey(wpLandscape), 0f)
-    val wpOffY by preferences.observeFloat(com.winlator.cmod.ui.screens.wallpaperOffsetYKey(wpLandscape), 0f)
-
     Box(Modifier.fillMaxSize()) {
-        if (wpPath.isNotEmpty()) {
-            com.winlator.cmod.ui.screens.WallpaperLayer(
-                path = wpPath,
-                blur = wpBlur,
-                darken = wpDarken,
-                scale = wpScale,
-                offsetRatioX = wpOffX,
-                offsetRatioY = wpOffY,
-                modifier = Modifier.fillMaxSize(),
-                allowVideo = false,
-            )
-        } else {
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = 1f)))
-        }
         content()
     }
 }

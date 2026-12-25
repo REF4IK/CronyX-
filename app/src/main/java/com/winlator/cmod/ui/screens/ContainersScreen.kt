@@ -91,11 +91,19 @@ fun ContainersScreen(
     onOpenFileBrowser: (Int) -> Unit = {},
 ) {
     val ctx = LocalContext.current
-    val manager = containerManager ?: remember(ctx) { ContainerManager(ctx) }
+    val scope = rememberCoroutineScope()
+    var manager by remember(ctx) { mutableStateOf(containerManager) }
+    LaunchedEffect(containerManager) {
+        if (containerManager != null) {
+            manager = containerManager
+        } else if (manager == null) {
+            manager = withContext(Dispatchers.IO) { ContainerManager(ctx) }
+        }
+    }
     // Профили Wine для чипа Wine и установленные adrenotools-драйверы (Turnip).
     val contentsManager = remember(ctx) { ContentsManager(ctx) }
     val adrenotoolsManager = remember(ctx) { AdrenotoolsManager(ctx) }
-    var containers by remember { mutableStateOf(manager.containers?.toList() ?: emptyList()) }
+    var containers by remember { mutableStateOf(manager?.containers?.toList() ?: emptyList()) }
     var showPreloader by remember { mutableStateOf(false) }
     var preloaderText by remember { mutableStateOf("") }
     var confirmAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -104,11 +112,14 @@ fun ContainersScreen(
     var reportContainerId by remember { mutableStateOf<Int?>(null) }
 
     fun reload() {
-        manager.reload()
-        containers = manager.containers?.toList() ?: emptyList()
+        val m = manager ?: return
+        scope.launch {
+            withContext(Dispatchers.IO) { m.reload() }
+            containers = m.containers?.toList() ?: emptyList()
+        }
     }
 
-    LaunchedEffect(refreshKey) { reload() }
+    LaunchedEffect(refreshKey, manager) { if (manager != null) reload() }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -152,23 +163,32 @@ fun ContainersScreen(
                         onDuplicate = {
                             confirmTitle = ctx.getString(R.string.do_you_want_to_duplicate_this_container)
                             confirmAction = {
-                                showPreloader = true; preloaderText = ctx.getString(R.string.duplicating_container)
-                                manager.duplicateContainerAsync(container) {
-                                    (ctx as? Activity)?.runOnUiThread { showPreloader = false; reload() }
+                                val m = manager
+                                if (m != null) {
+                                    showPreloader = true; preloaderText = ctx.getString(R.string.duplicating_container)
+                                    m.duplicateContainerAsync(container) {
+                                        (ctx as? Activity)?.runOnUiThread { showPreloader = false; reload() }
+                                    }
                                 }
                             }
                         },
                         onRemove = {
                             confirmTitle = ctx.getString(R.string.do_you_want_to_remove_this_container)
                             confirmAction = {
-                                showPreloader = true; preloaderText = ctx.getString(R.string.removing_container)
-                                for (shortcut in manager.loadShortcuts()) {
-                                    if (shortcut.container == container) {
-                                        com.winlator.cmod.ShortcutsFragment.disableShortcutOnScreen(ctx, shortcut)
+                                val m = manager
+                                if (m != null) {
+                                    showPreloader = true; preloaderText = ctx.getString(R.string.removing_container)
+                                    scope.launch {
+                                        val shortcuts = withContext(Dispatchers.IO) { m.loadShortcuts() }
+                                        for (shortcut in shortcuts) {
+                                            if (shortcut.container == container) {
+                                                com.winlator.cmod.ShortcutsFragment.disableShortcutOnScreen(ctx, shortcut)
+                                            }
+                                        }
+                                        m.removeContainerAsync(container) {
+                                            (ctx as? Activity)?.runOnUiThread { showPreloader = false; reload() }
+                                        }
                                     }
-                                }
-                                manager.removeContainerAsync(container) {
-                                    (ctx as? Activity)?.runOnUiThread { showPreloader = false; reload() }
                                 }
                             }
                         },
@@ -185,15 +205,18 @@ fun ContainersScreen(
                             confirmAction = { File(container.rootDir, ".wine/.update-timestamp").delete() }
                         },
                         onExport = {
-                            showPreloader = true; preloaderText = ctx.getString(R.string.exporting_container)
-                            manager.exportContainer(container) {
-                                (ctx as? Activity)?.runOnUiThread {
-                                    showPreloader = false
-                                    val backupDir = File(
-                                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                                        "Winlator/Backups/Containers"
-                                    )
-                                    AppUtils.showToast(ctx, "Container exported successfully to ${backupDir.path}")
+                            val m = manager
+                            if (m != null) {
+                                showPreloader = true; preloaderText = ctx.getString(R.string.exporting_container)
+                                m.exportContainer(container) {
+                                    (ctx as? Activity)?.runOnUiThread {
+                                        showPreloader = false
+                                        val backupDir = File(
+                                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                                            "Winlator/Backups/Containers"
+                                        )
+                                        AppUtils.showToast(ctx, "Container exported successfully to ${backupDir.path}")
+                                    }
                                 }
                             }
                         }

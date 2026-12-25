@@ -67,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -97,6 +98,7 @@ import com.winlator.cmod.core.gameconfig.CloudConfigRepoV2
 import com.winlator.cmod.win32.PEParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileWriter
 
@@ -106,25 +108,17 @@ private val STEAM_NAME_TO_APP_ID_CACHE = ConcurrentHashMap<String, Int>()
 @Composable
 private fun rememberCachedSteamImage(url: String, fallbackUrl: String? = null): Any? {
     val ctx = LocalContext.current
-    var file by remember(url) { mutableStateOf(SteamImageCache.getCachedFile(ctx, url)) }
+    var file by remember(url) { mutableStateOf<File?>(null) }
 
     LaunchedEffect(url, fallbackUrl) {
-        android.util.Log.d("SteamImg", "rememberCached: url=$url cached=${file != null}")
+        file = withContext(Dispatchers.IO) { SteamImageCache.getCachedFile(ctx, url) }
         if (file == null) {
-            android.util.Log.d("SteamImg", "Downloading: $url")
             val f = SteamImageCache.downloadIfNeeded(ctx, url)
             if (f != null) {
-                android.util.Log.d("SteamImg", "Downloaded OK: ${f.absolutePath} size=${f.length()}")
                 file = f
             } else if (fallbackUrl != null) {
-                android.util.Log.d("SteamImg", "Trying fallback: $fallbackUrl")
                 val f2 = SteamImageCache.downloadIfNeeded(ctx, fallbackUrl)
-                if (f2 != null) {
-                    android.util.Log.d("SteamImg", "Fallback OK: ${f2.absolutePath}")
-                    file = f2
-                } else {
-                    android.util.Log.w("SteamImg", "Both failed for $url")
-                }
+                if (f2 != null) file = f2
             }
         }
     }
@@ -153,20 +147,16 @@ fun ShortcutsScreen(
     val spanCount = if (isLandscape) 4 else 2
     var refreshKeyInternal by remember { mutableStateOf(0) }
 
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                refreshKeyInternal++
-            }
+    var manager by remember { mutableStateOf<ContainerManager?>(null) }
+    var shortcuts by remember { mutableStateOf<List<Shortcut>>(emptyList()) }
+    LaunchedEffect(refreshKey, refreshKeyInternal) {
+        val loaded = withContext(Dispatchers.IO) {
+            val m = ContainerManager(ctx)
+            m to m.loadShortcuts()
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
+        manager = loaded.first
+        shortcuts = loaded.second
     }
-
-    val manager = remember(refreshKey, refreshKeyInternal) { ContainerManager(ctx) }
     var shortcutForClone by remember { mutableStateOf<Shortcut?>(null) }
     var showPublishDialog by remember { mutableStateOf<Shortcut?>(null) }
     var isPublishing by remember { mutableStateOf(false) }
@@ -178,11 +168,6 @@ fun ShortcutsScreen(
 
     LaunchedEffect(shortcutForSteamInfo) {
         onShowSteamInfo(shortcutForSteamInfo != null)
-    }
-
-    // Собираем все шорткаты из всех контейнеров
-    val shortcuts = remember(refreshKey, refreshKeyInternal) {
-        manager.loadShortcuts()
     }
 
     BackHandler(enabled = shortcutForSteamInfo != null || showCommunityConfigs) {
@@ -206,7 +191,7 @@ Column(modifier = Modifier.fillMaxSize()) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(shortcuts, key = { it.hashCode() }) { shortcut ->
+                items(shortcuts, key = { it.file?.absolutePath ?: "${it.container.id}:${it.name}" }) { shortcut ->
                     ShortcutLargeCard(
                         shortcut = shortcut,
                         modifier = Modifier.animateItem(),
@@ -258,7 +243,7 @@ Column(modifier = Modifier.fillMaxSize()) {
     shortcutForCoverPicker?.let { shortcut ->
         ShortcutCoverPickerDialog(
             shortcut = shortcut,
-            onDismiss = { shortcutForCoverPicker = null; refreshKeyInternal++ },
+            onDismiss = { shortcutForCoverPicker = null },
             onApplied = { shortcutForCoverPicker = null; refreshKeyInternal++ },
         )
     }
@@ -266,7 +251,7 @@ Column(modifier = Modifier.fillMaxSize()) {
     // Диалог выбора контейнера для клонирования
     shortcutForClone?.let { s ->
         ContainerPickerDialog(
-            containers = manager.containers,
+            containers = ArrayList(manager?.containers ?: emptyList()),
             onDismiss = { shortcutForClone = null },
             onPick = { c ->
                 shortcutForClone = null
@@ -283,7 +268,7 @@ Column(modifier = Modifier.fillMaxSize()) {
 
     // Диалог Properties
     showPropertiesFor?.let { s ->
-        val prefs = MmkvPreferences("playtime_stats")
+        val prefs = PLAYTIME_PREFS
         val playtimeKey = "${s.name}_playtime"
         val playCountKey = "${s.name}_play_count"
         val totalPlaytime = prefs.getLong(playtimeKey, 0)
@@ -430,10 +415,12 @@ Column(modifier = Modifier.fillMaxSize()) {
 
 // ---- Вспомогательные функции для popup-меню ----
 
-private fun addShortcutToHomeScreen(ctx: android.content.Context, shortcut: Shortcut) {
+private suspend fun addShortcutToHomeScreen(ctx: android.content.Context, shortcut: Shortcut) {
     val shortcutManager = ctx.getSystemService(ShortcutManager::class.java)
     if (shortcutManager != null && shortcutManager.isRequestPinShortcutSupported) {
-        val icon = shortcut.displayIcon ?: BitmapFactory.decodeResource(ctx.resources, R.drawable.icon_shortcut)
+        val icon = withContext(Dispatchers.IO) {
+            shortcut.getDisplayIcon() ?: BitmapFactory.decodeResource(ctx.resources, R.drawable.icon_shortcut)
+        }
         val intent = Intent(ctx, XServerDisplayActivity::class.java)
         intent.action = Intent.ACTION_VIEW
         intent.putExtra("container_id", shortcut.container.id)
@@ -499,6 +486,7 @@ data class GameInfo(
 )
 
 private val GAME_INFO_CACHE = ConcurrentHashMap<String, GameInfo>()
+private val GAME_INFO_MISSES = ConcurrentHashMap.newKeySet<String>()
 
 @Composable
 private fun rememberGameInfo(shortcut: Shortcut): GameInfo? {
@@ -506,8 +494,8 @@ private fun rememberGameInfo(shortcut: Shortcut): GameInfo? {
     val cached = GAME_INFO_CACHE[cacheKey]
     var info by remember(shortcut) { mutableStateOf(cached) }
     LaunchedEffect(shortcut) {
-        if (info == null) {
-            info = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (info == null && cacheKey !in GAME_INFO_MISSES) {
+            info = withContext(Dispatchers.IO) {
                 try {
                     val exe = shortcut.resolveExeFile()
                     val fi = if (exe != null) PEParser.getFileVersionInfo(exe) else null
@@ -519,8 +507,7 @@ private fun rememberGameInfo(shortcut: Shortcut): GameInfo? {
                         copyright = fi.LegalCopyright?.takeIf { it.isNotBlank() },
                         originalFilename = fi.OriginalFilename?.takeIf { it.isNotBlank() },
                     ) else null
-                    android.util.Log.d("GameVersion", "shortcut=${shortcut.name} exe=${exe?.absolutePath} info=${fi != null} version=${gameInfo?.version}")
-                    if (gameInfo != null) GAME_INFO_CACHE[cacheKey] = gameInfo
+                    if (gameInfo != null) GAME_INFO_CACHE[cacheKey] = gameInfo else GAME_INFO_MISSES.add(cacheKey)
                     gameInfo
                 } catch (e: Throwable) {
                     android.util.Log.d("GameVersion", "shortcut=${shortcut.name} error: ${e.message}")
@@ -532,10 +519,15 @@ private fun rememberGameInfo(shortcut: Shortcut): GameInfo? {
     return info
 }
 
+private val PLAYTIME_PREFS by lazy { MmkvPreferences("playtime_stats") }
+private val CardBottomScrim = Brush.verticalGradient(
+    listOf(Color.Transparent, Color.Black.copy(alpha = 0.80f)),
+)
+
 @Composable
 private fun rememberPlaytime(shortcut: Shortcut): String? {
     val totalMs = remember(shortcut) {
-        MmkvPreferences("playtime_stats").getLong("${shortcut.name}_playtime", 0)
+        PLAYTIME_PREFS.getLong("${shortcut.name}_playtime", 0)
     }
     if (totalMs <= 0) return null
     val hours = totalMs / 3_600_000
@@ -604,26 +596,28 @@ private fun ShortcutCard(
     onOpenDetails: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var coverFile by remember(shortcut) { mutableStateOf<File?>(null) }
-    var refreshTrigger by remember { mutableStateOf(0) }
+    var icon by remember(shortcut) { mutableStateOf<ImageBitmap?>(null) }
 
-    LaunchedEffect(shortcut, refreshTrigger) {
-        coverFile = ShortcutCoverFetcher.loadCoverArt(context, shortcut, landscape = false)
-        if (coverFile == null) {
-            ShortcutCoverFetcher.fetchCoverArt(context, shortcut, landscape = false) {
-                refreshTrigger++
-            }
+    LaunchedEffect(shortcut) {
+        val loadedCover = withContext(Dispatchers.IO) {
+            ShortcutCoverFetcher.loadCoverArt(context, shortcut, landscape = false)
         }
-    }
-
-    var icon by remember(shortcut) { mutableStateOf(shortcut.getDisplayIcon()?.asImageBitmap()) }
-
-    LaunchedEffect(shortcut, coverFile, icon) {
-        if (coverFile == null && icon == null) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val extracted = shortcut.extractAndSaveIcon()
-                if (extracted != null) {
-                    icon = extracted.asImageBitmap()
+        coverFile = loadedCover
+        val loadedIcon = withContext(Dispatchers.IO) { shortcut.getDisplayIcon() }
+        icon = loadedIcon?.asImageBitmap()
+        if (loadedCover == null) {
+            if (loadedIcon == null) {
+                val extracted = withContext(Dispatchers.IO) { shortcut.extractAndSaveIcon() }
+                if (extracted != null) icon = extracted.asImageBitmap()
+            }
+            ShortcutCoverFetcher.fetchCoverArt(context, shortcut, landscape = false) {
+                scope.launch {
+                    val fetched = withContext(Dispatchers.IO) {
+                        ShortcutCoverFetcher.loadCoverArt(context, shortcut, landscape = false)
+                    }
+                    if (fetched != null) coverFile = fetched
                 }
             }
         }
@@ -773,29 +767,31 @@ private fun ShortcutLargeCard(
     onOpenDetails: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
     var coverFile by remember(shortcut) { mutableStateOf<File?>(null) }
-    var refreshTrigger by remember { mutableStateOf(0) }
+    var icon by remember(shortcut) { mutableStateOf<ImageBitmap?>(null) }
 
-    LaunchedEffect(shortcut, refreshTrigger) {
-        coverFile = ShortcutCoverFetcher.loadCoverArt(context, shortcut, landscape = false)
-        if (coverFile == null) {
-            ShortcutCoverFetcher.fetchCoverArt(context, shortcut, landscape = false) {
-                refreshTrigger++
-            }
+    LaunchedEffect(shortcut) {
+        val loadedCover = withContext(Dispatchers.IO) {
+            ShortcutCoverFetcher.loadCoverArt(context, shortcut, landscape = false)
         }
-    }
-
-    var icon by remember(shortcut) { mutableStateOf(shortcut.getDisplayIcon()?.asImageBitmap()) }
-
-    LaunchedEffect(shortcut, coverFile, icon) {
-        if (coverFile == null && icon == null) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val extracted = shortcut.extractAndSaveIcon()
-                if (extracted != null) {
-                    icon = extracted.asImageBitmap()
+        coverFile = loadedCover
+        val loadedIcon = withContext(Dispatchers.IO) { shortcut.getDisplayIcon() }
+        icon = loadedIcon?.asImageBitmap()
+        if (loadedCover == null) {
+            if (loadedIcon == null) {
+                val extracted = withContext(Dispatchers.IO) { shortcut.extractAndSaveIcon() }
+                if (extracted != null) icon = extracted.asImageBitmap()
+            }
+            ShortcutCoverFetcher.fetchCoverArt(context, shortcut, landscape = false) {
+                scope.launch {
+                    val fetched = withContext(Dispatchers.IO) {
+                        ShortcutCoverFetcher.loadCoverArt(context, shortcut, landscape = false)
+                    }
+                    if (fetched != null) coverFile = fetched
                 }
             }
         }
@@ -866,11 +862,7 @@ private fun ShortcutLargeCard(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.80f)),
-                        ),
-                    )
+                    .background(CardBottomScrim)
                     .padding(start = 12.dp, end = 12.dp, top = 20.dp, bottom = 10.dp),
             ) {
                 Text(
@@ -893,7 +885,7 @@ private fun ShortcutLargeCard(
                 // для Proton-контейнеров PEParser отдаёт FileVersion бинаря Wine.
                 val gameVer = gameInfo?.version?.takeIf { it != shortcut.container.wineVersion }
                 val launches = remember(shortcut) {
-                    MmkvPreferences("playtime_stats").getInt("${shortcut.name}_play_count", 0)
+                    PLAYTIME_PREFS.getInt("${shortcut.name}_play_count", 0)
                 }
                 Text(
                     text = if (gameVer != null) "$gameVer · ${stringResource(R.string.launches_count, launches)}"
@@ -1424,22 +1416,10 @@ fun SteamInfoDialog(
     val locale = java.util.Locale.getDefault().language
     val isRussian = locale == "ru"
 
-    val initialAppId = remember(shortcut) {
-        steamInfoAppIdOf(shortcut)
-            ?: STEAM_NAME_TO_APP_ID_CACHE[shortcut.name]
-            ?: getCachedAppIdByName(ctx, shortcut.name)
-    }
-    val initialInfo = remember(initialAppId) {
-        initialAppId?.let { getGameInfoFromCache(ctx, it) }
-            ?.takeIf {
-                it.hasContent() &&
-                    GameTitleMatcher.matchScore(GameTitleMatcher.bestQuery(shortcut.name), it.name) >= 75
-            }
-    }
-
-    var appIdState by remember(shortcut) { mutableStateOf<Int?>(initialAppId) }
-    var gameInfo by remember(shortcut) { mutableStateOf<SteamGameInfo?>(initialInfo) }
-    var isLoading by remember(shortcut) { mutableStateOf(initialInfo == null) }
+    val scope = rememberCoroutineScope()
+    var appIdState by remember(shortcut) { mutableStateOf<Int?>(null) }
+    var gameInfo by remember(shortcut) { mutableStateOf<SteamGameInfo?>(null) }
+    var isLoading by remember(shortcut) { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     var activeFullScreenScreenshotIndex by remember { mutableStateOf<Int?>(null) }
@@ -1461,74 +1441,90 @@ fun SteamInfoDialog(
     fun applyAppId(appId: Int) {
         if (appId <= 0) return
         STEAM_NAME_TO_APP_ID_CACHE[shortcut.name] = appId
-        saveCachedAppIdByName(ctx, shortcut.name, appId)
-        saveSteamInfoAppId(shortcut, appId)
+        scope.launch(Dispatchers.IO) {
+            saveCachedAppIdByName(ctx, shortcut.name, appId)
+            saveSteamInfoAppId(shortcut, appId)
+        }
     }
 
     fun loadDetails(appId: Int) {
-        val cachedInfo = getGameInfoFromCache(ctx, appId)
-        if (cachedInfo != null) {
-            // If names match and the cache actually has content — accept cached info
-            if (isGameNameMatch(shortcut.name, cachedInfo.name) && cachedInfo.hasContent()) {
-                applyAppId(appId)
-                gameInfo = cachedInfo
-                isLoading = false
-                errorMessage = null
-                return
-            } else {
-                // Cached info is for a different game or is empty/stale — invalidate it
-                android.util.Log.w("CoverArt", "Cached game info mismatch/empty: shortcut=${shortcut.name} vs game=${cachedInfo.name} appId=$appId")
-                STEAM_GAME_INFO_CACHE.remove(appId)
-                deleteGameInfoFromDiskCache(ctx, appId)
-                // Clear shortcut's cached appId
-                saveSteamInfoAppId(shortcut, null)
-            }
-        }
-        isLoading = true
-        errorMessage = null
-        fetchGameDetails(appId, if (isRussian) "russian" else "english") { info ->
-            if (info != null) {
-                // If name validation is skipped OR names match — accept
-                if (isGameNameMatch(shortcut.name, info.name)) {
+        scope.launch {
+            val cachedInfo = withContext(Dispatchers.IO) { getGameInfoFromCache(ctx, appId) }
+            if (cachedInfo != null) {
+                // If names match and the cache actually has content — accept cached info
+                if (isGameNameMatch(shortcut.name, cachedInfo.name) && cachedInfo.hasContent()) {
                     applyAppId(appId)
-                    STEAM_GAME_INFO_CACHE[appId] = info
-                    saveToDiskCache(ctx, info)
-                    gameInfo = info
+                    gameInfo = cachedInfo
                     isLoading = false
+                    errorMessage = null
+                    return@launch
                 } else {
-                    android.util.Log.w("CoverArt", "Fetched game info mismatch: shortcut=${shortcut.name} vs game=${info.name} appId=$appId — re-searching")
-                    // Name mismatch — clear cached appId and re-search
-                    saveSteamInfoAppId(shortcut, null)
-                    STEAM_NAME_TO_APP_ID_CACHE.remove(shortcut.name)
-                    deleteCachedAppIdByName(ctx, shortcut.name)
-                    STEAM_GAME_INFO_CACHE.remove(appId)
-                    deleteGameInfoFromDiskCache(ctx, appId)
-                    // Try to find the correct appId via search
-                    fetchAppIdByName(shortcut.name) { resolvedId ->
-                        if (resolvedId != null && resolvedId > 0 && resolvedId != appId) {
-                            applyAppId(resolvedId)
-                            appIdState = resolvedId
-                            loadDetails(resolvedId)
-                        } else {
-                            isLoading = false
-                            errorMessage = if (isRussian) "Не удалось автоматически найти игру в Steam." else "Could not find the game on Steam automatically."
-                        }
+                    // Cached info is for a different game or is empty/stale — invalidate it
+                    android.util.Log.w("CoverArt", "Cached game info mismatch/empty: shortcut=${shortcut.name} vs game=${cachedInfo.name} appId=$appId")
+                    withContext(Dispatchers.IO) {
+                        STEAM_GAME_INFO_CACHE.remove(appId)
+                        deleteGameInfoFromDiskCache(ctx, appId)
+                        // Clear shortcut's cached appId
+                        saveSteamInfoAppId(shortcut, null)
                     }
                 }
-            } else {
-                // appdetails returns null for bundle/package ids (e.g. a DLC bundle stored
-                // by an older version). Resolve a real app by name before giving up.
-                saveSteamInfoAppId(shortcut, null)
-                STEAM_NAME_TO_APP_ID_CACHE.remove(shortcut.name)
-                deleteCachedAppIdByName(ctx, shortcut.name)
-                fetchAppIdByName(shortcut.name) { resolvedId ->
-                    if (resolvedId != null && resolvedId > 0 && resolvedId != appId) {
-                        applyAppId(resolvedId)
-                        appIdState = resolvedId
-                        loadDetails(resolvedId)
+            }
+            isLoading = true
+            errorMessage = null
+            fetchGameDetails(appId, if (isRussian) "russian" else "english") { info ->
+                scope.launch {
+                    if (info != null) {
+                        // If name validation is skipped OR names match — accept
+                        if (isGameNameMatch(shortcut.name, info.name)) {
+                            applyAppId(appId)
+                            STEAM_GAME_INFO_CACHE[appId] = info
+                            withContext(Dispatchers.IO) { saveToDiskCache(ctx, info) }
+                            gameInfo = info
+                            isLoading = false
+                        } else {
+                            android.util.Log.w("CoverArt", "Fetched game info mismatch: shortcut=${shortcut.name} vs game=${info.name} appId=$appId — re-searching")
+                            // Name mismatch — clear cached appId and re-search
+                            withContext(Dispatchers.IO) {
+                                saveSteamInfoAppId(shortcut, null)
+                                STEAM_NAME_TO_APP_ID_CACHE.remove(shortcut.name)
+                                deleteCachedAppIdByName(ctx, shortcut.name)
+                                STEAM_GAME_INFO_CACHE.remove(appId)
+                                deleteGameInfoFromDiskCache(ctx, appId)
+                            }
+                            // Try to find the correct appId via search
+                            fetchAppIdByName(shortcut.name) { resolvedId ->
+                                scope.launch {
+                                    if (resolvedId != null && resolvedId > 0 && resolvedId != appId) {
+                                        applyAppId(resolvedId)
+                                        appIdState = resolvedId
+                                        loadDetails(resolvedId)
+                                    } else {
+                                        isLoading = false
+                                        errorMessage = if (isRussian) "Не удалось автоматически найти игру в Steam." else "Could not find the game on Steam automatically."
+                                    }
+                                }
+                            }
+                        }
                     } else {
-                        isLoading = false
-                        errorMessage = if (isRussian) "Не удалось автоматически найти игру в Steam." else "Could not find the game on Steam automatically."
+                        // appdetails returns null for bundle/package ids (e.g. a DLC bundle stored
+                        // by an older version). Resolve a real app by name before giving up.
+                        withContext(Dispatchers.IO) {
+                            saveSteamInfoAppId(shortcut, null)
+                            STEAM_NAME_TO_APP_ID_CACHE.remove(shortcut.name)
+                            deleteCachedAppIdByName(ctx, shortcut.name)
+                        }
+                        fetchAppIdByName(shortcut.name) { resolvedId ->
+                            scope.launch {
+                                if (resolvedId != null && resolvedId > 0 && resolvedId != appId) {
+                                    applyAppId(resolvedId)
+                                    appIdState = resolvedId
+                                    loadDetails(resolvedId)
+                                } else {
+                                    isLoading = false
+                                    errorMessage = if (isRussian) "Не удалось автоматически найти игру в Steam." else "Could not find the game on Steam automatically."
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1540,35 +1536,47 @@ fun SteamInfoDialog(
         isLoading = true
         errorMessage = null
         fetchAppIdByName(shortcut.name) { resolvedId ->
-            if (resolvedId != null && resolvedId > 0) {
-                applyAppId(resolvedId)
-                appIdState = resolvedId
-                loadDetails(resolvedId)
-            } else {
-                isLoading = false
-                errorMessage = if (isRussian) "Не удалось автоматически найти игру в Steam." else "Could not find the game on Steam automatically."
+            scope.launch {
+                if (resolvedId != null && resolvedId > 0) {
+                    applyAppId(resolvedId)
+                    appIdState = resolvedId
+                    loadDetails(resolvedId)
+                } else {
+                    isLoading = false
+                    errorMessage = if (isRussian) "Не удалось автоматически найти игру в Steam." else "Could not find the game on Steam automatically."
+                }
             }
         }
     }
 
     LaunchedEffect(shortcut) {
-        val existingInfo = gameInfo
-        if (existingInfo != null) {
+        val initialAppId = withContext(Dispatchers.IO) {
+            steamInfoAppIdOf(shortcut)
+                ?: STEAM_NAME_TO_APP_ID_CACHE[shortcut.name]
+                ?: getCachedAppIdByName(ctx, shortcut.name)
+        }
+        val initialInfo = withContext(Dispatchers.IO) {
+            initialAppId?.let { getGameInfoFromCache(ctx, it) }
+                ?.takeIf {
+                    it.hasContent() &&
+                        GameTitleMatcher.matchScore(GameTitleMatcher.bestQuery(shortcut.name), it.name) >= 75
+                }
+        }
+        if (initialInfo != null) {
             // Cached details already valid: persist the id that produced them, so the
             // shortcut stops carrying an old bundle/package id.
-            if (existingInfo.appId > 0) {
-                appIdState = existingInfo.appId
-                applyAppId(existingInfo.appId)
+            if (initialInfo.appId > 0) {
+                appIdState = initialInfo.appId
+                applyAppId(initialInfo.appId)
             }
+            gameInfo = initialInfo
+            isLoading = false
             return@LaunchedEffect
         }
-        val cachedAppId = steamInfoAppIdOf(shortcut)
-            ?: STEAM_NAME_TO_APP_ID_CACHE[shortcut.name]
-            ?: getCachedAppIdByName(ctx, shortcut.name)
-        if (cachedAppId != null && cachedAppId > 0) {
-            appIdState = cachedAppId
-            STEAM_NAME_TO_APP_ID_CACHE[shortcut.name] = cachedAppId
-            loadDetails(cachedAppId)
+        if (initialAppId != null && initialAppId > 0) {
+            appIdState = initialAppId
+            STEAM_NAME_TO_APP_ID_CACHE[shortcut.name] = initialAppId
+            loadDetails(initialAppId)
         } else {
             retryAutoResolve()
         }
@@ -1638,16 +1646,14 @@ fun SteamInfoDialog(
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center
                             ) {
-                                var displayIcon by remember(shortcut) { mutableStateOf(shortcut.getDisplayIcon()) }
+                                var displayIcon by remember(shortcut) { mutableStateOf<android.graphics.Bitmap?>(null) }
 
-                                LaunchedEffect(shortcut, displayIcon) {
-                                    if (displayIcon == null) {
-                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                            val extracted = shortcut.extractAndSaveIcon()
-                                            if (extracted != null) {
-                                                displayIcon = extracted
-                                            }
-                                        }
+                                LaunchedEffect(shortcut) {
+                                    val loaded = withContext(Dispatchers.IO) { shortcut.getDisplayIcon() }
+                                    displayIcon = loaded
+                                    if (loaded == null) {
+                                        val extracted = withContext(Dispatchers.IO) { shortcut.extractAndSaveIcon() }
+                                        if (extracted != null) displayIcon = extracted
                                     }
                                 }
 
@@ -2123,7 +2129,7 @@ fun SteamInfoDialog(
                     label = if (isRussian) "На экран" else "Add Shortcut",
                     onClick = {
                         if (shortcut.getExtra("uuid").isEmpty()) shortcut.genUUID()
-                        addShortcutToHomeScreen(ctx, shortcut)
+                        scope.launch { addShortcutToHomeScreen(ctx, shortcut) }
                     },
                 ),
                 GameMenuAction(

@@ -77,6 +77,8 @@ import com.winlator.cmod.winhandler.ProcessInfo
 import com.winlator.cmod.xserver.Window
 import com.winlator.cmod.xserver.XServer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -746,39 +748,41 @@ fun XPanelTaskManager(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
     var batteryTemp by remember { mutableFloatStateOf(-1f) }
     val sensorReader = remember { SensorReader() }
 
-    LaunchedEffect(activity, processes) {
+    val processPids = remember(processes) { processes.map { it.pid } }
+    LaunchedEffect(activity, processPids) {
         processIcons = withContext(Dispatchers.Default) {
             val xServer = activity.xServer ?: return@withContext emptyMap()
-            xServer.lock(
+            val cached = processIcons
+            val missing = processPids.filter { it !in cached }
+            if (missing.isEmpty()) return@withContext cached
+            val loaded = xServer.lock(
                 XServer.Lockable.WINDOW_MANAGER,
                 XServer.Lockable.PIXMAP_MANAGER,
                 XServer.Lockable.DRAWABLE_MANAGER,
             ).use {
-                processes.mapNotNull { process ->
+                missing.mapNotNull { pid ->
                     val icon = try {
-                        xServer.windowManager.findWindowWithProcessId(process.pid)?.let { window ->
+                        xServer.windowManager.findWindowWithProcessId(pid)?.let { window ->
                             xServer.pixmapManager.getWindowIcon(window)
                         }
                     } catch (_: Exception) {
                         null
                     }
-                    icon?.let { process.pid to it }
+                    icon?.let { pid to it }
                 }.toMap()
             }
+            cached + loaded
         }
     }
 
     DisposableEffect(Unit) {
-        val lock = Any()
         val tmp = ArrayList<ProcessInfo>()
         val listener = object : OnGetProcessInfoListener {
             override fun onGetProcessInfo(index: Int, numProcesses: Int, processInfo: ProcessInfo) {
                 (ctx as? XServerDisplayActivity)?.runOnUiThread {
-                    synchronized(lock) {
-                        if (index == 0) tmp.clear()
-                        tmp.add(processInfo)
-                        if (index == numProcesses - 1 || numProcesses == 0) processes = ArrayList(tmp)
-                    }
+                    if (index == 0) tmp.clear()
+                    tmp.add(processInfo)
+                    if (index == numProcesses - 1 || numProcesses == 0) processes = ArrayList(tmp)
                 }
             }
         }
@@ -791,39 +795,45 @@ fun XPanelTaskManager(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
             }
         }
         ctx.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        var alive = true
-        fun tick() {
-            if (!alive) return
-            try { synchronized(lock) { activity.winHandler.listProcesses() } } catch (_: Exception) {}
-            try {
-                val speeds = CPUStatus.getCurrentClockSpeeds()
-                var total = 0; var max: Short = 0
-                val list = mutableListOf<Float>()
-                for (i in speeds.indices) {
-                    val m = CPUStatus.getMaxClockSpeed(i)
-                    list.add(speeds[i] / 1000.0f)
-                    total += speeds[i].toInt()
-                    if (m > max) max = m
-                }
-                coreSpeeds = list
-                val avg = if (speeds.isNotEmpty()) total / speeds.size else 0
-                cpuUsage = if (max > 0) Math.min(100, Math.round(avg.toFloat() / max.toFloat() * 100f)) else 0
-            } catch (_: Exception) {}
-            cpuTemp = sensorReader.cpuTemperature ?: "N/A"
-            try {
-                val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-                val mi = ActivityManager.MemoryInfo()
-                am.getMemoryInfo(mi)
-                totalMem = mi.totalMem
-                usedMem = mi.totalMem - mi.availMem
-            } catch (_: Exception) {}
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ tick() }, 1000)
-        }
-        tick()
         onDispose {
-            alive = false
             try { ctx.unregisterReceiver(receiver) } catch (_: Exception) {}
             try { activity.winHandler.setOnGetProcessInfoListener(null) } catch (_: Exception) {}
+        }
+    }
+
+    LaunchedEffect(activity) {
+        while (isActive) {
+            val snapshot = withContext(Dispatchers.IO) {
+                try { activity.winHandler.listProcesses() } catch (_: Exception) {}
+                val (speeds, usage) = try {
+                    val speeds = CPUStatus.getCurrentClockSpeeds()
+                    var total = 0; var max: Short = 0
+                    val list = mutableListOf<Float>()
+                    for (i in speeds.indices) {
+                        val m = CPUStatus.getMaxClockSpeed(i)
+                        list.add(speeds[i] / 1000.0f)
+                        total += speeds[i].toInt()
+                        if (m > max) max = m
+                    }
+                    val avg = if (speeds.isNotEmpty()) total / speeds.size else 0
+                    val u = if (max > 0) Math.min(100, Math.round(avg.toFloat() / max.toFloat() * 100f)) else 0
+                    list to u
+                } catch (_: Exception) { emptyList<Float>() to 0 }
+                val temp = sensorReader.cpuTemperature ?: "N/A"
+                val (total, used) = try {
+                    val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                    val mi = ActivityManager.MemoryInfo()
+                    am.getMemoryInfo(mi)
+                    mi.totalMem to (mi.totalMem - mi.availMem)
+                } catch (_: Exception) { 0L to 0L }
+                TaskManagerSnapshot(speeds, usage, temp, total, used)
+            }
+            coreSpeeds = snapshot.coreSpeeds
+            cpuUsage = snapshot.cpuUsage
+            cpuTemp = snapshot.cpuTemp
+            totalMem = snapshot.totalMem
+            usedMem = snapshot.usedMem
+            delay(1000)
         }
     }
 
@@ -1238,3 +1248,11 @@ fun XPanelLogs(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
         }
     }
 }
+
+private data class TaskManagerSnapshot(
+    val coreSpeeds: List<Float>,
+    val cpuUsage: Int,
+    val cpuTemp: String,
+    val totalMem: Long,
+    val usedMem: Long,
+)

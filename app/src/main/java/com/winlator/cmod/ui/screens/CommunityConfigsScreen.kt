@@ -65,7 +65,10 @@ private enum class SortMode { CONFIGS, NAME, DEVICES }
 fun CommunityConfigsScreen(onBack: () -> Unit = {}, contextShortcut: com.winlator.cmod.container.Shortcut? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val manager = remember { ContainerManager(ctx) }
+    var manager by remember { mutableStateOf<ContainerManager?>(null) }
+    LaunchedEffect(Unit) {
+        manager = withContext(Dispatchers.IO) { ContainerManager(ctx) }
+    }
     val configIndex = remember { ConfigIndex() }
     val gameMatcher = remember { GameMatcher() }
 
@@ -262,7 +265,7 @@ fun CommunityConfigsScreen(onBack: () -> Unit = {}, contextShortcut: com.winlato
     }
 
     if (showContainerPicker && detailConfig != null) {
-        val containers = remember { manager.containers }
+        val containers = ArrayList(manager?.containers ?: emptyList())
         ContainerPickerDialog(
             containers = containers,
             onDismiss = { showContainerPicker = false },

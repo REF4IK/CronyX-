@@ -68,6 +68,7 @@ class MmkvPreferences(name: String? = null) : SharedPreferences {
 
         override fun commit(): Boolean {
             apply()
+            mmkv.sync()
             return true
         }
 
@@ -89,7 +90,6 @@ class MmkvPreferences(name: String? = null) : SharedPreferences {
                 }
                 changedKeys.add(key)
             }
-            mmkv.sync()
             pending.clear()
             if (changedKeys.isNotEmpty()) {
                 notifyGlobalListeners(prefs, changedKeys)

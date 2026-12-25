@@ -32,6 +32,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color as ComposeColor
@@ -68,6 +71,7 @@ fun InputControlsScreen(
     onOpenIconManager: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val manager = remember { InputControlsManager(ctx) }
     val prefs = remember { MmkvPreferences() }
     val density = LocalDensity.current
@@ -246,8 +250,15 @@ fun InputControlsScreen(
                 valueRange = 10f..200f,
                 onValueChange = { v ->
                     cursorSpeedProgress = v.toInt()
-                    currentProfile?.let { pr ->
-                        pr.cursorSpeed = v / 100f; pr.save()
+                },
+                onValueChangeFinished = {
+                    val pr = currentProfile ?: return@GlassSliderRow
+                    val speed = cursorSpeedProgress / 100f
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            pr.cursorSpeed = speed
+                            pr.save()
+                        }
                     }
                 },
             )
@@ -258,9 +269,10 @@ fun InputControlsScreen(
                 value = overlayOpacityProgress.toFloat(),
                 valueRange = 10f..100f,
                 onValueChange = { v ->
-                    val rounded = Mathf.roundTo(v, 5f).toInt()
-                    overlayOpacityProgress = rounded
-                    prefs.edit().putFloat("overlay_opacity", rounded / 100.0f).apply()
+                    overlayOpacityProgress = Mathf.roundTo(v, 5f).toInt()
+                },
+                onValueChangeFinished = {
+                    prefs.edit().putFloat("overlay_opacity", overlayOpacityProgress / 100.0f).apply()
                 },
             )
         }

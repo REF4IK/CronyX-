@@ -1,0 +1,13 @@
+Lcom/winlator/cmod/MainActivity;
+Lcom/winlator/cmod/ui/WinlatorAppKt;
+Lcom/winlator/cmod/ui/screens/ShortcutsScreenKt;
+Lcom/winlator/cmod/ui/screens/ContainersScreenKt;
+Lcom/winlator/cmod/ui/screens/ContainerEditScreenKt;
+Lcom/winlator/cmod/ui/screens/BigPictureScreenKt;
+Lcom/winlator/cmod/ui/screens/WallpaperLayerKt;
+Lcom/winlator/cmod/ui/theme/ThemeKt;
+Lcom/winlator/cmod/ui/components/GlassKt;
+Lcom/winlator/cmod/container/ContainerManager;
+Lcom/winlator/cmod/container/Shortcut;
+Lcom/winlator/cmod/core/MmkvPreferences;
+Lcom/winlator/cmod/core/PreloaderDialog;

@@ -470,8 +470,9 @@ public class ShortcutsFragment extends Fragment {
             }
         }
 
-        if (shortcut.icon != null) {
-            holder.imageView.setImageBitmap(shortcut.icon);
+        Bitmap shortcutIcon = shortcut.getIcon();
+        if (shortcutIcon != null) {
+            holder.imageView.setImageBitmap(shortcutIcon);
         } else {
             holder.imageView.setImageResource(R.drawable.cover_art_placeholder);
         }

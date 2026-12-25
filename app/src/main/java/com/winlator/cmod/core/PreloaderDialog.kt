@@ -38,6 +38,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -122,26 +128,16 @@ class PreloaderDialog(private val activity: Activity) {
                 }
             }
 
-            try {
-                val viewClass = Class.forName("android.view.View")
-                val viewTreeLifecycleOwnerClass = Class.forName("androidx.lifecycle.ViewTreeLifecycleOwner")
-                val setLifecycleMethod = viewTreeLifecycleOwnerClass.getMethod("set", viewClass, Class.forName("androidx.lifecycle.LifecycleOwner"))
-                val viewTreeViewModelStoreOwnerClass = Class.forName("androidx.lifecycle.ViewTreeViewModelStoreOwner")
-                val setViewModelStoreMethod = viewTreeViewModelStoreOwnerClass.getMethod("set", viewClass, Class.forName("androidx.lifecycle.ViewModelStoreOwner"))
-                val viewTreeSavedStateRegistryOwnerClass = Class.forName("androidx.savedstate.ViewTreeSavedStateRegistryOwner")
-                val setSavedStateMethod = viewTreeSavedStateRegistryOwnerClass.getMethod("set", viewClass, Class.forName("androidx.savedstate.SavedStateRegistryOwner"))
-
-                val setOwners = { view: View ->
-                    setLifecycleMethod.invoke(null, view, activity)
-                    setViewModelStoreMethod.invoke(null, view, activity)
-                    setSavedStateMethod.invoke(null, view, activity)
-                }
-
-                window?.decorView?.let { setOwners(it) }
-                setOwners(composeView)
-            } catch (e: Exception) {
-                e.printStackTrace()
+            val lifecycleOwner = activity as? LifecycleOwner
+            val viewModelStoreOwner = activity as? ViewModelStoreOwner
+            val savedStateOwner = activity as? SavedStateRegistryOwner
+            val setOwners = { view: View ->
+                if (lifecycleOwner != null) view.setViewTreeLifecycleOwner(lifecycleOwner)
+                if (viewModelStoreOwner != null) view.setViewTreeViewModelStoreOwner(viewModelStoreOwner)
+                if (savedStateOwner != null) view.setViewTreeSavedStateRegistryOwner(savedStateOwner)
             }
+            window?.decorView?.let { setOwners(it) }
+            setOwners(composeView)
         }
     }
 
@@ -192,7 +188,6 @@ class PreloaderDialog(private val activity: Activity) {
                         contentDescription = null,
                         modifier = Modifier
                             .fillMaxSize()
-                            .blur(72.dp)
                             .alpha(0.18f),
                         contentScale = ContentScale.Crop
                     )
@@ -205,7 +200,6 @@ class PreloaderDialog(private val activity: Activity) {
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
-                            .blur(72.dp)
                             .alpha(0.18f)
                     )
                 }
@@ -606,19 +600,14 @@ class PreloaderDialog(private val activity: Activity) {
 
     @Composable
     private fun LoadingBar() {
-        // Лёгкая пульсация, чтобы полоса «дышала» на долгих стадиях
-        val pulse = rememberInfiniteTransition(label = "loadingPulse").animateFloat(
-            initialValue = 0.55f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-            label = "loadingPulseAlpha"
-        )
+        // Без бесконечной пульсации: постоянная перерисовка на каждом кадре
+        // нагружала GPU во время загрузки игры.
         LinearProgressIndicator(
             modifier = Modifier
                 .width(260.dp)
                 .height(4.dp)
                 .clip(RoundedCornerShape(2.dp)),
-            color = glassAccent().copy(alpha = pulse.value),
+            color = glassAccent(),
             trackColor = Color.White.copy(alpha = 0.10f)
         )
     }

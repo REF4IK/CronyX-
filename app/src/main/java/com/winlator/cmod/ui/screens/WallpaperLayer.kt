@@ -15,7 +15,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import java.io.File
 
 /**
@@ -58,11 +61,16 @@ fun WallpaperLayer(
     allowVideo: Boolean = true,
 ) {
     val type = remember(path) { wallpaperTypeOf(path) }
-    var bitmap by remember(path, blur) { mutableStateOf<Bitmap?>(null) }
+    var bitmap by remember(path) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(path, blur) {
-        bitmap = withContext(Dispatchers.IO) {
-            if (path.isNotEmpty() && type == "image") loadWallpaperBitmap(path, blur) else null
+        if (path.isEmpty() || type != "image") {
+            bitmap = null
+            return@LaunchedEffect
         }
+        // Debounce: при перетаскивании слайдера blur пересчитываем только финальное значение
+        if (bitmap != null) delay(150)
+        val loaded = withContext(Dispatchers.IO) { loadWallpaperBitmap(path, blur) }
+        if (loaded != null) bitmap = loaded
     }
 
     // В горизонтальном режиме обои не показываем — обычный фон
@@ -127,9 +135,11 @@ fun WallpaperLayer(
                 }
             }
             else -> {
-                if (bitmap != null) {
+                val currentBitmap = bitmap
+                if (currentBitmap != null) {
+                    val imageBitmap = remember(currentBitmap) { currentBitmap.asImageBitmap() }
                     Image(
-                        bitmap = bitmap!!.asImageBitmap(),
+                        bitmap = imageBitmap,
                         contentDescription = null,
                         modifier = Modifier
                             .fillMaxSize()
@@ -280,7 +290,14 @@ private fun AnimatedVideoWallpaper(
     )
 }
 
-private fun loadWallpaperBitmap(path: String, blurRadius: Int): Bitmap? {
+private const val BLUR_MAX_SIDE = 512
+
+private val wallpaperCache = object : android.util.LruCache<String, Bitmap>(2) {}
+
+private suspend fun loadWallpaperBitmap(path: String, blurRadius: Int): Bitmap? {
+    val radius = blurRadius.coerceIn(0, 100)
+    val cacheKey = "$path|$radius"
+    wallpaperCache.get(cacheKey)?.let { if (!it.isRecycled) return it }
     return try {
         val file = File(path)
         if (!file.exists()) return null
@@ -295,21 +312,32 @@ private fun loadWallpaperBitmap(path: String, blurRadius: Int): Bitmap? {
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
         val source = BitmapFactory.decodeFile(path, options) ?: return null
 
-        val radius = blurRadius.coerceIn(0, 100)
-        if (radius <= 0) return source
+        if (radius <= 0) {
+            wallpaperCache.put(cacheKey, source)
+            return source
+        }
 
-        val small = Bitmap.createScaledBitmap(source, 1024, (1024.0 * source.height / source.width).toInt(), true)
-        if (small !== source) source.recycle()
+        // Блюрим уменьшенную копию (не больше BLUR_MAX_SIDE по длинной стороне)
+        val srcMax = maxOf(source.width, source.height)
+        val scale = if (srcMax > BLUR_MAX_SIDE) BLUR_MAX_SIDE.toFloat() / srcMax else 1f
+        val smallW = (source.width * scale).toInt().coerceAtLeast(1)
+        val smallH = (source.height * scale).toInt().coerceAtLeast(1)
+        val small = if (smallW != source.width || smallH != source.height) {
+            Bitmap.createScaledBitmap(source, smallW, smallH, true).also { if (it !== source) source.recycle() }
+        } else source
         val blurred = stackBlur(small, radius)
         if (blurred !== small) small.recycle()
+        wallpaperCache.put(cacheKey, blurred)
         blurred
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (e: Exception) {
         android.util.Log.e("WallpaperLayer", "Wallpaper load failed", e)
         null
     }
 }
 
-private fun stackBlur(source: Bitmap, radiusIn: Int): Bitmap {
+private suspend fun stackBlur(source: Bitmap, radiusIn: Int): Bitmap {
     val radius = radiusIn.coerceIn(1, 100)
     val width = source.width
     val height = source.height
@@ -317,17 +345,20 @@ private fun stackBlur(source: Bitmap, radiusIn: Int): Bitmap {
     source.getPixels(pixels, 0, width, 0, 0, width, height)
     val r = if (radius < 1) 1 else if (radius > 100) 100 else radius
     for (i in 0 until 3) {
+        coroutineContext.ensureActive()
         pixels = boxBlur1D(pixels, width, height, r, horizontal = true)
+        coroutineContext.ensureActive()
         pixels = boxBlur1D(pixels, width, height, r, horizontal = false)
     }
     return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
 }
 
-private fun boxBlur1D(pixels: IntArray, width: Int, height: Int, radius: Int, horizontal: Boolean): IntArray {
+private suspend fun boxBlur1D(pixels: IntArray, width: Int, height: Int, radius: Int, horizontal: Boolean): IntArray {
     val output = IntArray(pixels.size)
     val length = if (horizontal) width else height
     val other = if (horizontal) height else width
     for (line in 0 until other) {
+        if (line and 31 == 0) coroutineContext.ensureActive()
         var accR = 0; var accG = 0; var accB = 0
         var count = 0
         for (i in -radius until length + radius) {

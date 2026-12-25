@@ -101,9 +101,14 @@ fun FileManagerScreen(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val containerManager = remember { ContainerManager(ctx) }
-    val activeContainer = remember(containerId) {
-        if (containerId >= 0) containerManager.getContainerById(containerId) else null
+    var containerManager by remember { mutableStateOf<ContainerManager?>(null) }
+    LaunchedEffect(Unit) {
+        containerManager = withContext(Dispatchers.IO) { ContainerManager(ctx) }
+    }
+    var activeContainer by remember(containerId) { mutableStateOf<Container?>(null) }
+    LaunchedEffect(containerManager, containerId) {
+        val m = containerManager ?: return@LaunchedEffect
+        activeContainer = if (containerId >= 0) m.getContainerById(containerId) else null
     }
 
     var currentDir by remember { mutableStateOf<File?>(null) }
@@ -134,20 +139,21 @@ fun FileManagerScreen(
     // Helper functions
     fun reloadCurrentLocation() {
         scope.launch(Dispatchers.IO) {
-            if (showingDriveRoot && activeContainer != null) {
+            val container = activeContainer
+            if (showingDriveRoot && container != null) {
                 val drives = LinkedHashMap<String, FMFileEntry>()
-                val driveC = File(activeContainer.rootDir, ".wine/drive_c")
+                val driveC = File(container.rootDir, ".wine/drive_c")
                 if (driveC.exists()) {
                     drives["C:"] = FMFileEntry(FMEntryType.DRIVE, "C:", driveC.absolutePath, driveC, driveC.lastModified(), 0L)
                 }
                 try {
-                    val driveZ = File(activeContainer.rootDir, "../..").canonicalFile
+                    val driveZ = File(container.rootDir, "../..").canonicalFile
                     if (driveZ.exists()) {
                         drives["Z:"] = FMFileEntry(FMEntryType.DRIVE, "Z:", driveZ.absolutePath, driveZ, driveZ.lastModified(), 0L)
                     }
                 } catch (_: IOException) {}
 
-                for (drive in activeContainer.drivesIterator()) {
+                for (drive in container.drivesIterator()) {
                     val driveLabel = drive[0].uppercase(Locale.ENGLISH) + ":"
                     val target = File(drive[1])
                     if (target.exists() && !drives.containsKey(driveLabel.uppercase(Locale.ENGLISH))) {
@@ -198,16 +204,17 @@ fun FileManagerScreen(
     }
 
     // Trigger initial load and reload on changes
-    LaunchedEffect(currentDir, showingDriveRoot, sortBy, sortDesc, showHidden) {
+    LaunchedEffect(currentDir, showingDriveRoot, sortBy, sortDesc, showHidden, activeContainer) {
         reloadCurrentLocation()
     }
 
     fun navigateUp(): Boolean {
         if (showingDriveRoot) return false
         val dir = currentDir ?: return false
-        val rootLimit = if (activeContainer != null) File(activeContainer.rootDir, ".wine/drive_c") else null
+        val container = activeContainer
+        val rootLimit = if (container != null) File(container.rootDir, ".wine/drive_c") else null
 
-        if (activeContainer != null && rootLimit != null && dir.absolutePath == rootLimit.absolutePath) {
+        if (container != null && rootLimit != null && dir.absolutePath == rootLimit.absolutePath) {
             showingDriveRoot = true
             currentDir = null
             return true
@@ -217,7 +224,7 @@ fun FileManagerScreen(
         if (parentDir == null) return false
 
         if (rootLimit != null && !parentDir.absolutePath.startsWith(rootLimit.absolutePath)) {
-            if (activeContainer != null) {
+            if (container != null) {
                 showingDriveRoot = true
                 currentDir = null
                 return true
@@ -395,7 +402,8 @@ fun FileManagerScreen(
             }
             // Current location breadcrumb
             if (!showingDriveRoot) {
-                val rootLimit = if (activeContainer != null) File(activeContainer.rootDir, ".wine/drive_c") else Environment.getExternalStorageDirectory()
+                val container = activeContainer
+                val rootLimit = if (container != null) File(container.rootDir, ".wine/drive_c") else Environment.getExternalStorageDirectory()
                 val currentPath = currentDir ?: rootLimit
                 val relPath = currentPath.absolutePath.removePrefix(rootLimit.absolutePath).trim('/')
                 val parts = if (relPath.isEmpty()) emptyList() else relPath.split('/')
@@ -524,9 +532,10 @@ fun FileManagerScreen(
                                             // Handle executable or system open
                                             if (entry.title.endsWith(".exe", ignoreCase = true) || entry.title.endsWith(".msi", ignoreCase = true)) {
                                                 // Run exe / msi
-                                                if (containerId >= 0 && activeContainer != null) {
+                                                val container = activeContainer
+                                                if (containerId >= 0 && container != null) {
                                                     // Run directly in this container
-                                                    runExecutable(ctx, entry.file, activeContainer)
+                                                    runExecutable(ctx, entry.file, container)
                                                 } else {
                                                     // Prompt to choose container
                                                     showShortcutContainerSelect = entry.file
@@ -760,7 +769,7 @@ fun FileManagerScreen(
     // Shortcut Container selection / Run selector Dialog
     if (showShortcutContainerSelect != null) {
         val exeFile = showShortcutContainerSelect!!
-        val containers = remember { containerManager.containers }
+        val containers = containerManager?.containers ?: emptyList()
         AlertDialog(
             onDismissRequest = { showShortcutContainerSelect = null },
             title = { Text(stringResource(R.string.fm_select_container)) },
@@ -775,7 +784,11 @@ fun FileManagerScreen(
                                     showShortcutContainerSelect = null
                                     // If we are just creating a shortcut
                                     if (activeContextEntry == null) {
-                                        createShortcutForContainer(ctx, exeFile, container)
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                createShortcutForContainer(ctx, exeFile, container)
+                                            }
+                                        }
                                     } else {
                                         // Run it
                                         runExecutable(ctx, exeFile, container)
