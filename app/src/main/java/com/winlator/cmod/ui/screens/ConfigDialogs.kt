@@ -1,6 +1,9 @@
 package com.winlator.cmod.ui.screens
 
+import com.winlator.cmod.ui.components.GlassAlertDialog
 import com.winlator.cmod.ui.components.glassAccent
+import com.winlator.cmod.ui.components.glassDescColor
+import com.winlator.cmod.ui.components.glassDividerColor
 import com.winlator.cmod.ui.components.glassTitleColor
 
 import com.winlator.cmod.ui.components.glassAlwaysDivider
@@ -1054,10 +1057,12 @@ fun VKD3DConfigDialogCompose(
 
                 // Dialog list of downloadable VKD3D versions
                 if (showDownloadListDialog) {
-                    AlertDialog(
+                    GlassAlertDialog(
                         onDismissRequest = { showDownloadListDialog = false },
-                        title = { Text(context.getString(R.string.download_vkd3d_title, downloadableProfiles.size)) },
-                        text = {
+                        title = context.getString(R.string.download_vkd3d_title, downloadableProfiles.size),
+                        dismissText = stringResource(R.string.cancel),
+                        onDismiss = { showDownloadListDialog = false },
+                    ) {
                             Box(modifier = Modifier.fillMaxWidth().heightIn(max = 550.dp)) {
                                 LazyColumn(modifier = Modifier.fillMaxWidth()) {
                                     items(downloadableProfiles) { profile ->
@@ -1149,35 +1154,28 @@ fun VKD3DConfigDialogCompose(
                                                     text = if (isInstalled) "${profile.verName} (${context.getString(R.string.installed)})" else profile.verName,
                                                     style = MaterialTheme.typography.bodyLarge,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = if (isInstalled) Color(0xFF4CAF50) else MaterialTheme.colorScheme.onSurface
+                                                    color = if (isInstalled) Color(0xFF4CAF50) else glassTitleColor()
                                                 )
                                                 if (profile.desc != null && profile.desc.isNotEmpty()) {
                                                     Text(
                                                         text = profile.desc,
                                                         style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                                        color = glassDescColor()
                                                     )
                                                 }
                                             }
                                             Icon(
                                                 imageVector = Icons.Filled.Download,
                                                 contentDescription = null,
-                                                tint = if (isInstalled) Color(0xFF4CAF50) else MaterialTheme.colorScheme.primary,
+                                                tint = if (isInstalled) Color(0xFF4CAF50) else glassAccent(),
                                                 modifier = Modifier.size(24.dp)
                                             )
                                         }
-                                        HorizontalDivider()
+                                        HorizontalDivider(color = glassDividerColor())
                                     }
                                 }
                             }
-                        },
-                        confirmButton = {},
-                        dismissButton = {
-                            TextButton(onClick = { showDownloadListDialog = false }) {
-                                Text(stringResource(R.string.cancel))
-                            }
-                        }
-                    )
+                    }
                 }
 
                 // Progress Loading Dialog
@@ -1426,10 +1424,12 @@ fun DXVKConfigDialogCompose(
                 // Dialog list of downloadable DXVK versions
                 }
                 if (showDownloadListDialog) {
-                    AlertDialog(
+                    GlassAlertDialog(
                         onDismissRequest = { showDownloadListDialog = false },
-                        title = { Text(context.getString(R.string.download_dxvk_title, downloadableProfiles.size)) },
-                        text = {
+                        title = context.getString(R.string.download_dxvk_title, downloadableProfiles.size),
+                        dismissText = stringResource(R.string.cancel),
+                        onDismiss = { showDownloadListDialog = false },
+                    ) {
                             Box(modifier = Modifier.fillMaxWidth().heightIn(max = 550.dp)) {
                                 LazyColumn(modifier = Modifier.fillMaxWidth()) {
                                     items(downloadableProfiles) { profile ->
@@ -1523,35 +1523,28 @@ fun DXVKConfigDialogCompose(
                                                     text = if (isInstalled) "${profile.verName} (${context.getString(R.string.installed)})" else profile.verName,
                                                     style = MaterialTheme.typography.bodyLarge,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = if (isInstalled) Color(0xFF4CAF50) else MaterialTheme.colorScheme.onSurface
+                                                    color = if (isInstalled) Color(0xFF4CAF50) else glassTitleColor()
                                                 )
                                                 if (profile.desc != null && profile.desc.isNotEmpty()) {
                                                     Text(
                                                         text = profile.desc,
                                                         style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                                        color = glassDescColor()
                                                     )
                                                 }
                                             }
                                             Icon(
                                                 imageVector = Icons.Filled.Download,
                                                 contentDescription = null,
-                                                tint = if (isInstalled) Color(0xFF4CAF50) else MaterialTheme.colorScheme.primary,
+                                                tint = if (isInstalled) Color(0xFF4CAF50) else glassAccent(),
                                                 modifier = Modifier.size(24.dp)
                                             )
                                         }
-                                        HorizontalDivider()
+                                        HorizontalDivider(color = glassDividerColor())
                                     }
                                 }
                             }
-                        },
-                        confirmButton = {},
-                        dismissButton = {
-                            TextButton(onClick = { showDownloadListDialog = false }) {
-                                Text(stringResource(R.string.cancel))
-                            }
-                        }
-                    )
+                    }
                 }
 
                 // Progress Loading Dialog
@@ -2143,14 +2136,12 @@ fun ContentDownloadDialogCompose(
     }
 
     if (showDownloadListDialog) {
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = onDismiss,
-            shape = RoundedCornerShape(GlassTokens.CardRadius),
-            containerColor = glassSheetFill(),
-            titleContentColor = glassTitleColor(),
-            textContentColor = glassTitleColor(),
-            title = { Text(context.getString(R.string.download_component_title, displayName, downloadableProfiles.size)) },
-            text = {
+            title = context.getString(R.string.download_component_title, displayName, downloadableProfiles.size),
+            dismissText = stringResource(R.string.cancel),
+            onDismiss = onDismiss,
+        ) {
                 Box(modifier = Modifier.fillMaxWidth().heightIn(max = 550.dp)) {
                     LazyColumn(modifier = Modifier.fillMaxWidth()) {
                         items(downloadableProfiles) { profile ->
@@ -2241,35 +2232,28 @@ fun ContentDownloadDialogCompose(
                                         text = if (isInstalled) "${profile.verName} (${context.getString(R.string.installed)})" else profile.verName,
                                         style = MaterialTheme.typography.bodyLarge,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (isInstalled) Color(0xFF4CAF50) else MaterialTheme.colorScheme.onSurface
+                                        color = if (isInstalled) Color(0xFF4CAF50) else glassTitleColor()
                                     )
                                     if (profile.desc != null && profile.desc.isNotEmpty()) {
                                         Text(
                                             text = profile.desc,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                            color = glassDescColor()
                                         )
                                     }
                                 }
                                 Icon(
                                     imageVector = Icons.Filled.Download,
                                     contentDescription = null,
-                                    tint = if (isInstalled) Color(0xFF4CAF50) else MaterialTheme.colorScheme.primary,
+                                    tint = if (isInstalled) Color(0xFF4CAF50) else glassAccent(),
                                     modifier = Modifier.size(24.dp)
                                 )
                             }
-                            HorizontalDivider()
+                            HorizontalDivider(color = glassDividerColor())
                         }
                     }
                 }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-        )
+        }
     }
 
     if (showProgressDialog) {

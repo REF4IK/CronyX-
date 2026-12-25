@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -878,10 +879,10 @@ fun Modifier.glassAlwaysDivider(): Modifier {
 fun GlassAlertDialog(
     onDismissRequest: () -> Unit,
     title: String,
-    confirmText: String,
-    onConfirm: () -> Unit,
-    dismissText: String,
-    onDismiss: () -> Unit,
+    confirmText: String? = null,
+    onConfirm: () -> Unit = {},
+    dismissText: String? = null,
+    onDismiss: () -> Unit = {},
     modifier: Modifier = Modifier,
     confirmEnabled: Boolean = true,
     dismissEnabled: Boolean = true,
@@ -906,19 +907,102 @@ fun GlassAlertDialog(
                     color = glassTitleColor(),
                 )
                 Spacer(Modifier.height(16.dp))
-                content()
+                Column(modifier = Modifier.weight(1f, fill = false)) {
+                    content()
+                }
                 Spacer(Modifier.height(16.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = onDismiss, enabled = dismissEnabled) {
-                        Text(dismissText, color = glassValueColor())
+                    if (dismissText != null) {
+                        TextButton(onClick = onDismiss, enabled = dismissEnabled) {
+                            Text(dismissText, color = glassValueColor())
+                        }
+                        Spacer(Modifier.width(8.dp))
                     }
-                    Spacer(Modifier.width(8.dp))
-                    TextButton(onClick = onConfirm, enabled = confirmEnabled) {
-                        Text(confirmText, color = glassAccent(), fontWeight = FontWeight.SemiBold)
+                    if (confirmText != null) {
+                        TextButton(onClick = onConfirm, enabled = confirmEnabled) {
+                            Text(confirmText, color = glassAccent(), fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Диалог выбора одного варианта из списка в стекло-стиле: заголовок,
+ * строки с радиокнопкой и кнопка OK.
+ */
+@Composable
+fun <T> GlassChoiceDialog(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onDismiss: () -> Unit,
+    onSelect: (T) -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            shape = GlassCardShape,
+            color = glassSheetFill(),
+            contentColor = glassTitleColor(),
+            border = glassCardBorder(),
+        ) {
+            Column(modifier = Modifier.padding(24.dp)) {
+                Text(
+                    text = title,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = glassTitleColor(),
+                )
+                Spacer(Modifier.height(12.dp))
+                val maxListHeight = with(LocalConfiguration.current) {
+                    (screenHeightDp * 0.6f).dp
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = maxListHeight)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    options.forEach { (value, label) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(GlassTokens.InnerRadius))
+                                .clickable { onSelect(value) }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = value == selected,
+                                onClick = { onSelect(value) },
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = glassAccent(),
+                                    unselectedColor = glassDescColor(),
+                                ),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(label, color = glassTitleColor(), fontSize = 15.sp)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("OK", color = glassAccent(), fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

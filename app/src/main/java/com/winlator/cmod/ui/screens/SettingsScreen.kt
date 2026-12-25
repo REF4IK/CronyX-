@@ -1,6 +1,7 @@
 package com.winlator.cmod.ui.screens
 
 import androidx.compose.foundation.shape.CircleShape
+import com.winlator.cmod.ui.components.GlassChoiceDialog
 
 import com.winlator.cmod.ui.components.glassSliderColors
 import com.winlator.cmod.ui.components.GlassPill
@@ -858,27 +859,5 @@ private fun <T> ChoiceDialog(
     onDismiss: () -> Unit,
     onSelect: (T) -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            val maxListHeight = with(androidx.compose.ui.platform.LocalConfiguration.current) {
-                (screenHeightDp * 0.6f).dp
-            }
-            LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = maxListHeight)) {
-                items(options.size) { index ->
-                    val (value, label) = options[index]
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onSelect(value) }.padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(selected = value == selected, onClick = { onSelect(value) })
-                        Spacer(Modifier.width(8.dp))
-                        Text(label)
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } }
-    )
+    GlassChoiceDialog(title, options, selected, onDismiss, onSelect)
 }
