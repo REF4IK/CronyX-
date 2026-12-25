@@ -41,7 +41,7 @@ import com.winlator.cmod.ui.components.glassTitleColor
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
 
-internal data class GameMenuAction(
+data class GameMenuAction(
     val icon: ImageVector,
     val label: String,
     val onClick: () -> Unit,
@@ -120,6 +120,7 @@ internal fun GameActionsBottomSheet(
     actions: List<GameMenuAction>,
     isRussian: Boolean,
     onDismiss: () -> Unit,
+    title: String? = null,
 ) {
     // Modal-state даёт только Expanded/Hidden, без остановки на половине высоты.
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -127,7 +128,7 @@ internal fun GameActionsBottomSheet(
     var dismissRequested by remember { mutableStateOf(false) }
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val currentOnDismiss by rememberUpdatedState(onDismiss)
-    val title = if (isRussian) "Еще меню" else "More menu"
+    val sheetTitle = title ?: if (isRussian) "Еще меню" else "More menu"
 
     fun dismiss(action: (() -> Unit)? = null) {
         if (dismissRequested) return
@@ -174,7 +175,7 @@ internal fun GameActionsBottomSheet(
         sheetContent = {
             GlassSheetContent(
                 modifier = Modifier
-                    .semantics { paneTitle = title }
+                    .semantics { paneTitle = sheetTitle }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -183,7 +184,7 @@ internal fun GameActionsBottomSheet(
             ) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Text(
-                        text = title,
+                        text = sheetTitle,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
                         color = glassTitleColor(),

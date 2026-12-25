@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.CircleShape
 import com.winlator.cmod.ui.components.GlassTokens
 import com.winlator.cmod.ui.components.glassAccent
 import com.winlator.cmod.ui.components.glassCardFill
-import com.winlator.cmod.ui.components.glassSheetFill
 import com.winlator.cmod.ui.components.glassDescColor
 import com.winlator.cmod.ui.components.glassDividerColor
 import com.winlator.cmod.ui.components.glassTitleColor
@@ -46,7 +45,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -54,10 +52,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
-import kotlin.math.roundToInt
 import com.winlator.cmod.FileManagerActivity
 import com.winlator.cmod.R
 import com.winlator.cmod.XServerDisplayActivity
@@ -89,6 +83,7 @@ fun ContainersScreen(
     onCreateContainer: () -> Unit = {},
     onEditContainer: (Int) -> Unit = {},
     onOpenFileBrowser: (Int) -> Unit = {},
+    onShowMenu: (String, List<GameMenuAction>) -> Unit = { _, _ -> },
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -152,74 +147,110 @@ fun ContainersScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(containers, key = { it.id }) { container ->
+                    val actions = listOf(
+                        GameMenuAction(
+                            icon = Icons.Filled.BugReport,
+                            label = ctx.getString(R.string.launch_debug_mode),
+                            onClick = { runContainer(ctx, container, debugMode = true) },
+                        ),
+                        GameMenuAction(
+                            icon = Icons.Filled.Description,
+                            label = ctx.getString(R.string.launch_report_menu),
+                            onClick = { reportContainerId = container.id },
+                        ),
+                        GameMenuAction(
+                            icon = Icons.Filled.Folder,
+                            label = ctx.getString(R.string.container_file_manager),
+                            onClick = {
+                                if (container.rootDir == null || !container.rootDir.isDirectory) {
+                                    AppUtils.showToast(ctx, R.string.container_file_manager_unavailable)
+                                } else {
+                                    onOpenFileBrowser(container.id)
+                                }
+                            },
+                        ),
+                        GameMenuAction(
+                            icon = Icons.Filled.ContentCopy,
+                            label = ctx.getString(R.string.duplicate),
+                            onClick = {
+                                confirmTitle = ctx.getString(R.string.do_you_want_to_duplicate_this_container)
+                                confirmAction = {
+                                    val m = manager
+                                    if (m != null) {
+                                        showPreloader = true; preloaderText = ctx.getString(R.string.duplicating_container)
+                                        m.duplicateContainerAsync(container) {
+                                            (ctx as? Activity)?.runOnUiThread { showPreloader = false; reload() }
+                                        }
+                                    }
+                                }
+                            },
+                        ),
+                        GameMenuAction(
+                            icon = Icons.Filled.Delete,
+                            label = ctx.getString(R.string.remove),
+                            iconTint = MaterialTheme.colorScheme.error,
+                            onClick = {
+                                confirmTitle = ctx.getString(R.string.do_you_want_to_remove_this_container)
+                                confirmAction = {
+                                    val m = manager
+                                    if (m != null) {
+                                        showPreloader = true; preloaderText = ctx.getString(R.string.removing_container)
+                                        scope.launch {
+                                            val shortcuts = withContext(Dispatchers.IO) { m.loadShortcuts() }
+                                            for (shortcut in shortcuts) {
+                                                if (shortcut.container == container) {
+                                                    com.winlator.cmod.ShortcutsFragment.disableShortcutOnScreen(ctx, shortcut)
+                                                }
+                                            }
+                                            m.removeContainerAsync(container) {
+                                                (ctx as? Activity)?.runOnUiThread { showPreloader = false; reload() }
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                        ),
+                        GameMenuAction(
+                            icon = Icons.Filled.Info,
+                            label = ctx.getString(R.string.storage_info),
+                            onClick = { showStorageInfoContainer = container },
+                        ),
+                        GameMenuAction(
+                            icon = Icons.Filled.Refresh,
+                            label = ctx.getString(R.string.reconfigure),
+                            onClick = {
+                                confirmTitle = ctx.getString(R.string.do_you_want_to_reconfigure_wine)
+                                confirmAction = { File(container.rootDir, ".wine/.update-timestamp").delete() }
+                            },
+                        ),
+                        GameMenuAction(
+                            icon = Icons.Filled.Download,
+                            label = ctx.getString(R.string.export_container),
+                            onClick = {
+                                val m = manager
+                                if (m != null) {
+                                    showPreloader = true; preloaderText = ctx.getString(R.string.exporting_container)
+                                    m.exportContainer(container) {
+                                        (ctx as? Activity)?.runOnUiThread {
+                                            showPreloader = false
+                                            val backupDir = File(
+                                                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                                                "Winlator/Backups/Containers"
+                                            )
+                                            AppUtils.showToast(ctx, "Container exported successfully to ${backupDir.path}")
+                                        }
+                                    }
+                                }
+                            },
+                        ),
+                    )
                     ContainerCard(
                         container = container,
                         contentsManager = contentsManager,
                         adrenotoolsManager = adrenotoolsManager,
                         onRun = { runContainer(ctx, container) },
-                        onDebugRun = { runContainer(ctx, container, debugMode = true) },
-                        onLaunchReport = { reportContainerId = container.id },
                         onEdit = { onEditContainer(container.id) },
-                        onDuplicate = {
-                            confirmTitle = ctx.getString(R.string.do_you_want_to_duplicate_this_container)
-                            confirmAction = {
-                                val m = manager
-                                if (m != null) {
-                                    showPreloader = true; preloaderText = ctx.getString(R.string.duplicating_container)
-                                    m.duplicateContainerAsync(container) {
-                                        (ctx as? Activity)?.runOnUiThread { showPreloader = false; reload() }
-                                    }
-                                }
-                            }
-                        },
-                        onRemove = {
-                            confirmTitle = ctx.getString(R.string.do_you_want_to_remove_this_container)
-                            confirmAction = {
-                                val m = manager
-                                if (m != null) {
-                                    showPreloader = true; preloaderText = ctx.getString(R.string.removing_container)
-                                    scope.launch {
-                                        val shortcuts = withContext(Dispatchers.IO) { m.loadShortcuts() }
-                                        for (shortcut in shortcuts) {
-                                            if (shortcut.container == container) {
-                                                com.winlator.cmod.ShortcutsFragment.disableShortcutOnScreen(ctx, shortcut)
-                                            }
-                                        }
-                                        m.removeContainerAsync(container) {
-                                            (ctx as? Activity)?.runOnUiThread { showPreloader = false; reload() }
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                        onStorageInfo = { showStorageInfoContainer = container },
-                        onFileManager = {
-                            if (container.rootDir == null || !container.rootDir.isDirectory) {
-                                AppUtils.showToast(ctx, R.string.container_file_manager_unavailable)
-                            } else {
-                                onOpenFileBrowser(container.id)
-                            }
-                        },
-                        onReconfigure = {
-                            confirmTitle = ctx.getString(R.string.do_you_want_to_reconfigure_wine)
-                            confirmAction = { File(container.rootDir, ".wine/.update-timestamp").delete() }
-                        },
-                        onExport = {
-                            val m = manager
-                            if (m != null) {
-                                showPreloader = true; preloaderText = ctx.getString(R.string.exporting_container)
-                                m.exportContainer(container) {
-                                    (ctx as? Activity)?.runOnUiThread {
-                                        showPreloader = false
-                                        val backupDir = File(
-                                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                                            "Winlator/Backups/Containers"
-                                        )
-                                        AppUtils.showToast(ctx, "Container exported successfully to ${backupDir.path}")
-                                    }
-                                }
-                            }
-                        }
+                        onMenu = { onShowMenu(container.name, actions) },
                     )
                 }
             }
@@ -350,18 +381,10 @@ fun ContainerCard(
     contentsManager: ContentsManager,
     adrenotoolsManager: AdrenotoolsManager,
     onRun: () -> Unit,
-    onDebugRun: () -> Unit,
-    onLaunchReport: () -> Unit,
     onEdit: () -> Unit,
-    onDuplicate: () -> Unit,
-    onRemove: () -> Unit,
-    onStorageInfo: () -> Unit,
-    onFileManager: () -> Unit,
-    onReconfigure: () -> Unit,
-    onExport: () -> Unit,
+    onMenu: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    var menuOpen by remember { mutableStateOf(false) }
     var characteristicsExpanded by rememberSaveable(container.id) { mutableStateOf(false) }
     val characteristicsRotation by animateFloatAsState(
         targetValue = if (characteristicsExpanded) 180f else 0f,
@@ -463,85 +486,12 @@ fun ContainerCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                // Анкор для меню — кнопка ⋮; меню выпадает справа, прижато к правому краю экрана
-                Box {
-                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(
-                            imageVector = Icons.Filled.MoreVert,
-                            contentDescription = stringResource(R.string.options),
-                            tint = glassTitleColor(),
-                        )
-                    }
-
-                    if (menuOpen) {
-                        val density = LocalDensity.current
-                        Popup(
-                            alignment = Alignment.TopEnd,
-                            offset = with(density) { IntOffset(0, 52.dp.roundToPx()) },
-                            properties = PopupProperties(focusable = true),
-                            onDismissRequest = { menuOpen = false }
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(GlassTokens.InnerRadius),
-                                color = glassSheetFill(), contentColor = glassTitleColor(),
-                                modifier = Modifier
-                                    .padding(end = 8.dp)
-                                    .border(
-                                        width = 1.dp,
-                                        color = glassDividerColor(),
-                                        shape = RoundedCornerShape(GlassTokens.InnerRadius)
-                                    )
-                            ) {
-                                Column(Modifier.width(IntrinsicSize.Max).heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                                    DropdownMenuItem(
-                                        leadingIcon = { Icon(Icons.Filled.BugReport, null, tint = MaterialTheme.colorScheme.primary) },
-                                        text = { Text(stringResource(R.string.launch_debug_mode)) },
-                                        onClick = { menuOpen = false; onDebugRun() }
-                                    )
-                                    DropdownMenuItem(
-                                        leadingIcon = { Icon(Icons.Filled.Description, null, tint = MaterialTheme.colorScheme.primary) },
-                                        text = { Text(stringResource(R.string.launch_report_menu)) },
-                                        onClick = { menuOpen = false; onLaunchReport() }
-                                    )
-                                    DropdownMenuItem(
-                                        leadingIcon = { Icon(Icons.Filled.Folder, null, tint = MaterialTheme.colorScheme.primary) },
-                                        text = { Text(stringResource(R.string.container_file_manager)) },
-                                        onClick = { menuOpen = false; onFileManager() }
-                                    )
-                                    DropdownMenuItem(
-                                        leadingIcon = { Icon(Icons.Filled.Edit, null, tint = MaterialTheme.colorScheme.primary) },
-                                        text = { Text(stringResource(R.string.edit)) },
-                                        onClick = { menuOpen = false; onEdit() }
-                                    )
-                                    DropdownMenuItem(
-                                        leadingIcon = { Icon(Icons.Filled.ContentCopy, null, tint = MaterialTheme.colorScheme.primary) },
-                                        text = { Text(stringResource(R.string.duplicate)) },
-                                        onClick = { menuOpen = false; onDuplicate() }
-                                    )
-                                    DropdownMenuItem(
-                                        leadingIcon = { Icon(Icons.Filled.Delete, null, tint = MaterialTheme.colorScheme.error) },
-                                        text = { Text(stringResource(R.string.remove)) },
-                                        onClick = { menuOpen = false; onRemove() }
-                                    )
-                                    DropdownMenuItem(
-                                        leadingIcon = { Icon(Icons.Filled.Info, null, tint = MaterialTheme.colorScheme.primary) },
-                                        text = { Text(stringResource(R.string.storage_info)) },
-                                        onClick = { menuOpen = false; onStorageInfo() }
-                                    )
-                                    DropdownMenuItem(
-                                        leadingIcon = { Icon(Icons.Filled.Refresh, null, tint = MaterialTheme.colorScheme.primary) },
-                                        text = { Text(stringResource(R.string.reconfigure)) },
-                                        onClick = { menuOpen = false; onReconfigure() }
-                                    )
-                                    DropdownMenuItem(
-                                        leadingIcon = { Icon(Icons.Filled.Download, null, tint = MaterialTheme.colorScheme.primary) },
-                                        text = { Text(stringResource(R.string.export_container)) },
-                                        onClick = { menuOpen = false; onExport() }
-                                    )
-                                }
-                            }
-                        }
-                    }
+                IconButton(onClick = onMenu, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        imageVector = Icons.Filled.MoreVert,
+                        contentDescription = stringResource(R.string.options),
+                        tint = glassTitleColor(),
+                    )
                 }
             }
 

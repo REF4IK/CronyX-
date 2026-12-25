@@ -282,6 +282,9 @@ fun WinlatorApp(
         }
     }
     var showMoreSheet by remember { mutableStateOf(false) }
+    var containerMenuTitle by remember { mutableStateOf("") }
+    var containerMenuActions by remember { mutableStateOf<List<GameMenuAction>>(emptyList()) }
+    var showContainerMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var appContainerManager by remember(context) { mutableStateOf<ContainerManager?>(null) }
     LaunchedEffect(context) {
@@ -467,6 +470,11 @@ fun WinlatorApp(
                             isContainerEditMode = true
                             showContainerEdit = true
                         },
+                        onShowMenu = { title, actions ->
+                            containerMenuTitle = title
+                            containerMenuActions = actions
+                            showContainerMenu = true
+                        },
                         onOpenFileBrowser = { id ->
                             fileManagerContainerId = id
                             currentScreen = Screen.FileManager
@@ -640,6 +648,16 @@ fun WinlatorApp(
                         )
                     }
                 }
+            }
+
+            // Меню контейнера — тот же лист-сетка, что и «Ещё», поверх нижней панели.
+            if (showContainerMenu) {
+                GameActionsBottomSheet(
+                    actions = containerMenuActions,
+                    isRussian = java.util.Locale.getDefault().language == "ru",
+                    title = containerMenuTitle,
+                    onDismiss = { showContainerMenu = false },
+                )
             }
 
             // Лист «Ещё» — в окне приложения, поверх нижней панели.
