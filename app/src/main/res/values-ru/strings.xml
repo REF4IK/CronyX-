@@ -589,6 +589,7 @@
     <string name="installing_soundfont">Установка звукового шрифта…</string>
     <string name="installing_system_files">Установка системных файлов…</string>
     <string name="installing_winetricks">Установка зависимостей с помощью winetricks...</string>
+    <string name="downloading_system_files">Загрузка системных файлов...</string>
     <string name="intermediate">Промежуточный</string>
     <string name="invalid_container">Недействительный путь</string>
     <string name="invalid_path">Недействительный путь к папке сохранения</string>

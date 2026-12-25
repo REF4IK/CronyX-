@@ -6,7 +6,6 @@ import com.winlator.cmod.SettingsFragment;
 import com.winlator.cmod.container.Container;
 import com.winlator.cmod.container.ContainerManager;
 import com.winlator.cmod.core.FileUtils;
-import com.winlator.cmod.core.TarCompressorUtils;
 import com.winlator.cmod.core.WineInfo;
 
 import java.io.File;
@@ -23,9 +22,15 @@ import java.util.concurrent.atomic.AtomicLong;
 public abstract class ImageFsInstaller {
     public static final byte LATEST_VERSION = 21;
 
+    public enum Stage {
+        DOWNLOADING,
+        INSTALLING
+    }
+
     public interface OnProgressListener {
         void onProgress(int progress);
         void onFinished(boolean success);
+        default void onStageChanged(Stage stage) {}
     }
 
     private static void resetContainerImgVersions(Context context) {
@@ -42,7 +47,7 @@ public abstract class ImageFsInstaller {
         }
     }
 
-    public static void installWineFromAssets(final Context context) {
+    private static boolean installWineFromAssets(final Context context) {
         String[] versions = context.getResources().getStringArray(R.array.wine_entries);
         File rootDir = ImageFs.find(context).getRootDir();
         
@@ -56,20 +61,52 @@ public abstract class ImageFsInstaller {
             futures.add(completionService.submit(() -> {
                 File outFile = new File(rootDir, "/opt/" + version);
                 outFile.mkdirs();
-                return TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context, version + ".tzst", outFile);
+                boolean ok = WineImages.extract(context, version + ".tzst", outFile, null);
+                if (!ok) android.util.Log.e("ImageFsInstaller", "Failed to extract " + version);
+                return ok;
             }));
         }
         
         // Wait for all extractions to complete
+        boolean allOk = true;
         for (Future<Boolean> future : futures) {
             try {
-                future.get(); // This will block until the task completes
+                if (!future.get()) allOk = false;
             } catch (Exception e) {
                 e.printStackTrace();
+                allOk = false;
             }
         }
         
         executor.shutdown();
+        return allOk;
+    }
+
+    private static boolean ensureAllImagesDownloaded(final Context context, final WineImages.ProgressListener listener) {
+        final long wineTotal = WineImages.getTotalSize();
+        final long componentsTotal = DownloadedAssets.getTotalSize();
+        final long total = wineTotal + componentsTotal;
+        int[] lastPercent = {-1};
+
+        WineImages.ProgressListener scaled = percent -> {
+            long packed = percent * wineTotal / 100L;
+            int overall = (int) Math.min(100L, packed * 100L / total);
+            if (listener != null && overall != lastPercent[0]) {
+                lastPercent[0] = overall;
+                listener.onProgress(overall);
+            }
+        };
+        if (!WineImages.ensureDownloaded(context, scaled)) return false;
+
+        WineImages.ProgressListener scaledComponents = percent -> {
+            long packed = wineTotal + percent * componentsTotal / 100L;
+            int overall = (int) Math.min(100L, packed * 100L / total);
+            if (listener != null && overall != lastPercent[0]) {
+                lastPercent[0] = overall;
+                listener.onProgress(overall);
+            }
+        };
+        return DownloadedAssets.ensureDownloaded(context, scaledComponents);
     }
 
     public static void installFromAssets(final Context context) {
@@ -85,12 +122,30 @@ public abstract class ImageFsInstaller {
         // Use parallel processing for faster extraction
         ExecutorService executor = Executors.newSingleThreadExecutor();
         executor.execute(() -> {
+            boolean imagesReady = WineImages.areAllReady(context) && DownloadedAssets.areAllReady(context);
+            if (listener != null) {
+                listener.onStageChanged(imagesReady ? Stage.INSTALLING : Stage.DOWNLOADING);
+                listener.onProgress(0);
+            }
+            if (!imagesReady && !ensureAllImagesDownloaded(context, percent -> {
+                if (listener != null) listener.onProgress(percent);
+            })) {
+                if (listener != null) listener.onFinished(false);
+                executor.shutdown();
+                return;
+            }
+
+            if (listener != null) {
+                listener.onStageChanged(Stage.INSTALLING);
+                listener.onProgress(0);
+            }
+
             clearRootDir(rootDir);
             final byte compressionRatio = 28; // ZSTD level 10: ~28% of uncompressed
-            final long contentLength = (long)(FileUtils.getSize(context, "imagefs.tzst") * (100.0f / compressionRatio));
+            final long contentLength = (long)(WineImages.getSize(context, WineImages.IMAGEFS) * (100.0f / compressionRatio));
             AtomicLong totalSizeRef = new AtomicLong();
 
-            boolean success = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context, "imagefs.tzst", rootDir, (file, size) -> {
+            boolean success = WineImages.extract(context, WineImages.IMAGEFS, rootDir, (file, size) -> {
                 if (size > 0) {
                     long totalSize = totalSizeRef.addAndGet(size);
                     final int progress = Math.min(100, (int)(((float)totalSize / contentLength) * 100));
@@ -100,12 +155,29 @@ public abstract class ImageFsInstaller {
             });
 
             if (success) {
-                installWineFromAssets(context);
-                installGuestLibraries(rootDir);
-                imageFs.createImgVersionFile(LATEST_VERSION);
-                resetContainerImgVersions(context);
+                success = installWineFromAssets(context);
+                if (success) {
+                    installGuestLibraries(rootDir);
+                    imageFs.createImgVersionFile(LATEST_VERSION);
+                    resetContainerImgVersions(context);
+                }
             }
 
+            if (listener != null) listener.onFinished(success);
+            executor.shutdown();
+        });
+    }
+
+    public static void downloadMissingImages(final Context context, final OnProgressListener listener) {
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        executor.execute(() -> {
+            if (listener != null) {
+                listener.onStageChanged(Stage.DOWNLOADING);
+                listener.onProgress(0);
+            }
+            boolean success = ensureAllImagesDownloaded(context, percent -> {
+                if (listener != null) listener.onProgress(percent);
+            });
             if (listener != null) listener.onFinished(success);
             executor.shutdown();
         });

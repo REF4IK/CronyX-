@@ -42,7 +42,38 @@ public abstract class FileUtils {
 
     private static final String TAG = "FileUtils";
 
+    /** Cached copy of a downloaded asset (files/downloaded-assets/<path> or files/wine-images/<name>), or null. */
+    public static File resolveCachedAsset(Context context, String assetFile) {
+        if (context == null || assetFile == null) return null;
+        File downloaded = new File(new File(context.getFilesDir(), "downloaded-assets"), assetFile);
+        if (downloaded.isFile() && downloaded.length() > 0) return downloaded;
+        String name = assetFile.substring(assetFile.lastIndexOf('/') + 1);
+        File wineImage = new File(new File(context.getFilesDir(), "wine-images"), name);
+        if (wineImage.isFile() && wineImage.length() > 0) return wineImage;
+        return null;
+    }
+
+    /** Opens a downloaded cached copy when present, otherwise the bundled asset. */
+    public static InputStream openAsset(Context context, String assetFile) throws IOException {
+        File cached = resolveCachedAsset(context, assetFile);
+        if (cached != null) return new BufferedInputStream(new FileInputStream(cached));
+        return context.getAssets().open(assetFile);
+    }
+
+    /** True when the asset exists either as a downloaded cached copy or bundled in the APK. */
+    public static boolean hasAsset(Context context, String assetFile) {
+        if (resolveCachedAsset(context, assetFile) != null) return true;
+        try (InputStream ignored = context.getAssets().open(assetFile)) {
+            return true;
+        }
+        catch (IOException e) {
+            return false;
+        }
+    }
+
     public static byte[] read(Context context, String assetFile) {
+        File cached = resolveCachedAsset(context, assetFile);
+        if (cached != null) return read(cached);
         try (InputStream inStream = context.getAssets().open(assetFile)) {
             return StreamUtils.copyToByteArray(inStream);
         }
@@ -462,6 +493,8 @@ public abstract class FileUtils {
     }
 
     public static long getSize(Context context, String assetFile) {
+        File cached = resolveCachedAsset(context, assetFile);
+        if (cached != null) return cached.length();
         try (InputStream inStream = context.getAssets().open(assetFile)) {
             // Use available() method which is faster than reading the entire stream
             return inStream.available();

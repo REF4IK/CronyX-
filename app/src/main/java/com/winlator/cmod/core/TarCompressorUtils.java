@@ -120,6 +120,10 @@ public abstract class TarCompressorUtils {
     }
 
     public static boolean extract(Type type, Context context, String assetFile, File destination, OnExtractFileListener onExtractFileListener) {
+        File cached = FileUtils.resolveCachedAsset(context, assetFile);
+        if (cached != null) {
+            return extract(type, cached, destination, onExtractFileListener);
+        }
         try {
             return extract(type, context.getAssets().open(assetFile), destination, onExtractFileListener);
         }
@@ -213,6 +217,8 @@ public abstract class TarCompressorUtils {
     /** Asset-вариант: прочитать текстовый entry из bundled .tzst. */
     public static String readTextFile(Type type, Context context, String assetFile, String entryName) {
         if (context == null || assetFile == null || entryName == null) return null;
+        File cached = FileUtils.resolveCachedAsset(context, assetFile);
+        if (cached != null) return readTextFile(type, cached, entryName);
         try {
             return readTextFile(type, context.getAssets().open(assetFile), entryName);
         }

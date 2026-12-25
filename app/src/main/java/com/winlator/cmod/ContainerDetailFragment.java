@@ -2342,12 +2342,7 @@ public class ContainerDetailFragment extends Fragment {
     private boolean hasBundledAssetDxWrapper(@NonNull ContentProfile.ContentType type, @Nullable String version) {
         String assetPath = getDxWrapperAssetPath(type, version);
         if (assetPath == null) return false;
-        try (InputStream ignored = requireContext().getAssets().open(assetPath)) {
-            return true;
-        }
-        catch (Exception ignored) {
-            return false;
-        }
+        return FileUtils.hasAsset(requireContext(), assetPath);
     }
 
     private int addBundledAssetDxWrapperToArchive(ZipOutputStream zos, @NonNull ContentProfile.ContentType type, @Nullable String version) throws Exception {
@@ -2446,12 +2441,7 @@ public class ContainerDetailFragment extends Fragment {
     private boolean hasBundledAssetGraphicsDriver(@Nullable String version) {
         String assetPath = getBundledGraphicsDriverAssetPath(version);
         if (assetPath == null) return false;
-        try (InputStream ignored = requireContext().getAssets().open(assetPath)) {
-            return true;
-        }
-        catch (Exception ignored) {
-            return false;
-        }
+        return FileUtils.hasAsset(requireContext(), assetPath);
     }
 
     private int addBundledAssetGraphicsDriverToArchive(ZipOutputStream zos, @Nullable String version) throws Exception {
@@ -2523,12 +2513,7 @@ public class ContainerDetailFragment extends Fragment {
     private boolean hasBundledAssetContent(@NonNull ContentProfile.ContentType type, @Nullable String version) {
         String assetPath = getBundledAssetContentPath(type, version);
         if (assetPath == null) return false;
-        try (InputStream ignored = requireContext().getAssets().open(assetPath)) {
-            return true;
-        }
-        catch (Exception ignored) {
-            return false;
-        }
+        return FileUtils.hasAsset(requireContext(), assetPath);
     }
 
     private int addBundledAssetContentToArchive(ZipOutputStream zos, @NonNull ContentProfile.ContentType type, @Nullable String version) throws Exception {

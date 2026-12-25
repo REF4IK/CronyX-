@@ -28,7 +28,9 @@ import com.winlator.cmod.ui.components.glassTitleColor
 @Composable
 fun InstallerScreen(
     progress: Int,
-    isFinished: Boolean
+    isFinished: Boolean,
+    stage: com.winlator.cmod.xenvironment.ImageFsInstaller.Stage =
+        com.winlator.cmod.xenvironment.ImageFsInstaller.Stage.INSTALLING,
 ) {
     // Smooth progress bar animation
     val animatedProgress by animateFloatAsState(
@@ -70,7 +72,13 @@ fun InstallerScreen(
 
                 // Unpacking Text Status
                 Text(
-                    text = if (isFinished) stringResource(id = R.string.inst_setup_finished) else stringResource(id = R.string.installing_system_files),
+                    text = if (isFinished) {
+                        stringResource(id = R.string.inst_setup_finished)
+                    } else if (stage == com.winlator.cmod.xenvironment.ImageFsInstaller.Stage.DOWNLOADING) {
+                        stringResource(id = R.string.downloading_system_files)
+                    } else {
+                        stringResource(id = R.string.installing_system_files)
+                    },
                     color = glassTitleColor(),
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold

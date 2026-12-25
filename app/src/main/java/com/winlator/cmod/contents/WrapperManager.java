@@ -9,6 +9,7 @@ import android.util.Log;
 import com.winlator.cmod.container.Container;
 import com.winlator.cmod.container.ContainerManager;
 import com.winlator.cmod.container.Shortcut;
+import com.winlator.cmod.core.FileUtils;
 import com.winlator.cmod.core.StreamUtils;
 import com.winlator.cmod.core.StringUtils;
 import com.winlator.cmod.core.TarCompressorUtils;
@@ -231,7 +232,7 @@ public class WrapperManager {
             File tmp = new File(overrideDir, ".scan-" + fileName + ".tmp");
             if (tmp.exists()) tmp.delete();
             boolean copied = false;
-            try (InputStream in = mContext.getAssets().open(ASSET_DIR + fileName);
+            try (InputStream in = FileUtils.openAsset(mContext, ASSET_DIR + fileName);
                  OutputStream out = new FileOutputStream(tmp)) {
                 copied = StreamUtils.copy(in, out);
             }
@@ -257,7 +258,7 @@ public class WrapperManager {
         File tmp = new File(overrideDir, ".scan-" + assetFile + ".tmp");
         if (tmp.exists()) tmp.delete();
         boolean copied = false;
-        try (InputStream in = mContext.getAssets().open(ASSET_DIR + assetFile);
+        try (InputStream in = FileUtils.openAsset(mContext, ASSET_DIR + assetFile);
              OutputStream out = new FileOutputStream(tmp)) {
             copied = StreamUtils.copy(in, out);
         }
@@ -382,7 +383,7 @@ public class WrapperManager {
     private JSONObject bundledManifest() {
         if (bundledManifestTried) return bundledManifest;
         bundledManifestTried = true;
-        try (InputStream in = mContext.getAssets().open(ASSET_DIR + BUNDLED_MANIFEST)) {
+        try (InputStream in = FileUtils.openAsset(mContext, ASSET_DIR + BUNDLED_MANIFEST)) {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             StreamUtils.copy(in, bos);
             bundledManifest = new JSONObject(new String(bos.toByteArray()));
@@ -1270,13 +1271,7 @@ public class WrapperManager {
 
     /** Whether a bundled asset exists for the slot (defensive; the 6 are always shipped). */
     public boolean hasBundledAsset(String fileName) {
-        AssetManager am = mContext.getAssets();
-        try (InputStream is = am.open(ASSET_DIR + fileName)) {
-            return true;
-        }
-        catch (IOException e) {
-            return false;
-        }
+        return FileUtils.hasAsset(mContext, ASSET_DIR + fileName);
     }
 
     // --- cmod compat shims (упрощённый API, использовавшийся до полного порта) ---

@@ -614,6 +614,7 @@
     <string name="installing_soundfont">Installing SoundFontРІР‚В¦</string>
     <string name="installing_system_files">Installing System FilesРІР‚В¦</string>
     <string name="installing_winetricks">Installing dependencies with winetricks...</string>
+    <string name="downloading_system_files">Downloading system files...</string>
     <string name="intermediate">Intermediate</string>
     <string name="invalid_container">Invalid Path</string>
     <string name="invalid_path">Not a valid save directory path</string>

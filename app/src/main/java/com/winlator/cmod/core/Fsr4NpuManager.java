@@ -8,6 +8,7 @@ import android.util.Log;
 
 import com.winlator.cmod.container.Container;
 import com.winlator.cmod.container.Shortcut;
+import com.winlator.cmod.contents.Downloader;
 import com.winlator.cmod.xenvironment.ImageFs;
 
 import java.io.ByteArrayOutputStream;
@@ -1085,7 +1086,46 @@ public final class Fsr4NpuManager {
                 }
             }
         }
+        if (ensureQnnPrepareDownloaded(context, root)) count[0]++;
         return count[0];
+    }
+
+    private static final String QNN_PREPARE_URL =
+            "https://github.com/REF4IK/Components-Adrenotools-/releases/download/components/libQnnHtpPrepare.so";
+    private static final long QNN_PREPARE_SIZE = 87913152L;
+
+    /** libQnnHtpPrepare.so is no longer packaged in the APK; fetch it lazily on first NeuralScale use. */
+    private static boolean ensureQnnPrepareDownloaded(Context context, File root) {
+        String nativeDir = nonNull(context.getApplicationInfo().nativeLibraryDir);
+        if (!nativeDir.isEmpty() && nonEmpty(new File(nativeDir, "libQnnHtpPrepare.so"))) return false;
+
+        File dir = new File(root, "jni/arm64-v8a");
+        File target = new File(dir, "libQnnHtpPrepare.so");
+        if (target.isFile() && target.length() == QNN_PREPARE_SIZE) return false;
+        if (!dir.isDirectory() && !dir.mkdirs()) return false;
+
+        File part = new File(dir, "libQnnHtpPrepare.so.part");
+        if (part.isFile() && part.length() > QNN_PREPARE_SIZE) part.delete();
+        boolean ok = false;
+        for (int attempt = 0; attempt < 2 && !ok; attempt++) {
+            ok = Downloader.downloadFile(QNN_PREPARE_URL, part, true, (Downloader.DownloadProgressListener) null);
+            if (ok && part.length() != QNN_PREPARE_SIZE) {
+                Log.e(TAG, "libQnnHtpPrepare.so size mismatch: " + part.length());
+                ok = false;
+                if (part.length() > QNN_PREPARE_SIZE) part.delete();
+            }
+        }
+        if (!ok) {
+            Log.e(TAG, "Failed to download libQnnHtpPrepare.so");
+            return false;
+        }
+        if (target.exists()) target.delete();
+        if (!part.renameTo(target)) {
+            Log.e(TAG, "Failed to install libQnnHtpPrepare.so");
+            return false;
+        }
+        setRuntimePermissions(target);
+        return true;
     }
     private static List<String> runtimeFiles() {
         List<String> names = new ArrayList<>();

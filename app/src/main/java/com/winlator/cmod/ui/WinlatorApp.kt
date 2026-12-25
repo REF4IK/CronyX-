@@ -171,10 +171,26 @@ fun WinlatorApp(
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val imageFs = remember { com.winlator.cmod.xenvironment.ImageFs.find(context) }
+    val needsImageFsInstall = remember {
+        !imageFs.isValid() || imageFs.version < com.winlator.cmod.xenvironment.ImageFsInstaller.LATEST_VERSION
+    }
     var isInstalling by remember {
-        mutableStateOf(!imageFs.isValid() || imageFs.version < com.winlator.cmod.xenvironment.ImageFsInstaller.LATEST_VERSION)
+        mutableStateOf(
+            needsImageFsInstall ||
+                !com.winlator.cmod.xenvironment.WineImages.areAllReady(context) ||
+                !com.winlator.cmod.xenvironment.DownloadedAssets.areAllReady(context)
+        )
     }
     var installProgress by remember { mutableIntStateOf(0) }
+    var installStage by remember {
+        mutableStateOf(
+            if (com.winlator.cmod.xenvironment.WineImages.areAllReady(context) &&
+                com.winlator.cmod.xenvironment.DownloadedAssets.areAllReady(context))
+                com.winlator.cmod.xenvironment.ImageFsInstaller.Stage.INSTALLING
+            else
+                com.winlator.cmod.xenvironment.ImageFsInstaller.Stage.DOWNLOADING
+        )
+    }
 
     // ── Анимации переходов: стиль и длительность из настроек (реактивно) ──
     var transitionAnim by remember { mutableStateOf(preferences.getString("transition_animation", "none") ?: "none") }
@@ -192,18 +208,26 @@ fun WinlatorApp(
 
     LaunchedEffect(isInstalling) {
         if (isInstalling) {
-            com.winlator.cmod.xenvironment.ImageFsInstaller.installFromAssets(
-                context,
-                object : com.winlator.cmod.xenvironment.ImageFsInstaller.OnProgressListener {
-                    override fun onProgress(progress: Int) {
-                        installProgress = progress
-                    }
-                    override fun onFinished(success: Boolean) {
-                        isInstalling = false
-                        containersRefreshKey++
-                    }
+            val listener = object : com.winlator.cmod.xenvironment.ImageFsInstaller.OnProgressListener {
+                override fun onProgress(progress: Int) {
+                    installProgress = progress
                 }
-            )
+
+                override fun onStageChanged(stage: com.winlator.cmod.xenvironment.ImageFsInstaller.Stage) {
+                    installStage = stage
+                    installProgress = 0
+                }
+
+                override fun onFinished(success: Boolean) {
+                    isInstalling = false
+                    containersRefreshKey++
+                }
+            }
+            if (needsImageFsInstall) {
+                com.winlator.cmod.xenvironment.ImageFsInstaller.installFromAssets(context, listener)
+            } else {
+                com.winlator.cmod.xenvironment.ImageFsInstaller.downloadMissingImages(context, listener)
+            }
         }
     }
 
@@ -342,7 +366,11 @@ fun WinlatorApp(
     }
 
     if (isInstalling) {
-        InstallerScreen(progress = installProgress, isFinished = installProgress >= 100)
+        InstallerScreen(
+            progress = installProgress,
+            isFinished = installStage == com.winlator.cmod.xenvironment.ImageFsInstaller.Stage.INSTALLING && installProgress >= 100,
+            stage = installStage,
+        )
     } else {
         Box(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize()) {

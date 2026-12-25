@@ -16,6 +16,7 @@ import com.winlator.cmod.core.OnExtractFileListener;
 import com.winlator.cmod.core.TarCompressorUtils;
 import com.winlator.cmod.core.WineInfo;
 import com.winlator.cmod.xenvironment.ImageFs;
+import com.winlator.cmod.xenvironment.WineImages;
 
 import java.io.FilenameFilter;
 import java.util.Arrays;
@@ -305,7 +306,7 @@ public class ContainerManager {
         }
         else {
             String containerPattern = wineVersion + "_container_pattern.tzst";
-            result = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context, containerPattern, containerDir, onExtractFileListener);
+            result = WineImages.extract(context, containerPattern, containerDir, onExtractFileListener);
 
             if (!result) {
                 File containerPatternFile = new File(wineInfo.path + "/prefixPack.txz");

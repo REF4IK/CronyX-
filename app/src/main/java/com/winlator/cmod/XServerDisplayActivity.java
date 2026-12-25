@@ -185,6 +185,7 @@ import com.winlator.cmod.core.WineStartMenuCreator;
 import com.winlator.cmod.core.WineThemeManager;
 
 import com.winlator.cmod.core.WineUtils;
+import com.winlator.cmod.xenvironment.WineImages;
 
 import com.winlator.cmod.fexcore.FEXCoreManager;
 
@@ -7592,7 +7593,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         File rootDir = imageFs.getRootDir();
 
-        TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "container_pattern_common.tzst", rootDir);
+        WineImages.extract(this, WineImages.CONTAINER_PATTERN_COMMON, rootDir, null);
 
         TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "pulseaudio.tzst", new File(getFilesDir(), "pulseaudio"));
 
