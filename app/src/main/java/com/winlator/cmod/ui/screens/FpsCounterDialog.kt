@@ -452,37 +452,27 @@ private fun FpsStyleSelectionRow(
     onStyleSelected: (Int) -> Unit,
     enabled: Boolean
 ) {
-    val styles = listOf(
-        stringResource(R.string.fps_counter_style_default),
-        stringResource(R.string.fps_counter_style_cyber),
-        stringResource(R.string.fps_counter_style_retro),
-        stringResource(R.string.fps_counter_style_glass),
-        stringResource(R.string.fps_counter_style_winlator_ludashi),
-        stringResource(R.string.fps_counter_style_gamenative),
-        stringResource(R.string.fps_counter_style_mangohud),
-        stringResource(R.string.fps_counter_style_gamehub)
-    )
+    val styles = remember { FpsCounterConfig.Style.values().toList() }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        styles.chunked(2).forEachIndexed { rowIndex, rowStyles ->
+        styles.chunked(2).forEach { rowStyles ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                rowStyles.forEachIndexed { columnIndex, styleName ->
-                    val index = rowIndex * 2 + columnIndex
-                    val isSelected = selectedStyle == index
+                rowStyles.forEach { style ->
+                    val isSelected = selectedStyle == style.id
                     GlassSolidPill(
-                        onClick = { onStyleSelected(index) },
+                        onClick = { onStyleSelected(style.id) },
                         enabled = enabled,
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text(styleName, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        Text(stringResource(style.label), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
                 }
                 if (rowStyles.size == 1) {

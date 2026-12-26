@@ -457,8 +457,6 @@
     <string name="fps_counter_white_fonts">خطوط المؤشر البيضاء</string>
     <string name="fps_counter_style_default">افتراضي</string>
     <string name="fps_counter_style_cyber">سيبر</string>
-    <string name="fps_counter_style_retro">ريترو</string>
-    <string name="fps_counter_style_glass">زجاجي</string>
     <string name="fps_counter_style_winlator_ludashi">Winlator Ludashi</string>
     <string name="fps_counter_style_gamenative">GameNative</string>
     <string name="fps_limit_applied">تم تطبيق حد FPS: %s</string>

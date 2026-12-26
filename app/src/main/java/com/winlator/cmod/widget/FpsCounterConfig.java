@@ -2,17 +2,39 @@ package com.winlator.cmod.widget;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import com.winlator.cmod.R;
 import com.winlator.cmod.core.MmkvPreferences;
 
 public class FpsCounterConfig {
     public static final int STYLE_DEFAULT = 0;
     public static final int STYLE_CYBER = 1;
-    public static final int STYLE_RETRO = 2;
-    public static final int STYLE_GLASS = 3;
+    // IDs 2 and 3 are retired; saved profiles use the original IDs.
     public static final int STYLE_WINLATOR_LUDASHI = 4;
     public static final int STYLE_GAMENATIVE = 5;
     public static final int STYLE_MANGOHUD = 6;
     public static final int STYLE_GAMEHUB = 7;
+
+    public enum Style {
+        DEFAULT(STYLE_DEFAULT, R.string.fps_counter_style_default),
+        CYBER(STYLE_CYBER, R.string.fps_counter_style_cyber),
+        WINLATOR_LUDASHI(STYLE_WINLATOR_LUDASHI, R.string.fps_counter_style_winlator_ludashi),
+        GAMENATIVE(STYLE_GAMENATIVE, R.string.fps_counter_style_gamenative),
+        MANGOHUD(STYLE_MANGOHUD, R.string.fps_counter_style_mangohud),
+        GAMEHUB(STYLE_GAMEHUB, R.string.fps_counter_style_gamehub);
+
+        public final int id;
+        public final int label;
+
+        Style(int id, int label) {
+            this.id = id;
+            this.label = label;
+        }
+
+        public static Style fromId(int id) {
+            for (Style style : values()) if (style.id == id) return style;
+            return DEFAULT;
+        }
+    }
 
     private static final String PREFS_NAME = "fps_counter_config";
     private static final String KEY_ENABLED = "fps_counter_enabled";
@@ -200,11 +222,11 @@ public class FpsCounterConfig {
     }
 
     public int getCounterStyle() {
-        return prefs.getInt(KEY_COUNTER_STYLE, STYLE_DEFAULT);
+        return Style.fromId(prefs.getInt(KEY_COUNTER_STYLE, STYLE_DEFAULT)).id;
     }
 
     public void setCounterStyle(int style) {
-        prefs.edit().putInt(KEY_COUNTER_STYLE, style).apply();
+        prefs.edit().putInt(KEY_COUNTER_STYLE, Style.fromId(style).id).apply();
     }
 
     public boolean isWhiteFonts() {

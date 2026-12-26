@@ -27,6 +27,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +39,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Pause
@@ -48,6 +52,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -74,6 +83,7 @@ import com.winlator.cmod.inputcontrols.ControlsProfile
 import com.winlator.cmod.inputcontrols.VisualStyle
 import com.winlator.cmod.renderer.EffectComposer
 import com.winlator.cmod.widget.FpsCounterConfig
+import com.winlator.cmod.widget.FpsStylePreview
 import com.winlator.cmod.winhandler.OnGetProcessInfoListener
 import com.winlator.cmod.winhandler.ProcessInfo
 import com.winlator.cmod.xserver.Window
@@ -818,23 +828,81 @@ fun XPanelFps(onDismiss: () -> Unit, onConfigChanged: () -> Unit) {
                 onValueChange = { counterScale = it },
                 valueRange = 60f..200f
             )
-            GameSectionTitle(stringResource(R.string.fps_counter_style_title))
-            val styles = listOf(
-                stringResource(R.string.fps_counter_style_default),
-                stringResource(R.string.fps_counter_style_cyber),
-                stringResource(R.string.fps_counter_style_retro),
-                stringResource(R.string.fps_counter_style_glass),
-                stringResource(R.string.fps_counter_style_winlator_ludashi),
-                stringResource(R.string.fps_counter_style_gamenative),
-                stringResource(R.string.fps_counter_style_mangohud),
-                stringResource(R.string.fps_counter_style_gamehub)
-            )
-            GameChipGroup(styles, counterStyle.coerceIn(styles.indices), { counterStyle = it })
+            FpsStylePicker(counterStyle) { counterStyle = it }
             FpsCompactSwitchRow(
                 label = stringResource(R.string.fps_counter_white_fonts),
                 checked = whiteFonts,
                 onCheckedChange = { whiteFonts = it }
             )
+        }
+    }
+}
+
+@Composable
+private fun FpsStylePicker(selected: Int, onSelect: (Int) -> Unit) {
+    val styles = remember { FpsCounterConfig.Style.values() }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        GameSectionTitle(stringResource(R.string.fps_counter_style_title))
+        Spacer(Modifier.weight(1f))
+        Text(stringResource(R.string.fps_counter_style_count, styles.size),
+            color = glassDescColor(), fontSize = 13.sp)
+    }
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = FpsCounterConfig.Style.fromId(selected).ordinal)
+    val blue = Color(0xFF009FF0)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gap = 10.dp
+        val visibleCards = if (maxWidth < 420.dp) 1.65f else 2.65f
+        val cardWidth = (maxWidth + gap) / visibleCards - gap
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
+            state = state,
+            horizontalArrangement = Arrangement.spacedBy(gap)
+        ) {
+            items(styles.size) { index ->
+                val style = styles[index]
+                val checked = selected == style.id
+                Column(
+                    Modifier.width(cardWidth).clip(GameCardShape)
+                        .selectable(checked, role = Role.RadioButton) { onSelect(style.id) }
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth().height(96.dp).clip(GameCardShape)
+                            .background(glassBadgeFill())
+                            .then(if (checked) Modifier.border(2.dp, blue, GameCardShape) else Modifier)
+                    ) {
+                        Box(Modifier.fillMaxSize().padding(6.dp).clearAndSetSemantics {}
+                            .fitFpsPreview()) {
+                            FpsStylePreview(style.id)
+                        }
+                        if (checked) {
+                            Icon(Icons.Default.Check, contentDescription = null, tint = Color.White,
+                                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                                    .size(18.dp).background(blue, CircleShape).padding(2.dp))
+                        }
+                    }
+                    Text(stringResource(style.label), modifier = Modifier.padding(horizontal = 4.dp, vertical = 5.dp),
+                        color = if (checked) glassTitleColor() else glassDescColor(),
+                        fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+// Measure the HUD at its natural size. Crop long rows on the right before text gets too small.
+private fun Modifier.fitFpsPreview() = layout { measurable, constraints ->
+    val hud = measurable.measure(Constraints())
+    val width = constraints.maxWidth
+    val height = constraints.maxHeight
+    val scale = minOf(1f, height.toFloat() / hud.height, (width.toFloat() / hud.width).coerceAtLeast(0.72f))
+    layout(width, height) {
+        val x = ((width - hud.width * scale) / 2).roundToInt().coerceAtLeast(0)
+        val y = ((height - hud.height * scale) / 2).roundToInt()
+        hud.placeWithLayer(x, y) {
+            transformOrigin = TransformOrigin(0f, 0f)
+            scaleX = scale
+            scaleY = scale
         }
     }
 }

@@ -160,16 +160,9 @@ public class FpsCounterDialog {
         checkboxHorizontalLayout.setChecked(config.isHorizontalLayout());
 
         if (spinnerCounterStyle != null) {
-            String[] styleNames = {
-                context.getString(R.string.fps_counter_style_default),
-                context.getString(R.string.fps_counter_style_cyber),
-                context.getString(R.string.fps_counter_style_retro),
-                context.getString(R.string.fps_counter_style_glass),
-                context.getString(R.string.fps_counter_style_winlator_ludashi),
-                context.getString(R.string.fps_counter_style_gamenative),
-                context.getString(R.string.fps_counter_style_mangohud),
-                context.getString(R.string.fps_counter_style_gamehub)
-            };
+            FpsCounterConfig.Style[] styles = FpsCounterConfig.Style.values();
+            String[] styleNames = new String[styles.length];
+            for (int i = 0; i < styles.length; i++) styleNames[i] = context.getString(styles[i].label);
             ArrayAdapter<String> adapter = new ArrayAdapter<>(
                 context,
                 android.R.layout.simple_spinner_item,
@@ -177,8 +170,7 @@ public class FpsCounterDialog {
             );
             adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
             spinnerCounterStyle.setAdapter(adapter);
-            int style = config.getCounterStyle();
-            spinnerCounterStyle.setSelection(Math.max(0, Math.min(styleNames.length - 1, style)));
+            spinnerCounterStyle.setSelection(FpsCounterConfig.Style.fromId(config.getCounterStyle()).ordinal());
         }
 
         int currentOpacity = config.getBackgroundOpacity();
@@ -283,7 +275,8 @@ public class FpsCounterDialog {
         }
         config.setHorizontalLayout(checkboxHorizontalLayout.isChecked());
         if (spinnerCounterStyle != null) {
-            config.setCounterStyle(spinnerCounterStyle.getSelectedItemPosition());
+            int index = spinnerCounterStyle.getSelectedItemPosition();
+            if (index >= 0) config.setCounterStyle(FpsCounterConfig.Style.values()[index].id);
         }
         config.setBackgroundOpacity(seekbarBackgroundOpacity.getProgress());
         config.setCounterScale(Math.max(60, seekbarCounterScale.getProgress()));

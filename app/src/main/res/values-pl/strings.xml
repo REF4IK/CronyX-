@@ -457,8 +457,6 @@
     <string name="fps_counter_white_fonts">Białe czcionki wskaźnika</string>
     <string name="fps_counter_style_default">Domyślny</string>
     <string name="fps_counter_style_cyber">Cyber</string>
-    <string name="fps_counter_style_retro">Retro</string>
-    <string name="fps_counter_style_glass">Szkło</string>
     <string name="fps_counter_style_winlator_ludashi">Winlator Ludashi</string>
     <string name="fps_counter_style_gamenative">GameNative</string>
     <string name="fps_limit_applied">Zastosowano limit FPS: %s</string>

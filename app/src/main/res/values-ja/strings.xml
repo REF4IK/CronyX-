@@ -457,8 +457,6 @@
     <string name="fps_counter_white_fonts">インジケーターの白いフォント</string>
     <string name="fps_counter_style_default">デフォルト</string>
     <string name="fps_counter_style_cyber">サイバー</string>
-    <string name="fps_counter_style_retro">レトロ</string>
-    <string name="fps_counter_style_glass">ガラス</string>
     <string name="fps_counter_style_winlator_ludashi">Winlator Ludashi</string>
     <string name="fps_counter_style_gamenative">GameNative</string>
     <string name="fps_limit_applied">FPS 制限を適用しました: %s</string>

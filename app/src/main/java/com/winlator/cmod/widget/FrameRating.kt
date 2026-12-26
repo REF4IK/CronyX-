@@ -50,132 +50,91 @@ import com.winlator.cmod.core.SensorReader
 import com.winlator.cmod.core.StringUtils
 import java.util.Locale
 
-class FrameRating @JvmOverloads constructor(
-    context: Context,
-    private val container: Container? = null,
-    attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
-) : FrameLayout(context, attrs, defStyleAttr), Runnable {
+private const val MAX_FRAME_TIME_MS = 50.0f
+private const val TARGET_60_FPS_MS = 16.67f
+private const val TARGET_30_FPS_MS = 33.33f
+private const val DEFAULT_SAMPLE_COUNT = 40
+private const val GAMEHUB_SAMPLE_COUNT = 60
 
-    companion object {
-        private const val TAG = "FrameRating"
-        private const val MAX_FRAME_TIME_MS = 50.0f
-        private const val TARGET_60_FPS_MS = 16.67f
-        private const val TARGET_30_FPS_MS = 33.33f
-        private const val DEFAULT_SAMPLE_COUNT = 40
-        private const val GAMEHUB_SAMPLE_COUNT = 60
-
-        // Native LSFG presented fps (real + generated). Global so it survives
-        // HUD recreation and reset(); only the stats readout owns it (0 on stop).
-        @Volatile private var presentedFpsGlobal: Float = 0f
-        // Engine-measured real fps (same source as the FG menu readout).
-        // >= 0: HUD shows the engine pair real->shown; < 0: fallback to guest.
-        @Volatile private var fgRealFpsGlobal: Float = -1f
+@Composable
+internal fun FpsStylePreview(style: Int) {
+    val demo = remember(style) {
+        FrameRatingHud { 100 }.apply {
+            counterStyle = style
+            isHorizontalLayout = true
+            showFrameTimeGraph = false
+            fpsState = "60"
+            gpuLoadState = "66%"
+            cpuLoadState = "18%"
+            ramState = "4.9 / 8 GB"
+            ramUsedGiBState = "4.9"
+            ramPercentState = "61%"
+        }
     }
+    demo.FrameRatingContent()
+}
 
-    private val config = FpsCounterConfig(context)
-    private val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager?
-    private val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager?
-    private val totalRAM = getTotalRAM()
-    private val sensorReader = SensorReader()
-    private var lastFrameTimestampNs: Long = 0
-    // Реальная (немасштабированная) ширина контента Compose: ComposeView меряется шире
-    // родителя при scale<1, а наши собственные границы View-система зажимает до родителя.
-    private var contentWidthPx = 0
+private data class NeuralScaleMetric(
+    val label: String,
+    val value: String,
+    val unit: String = ""
+)
 
-    private var lastTime: Long = 0
-    private var frameCount = 0
-    private var lastFPS = 0f
-    private var renderer: String? = null
-    private var gpuName: String? = null
-    private var batteryTemperature = -1.0f
-    private var batteryVoltage = -1.0f
-    private var batteryCurrent = -1.0f
-    private var batteryReceiverRegistered = false
-
+private class FrameRatingHud(private val counterScale: () -> Int) {
     // State variables for Compose
-    private var fpsState by mutableStateOf("0")
-    private var rendererState by mutableStateOf("")
-    private var gpuState by mutableStateOf("")
-    private var gpuLoadState by mutableStateOf("")
-    private var gpuTempState by mutableStateOf("")
-    private var frameTimeState by mutableStateOf("--")
-    private var ramState by mutableStateOf("")
-    private var cpuLoadState by mutableStateOf("")
-    private var cpuTempState by mutableStateOf("")
-    private var batteryTempState by mutableStateOf("")
-    private var batteryVoltageState by mutableStateOf("")
-    private var gpuFreqState by mutableStateOf("")
-    private var batteryPercentState by mutableStateOf("")
-    private var ramUsedGiBState by mutableStateOf("")
-    private var ramPercentState by mutableStateOf("")
-    private var cpuCoreLoadStates by mutableStateOf(emptyList<Float>())
-    private var cpuCoreFreqStates by mutableStateOf(emptyList<Int>())
-    private var neuralScaleMetrics by mutableStateOf(emptyList<NeuralScaleMetric>())
+    var fpsState by mutableStateOf("0")
+    var rendererState by mutableStateOf("")
+    var gpuState by mutableStateOf("")
+    var gpuLoadState by mutableStateOf("")
+    var gpuTempState by mutableStateOf("")
+    var frameTimeState by mutableStateOf("--")
+    var ramState by mutableStateOf("")
+    var cpuLoadState by mutableStateOf("")
+    var cpuTempState by mutableStateOf("")
+    var batteryTempState by mutableStateOf("")
+    var batteryVoltageState by mutableStateOf("")
+    var gpuFreqState by mutableStateOf("")
+    var batteryPercentState by mutableStateOf("")
+    var ramUsedGiBState by mutableStateOf("")
+    var ramPercentState by mutableStateOf("")
+    var cpuCoreLoadStates by mutableStateOf(emptyList<Float>())
+    var cpuCoreFreqStates by mutableStateOf(emptyList<Int>())
+    var neuralScaleMetrics by mutableStateOf(emptyList<NeuralScaleMetric>())
 
     // Graph samples state
-    private val samples = mutableStateListOf<Float>().apply {
+    val samples = mutableStateListOf<Float>().apply {
         repeat(DEFAULT_SAMPLE_COUNT) { add(TARGET_60_FPS_MS) }
     }
-    private var nextIndex = 0
+    var nextIndex = 0
     // Последние 60 интервалов кадров; старые стили используют свой прежний буфер.
-    private val gameHubFrameTimeHistory = GameHubFrameTimeHistory(GAMEHUB_SAMPLE_COUNT)
+    val gameHubFrameTimeHistory = GameHubFrameTimeHistory(GAMEHUB_SAMPLE_COUNT)
 
     // Configuration states
-    private var isHorizontalLayout by mutableStateOf(false)
-    private var backgroundOpacity by mutableStateOf(153)
-    private var counterStyle by mutableIntStateOf(0)
-    private var whiteFonts by mutableStateOf(false)
+    var isHorizontalLayout by mutableStateOf(false)
+    var backgroundOpacity by mutableStateOf(153)
+    var counterStyle by mutableIntStateOf(0)
+    var whiteFonts by mutableStateOf(false)
 
     // Module visibility states
-    private var showFps by mutableStateOf(true)
-    private var showRenderer by mutableStateOf(true)
-    private var showGpu by mutableStateOf(true)
-    private var showGpuLoad by mutableStateOf(true)
-    private var showGpuTemp by mutableStateOf(true)
-    private var showFrameTimeGraph by mutableStateOf(true)
-    private var showRam by mutableStateOf(true)
-    private var showCpuLoad by mutableStateOf(true)
-    private var showCpuTemp by mutableStateOf(true)
-    private var showBatteryTemp by mutableStateOf(true)
-    private var showBatteryVoltage by mutableStateOf(true)
-    private var showCpuCores by mutableStateOf(true)
-    private var showGpuFreq by mutableStateOf(true)
-    private var showBatteryLevel by mutableStateOf(true)
-    private var showNeuralScale by mutableStateOf(true)
-
-    private val batteryReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            val temperature = intent.getIntExtra("temperature", -1)
-            batteryTemperature = if (temperature != -1) temperature / 10.0f else -1.0f
-            val voltage = intent.getIntExtra("voltage", -1)
-            batteryVoltage = if (voltage != -1) voltage / 1000.0f else -1.0f
-            refreshBatteryCurrent()
-        }
-    }
-
-    init {
-        // Горизонтальный HUD при scale<1 меряется шире родителя (см. onMeasure) —
-        // без этого рисование обрезалось бы по нашим (узким) границам.
-        clipChildren = false
-
-        // Compose view integration
-        val composeView = ComposeView(context).apply {
-            setContent {
-                FrameRatingContent()
-            }
-        }
-        addView(composeView)
-
-        updateModuleVisibility()
-        updateOrientation()
-        updateScaleAndTextSize()
-        setupDragging(composeView)
-    }
+    var showFps by mutableStateOf(true)
+    var showRenderer by mutableStateOf(true)
+    var showGpu by mutableStateOf(true)
+    var showGpuLoad by mutableStateOf(true)
+    var showGpuTemp by mutableStateOf(true)
+    var showFrameTimeGraph by mutableStateOf(true)
+    var showRam by mutableStateOf(true)
+    var showCpuLoad by mutableStateOf(true)
+    var showCpuTemp by mutableStateOf(true)
+    var showBatteryTemp by mutableStateOf(true)
+    var showBatteryVoltage by mutableStateOf(true)
+    var showCpuCores by mutableStateOf(true)
+    var showGpuFreq by mutableStateOf(true)
+    var showBatteryLevel by mutableStateOf(true)
+    var showNeuralScale by mutableStateOf(true)
 
     // Compose Content
     @Composable
-    private fun FrameRatingContent() {
+    fun FrameRatingContent() {
         val bgColor = ComposeColor(0xFF181818).copy(alpha = backgroundOpacity / 255f)
         val strokeColor = ComposeColor(1f, 1f, 1f, 0.2f)
 
@@ -237,8 +196,6 @@ class FrameRating @JvmOverloads constructor(
 
         when (counterStyle) {
             FpsCounterConfig.STYLE_CYBER -> FrameRatingBadges(activeModules, bgColor, strokeColor)
-            FpsCounterConfig.STYLE_RETRO -> FrameRatingDashboard(activeModules, bgColor, strokeColor)
-            FpsCounterConfig.STYLE_GLASS -> FrameRatingSidebar(activeModules, bgColor, strokeColor)
             FpsCounterConfig.STYLE_WINLATOR_LUDASHI -> FrameRatingWinlatorLudashi(activeModules)
             FpsCounterConfig.STYLE_GAMENATIVE -> FrameRatingGameNative(activeModules)
             FpsCounterConfig.STYLE_MANGOHUD -> FrameRatingMangoHud()
@@ -252,12 +209,6 @@ class FrameRating @JvmOverloads constructor(
         val label: String,
         val value: String,
         val color: ComposeColor
-    )
-
-    private data class NeuralScaleMetric(
-        val label: String,
-        val value: String,
-        val unit: String = ""
     )
 
     @Composable
@@ -626,7 +577,7 @@ class FrameRating @JvmOverloads constructor(
         val powerColor = ComposeColor(0xFFB783DC)
         val temperatureColor = ComposeColor(0xFFED5462)
         val fpsColor = ComposeColor(0xFFD3E44B)
-        val russian = context.resources.configuration.locales[0].language == "ru"
+        val russian = LocalConfiguration.current.locales[0].language == "ru"
         val metrics = buildList {
             fun metric(visible: Boolean, label: String, value: String, color: ComposeColor) {
                 val text = value.trim()
@@ -969,7 +920,7 @@ class FrameRating @JvmOverloads constructor(
     @Composable
     private fun maxHudWidth(): androidx.compose.ui.unit.Dp {
         val screenWidthDp = LocalConfiguration.current.screenWidthDp
-        val scale = config.counterScale.coerceAtLeast(60) / 100f
+        val scale = counterScale().coerceAtLeast(60) / 100f
         return ((screenWidthDp - 8).coerceAtLeast(180) / scale)
             .coerceAtLeast(180f)
             .dp
@@ -1051,203 +1002,6 @@ class FrameRating @JvmOverloads constructor(
             Text("FT", color = labelColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             FrameTimeGraphCompose()
             Text(frameTimeState, color = valueColor, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-        }
-    }
-
-    @Composable
-    private fun FrameRatingDashboard(
-        activeModules: List<ActiveModule>,
-        bgColor: ComposeColor,
-        strokeColor: ComposeColor
-    ) {
-        Box(
-            modifier = Modifier
-                .wrapContentSize()
-                .clip(RoundedCornerShape(12.dp))
-                .background(bgColor)
-                .border(1.dp, strokeColor, RoundedCornerShape(12.dp))
-                .padding(6.dp)
-        ) {
-            @OptIn(ExperimentalLayoutApi::class)
-            FlowRow(
-                modifier = Modifier.widthIn(max = if (isHorizontalLayout) maxHudWidth() else 190.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                val tileWidth = if (isHorizontalLayout) 88.dp else 86.dp
-                activeModules.forEach { module ->
-                    val valueColor = if (whiteFonts) ComposeColor(0xFFFFFFFF) else ComposeColor(0xFFF2F2F2)
-                    Box(
-                        modifier = Modifier
-                            .width(tileWidth)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(bgColor.copy(alpha = (bgColor.alpha * 1.3f).coerceIn(0f, 1f)))
-                            .border(1.dp, strokeColor.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
-                            .padding(6.dp)
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(module.label, color = module.color, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                module.value,
-                                color = valueColor,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                maxLines = if (module.type == FpsCounterConfig.Module.NEURALSCALE) 2 else 1,
-                                overflow = if (module.type == FpsCounterConfig.Module.NEURALSCALE) TextOverflow.Ellipsis else TextOverflow.Clip
-                            )
-                        }
-                    }
-                }
-                
-                if (showFrameTimeGraph) {
-                    val ftLabelColor = if (whiteFonts) ComposeColor(0xFFFFFFFF) else ComposeColor(0xFFFF5F73)
-                    val ftValueColor = if (whiteFonts) ComposeColor(0xFFFFFFFF) else ComposeColor(0xFFF8F8F8)
-                    Box(
-                        modifier = Modifier
-                            .width(if (isHorizontalLayout) 180.dp else 176.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(bgColor.copy(alpha = (bgColor.alpha * 1.3f).coerceIn(0f, 1f)))
-                            .border(1.dp, strokeColor.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
-                            .padding(6.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("FT", color = ftLabelColor, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            FrameTimeGraphCompose()
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(frameTimeState, color = ftValueColor, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    @Composable
-    private fun FrameRatingSidebar(
-        activeModules: List<ActiveModule>,
-        bgColor: ComposeColor,
-        strokeColor: ComposeColor
-    ) {
-        val valueColor = if (whiteFonts) ComposeColor(0xFFFFFFFF) else ComposeColor(0xFFF2F2F2)
-        
-        Box(
-            modifier = Modifier
-                .width(130.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(bgColor)
-                .border(1.dp, strokeColor, RoundedCornerShape(12.dp))
-                .padding(8.dp)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                activeModules.forEach { module ->
-                    val progressValue = when (module.type) {
-                        FpsCounterConfig.Module.GPU_LOAD -> parsePercentage(module.value)
-                        FpsCounterConfig.Module.CPU_LOAD -> parsePercentage(module.value)
-                        FpsCounterConfig.Module.RAM -> parseRamRatio(module.value)
-                        else -> -1f
-                    }
-                    
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        if (module.type == FpsCounterConfig.Module.NEURALSCALE) {
-                            Text(module.label, color = module.color, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                            Text(
-                                module.value,
-                                color = valueColor,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(module.label, color = module.color, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                Text(
-                                    module.value,
-                                    color = valueColor,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                        
-                        if (progressValue >= 0f) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                            androidx.compose.material3.LinearProgressIndicator(
-                                progress = { progressValue },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(4.dp)
-                                    .clip(RoundedCornerShape(2.dp)),
-                                color = module.color,
-                                trackColor = module.color.copy(alpha = 0.2f)
-                            )
-                        }
-                    }
-                }
-                
-                if (showFrameTimeGraph) {
-                    val ftLabelColor = if (whiteFonts) ComposeColor(0xFFFFFFFF) else ComposeColor(0xFFFF5F73)
-                    val ftValueColor = if (whiteFonts) ComposeColor(0xFFFFFFFF) else ComposeColor(0xFFF8F8F8)
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("FT", color = ftLabelColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                            Text(frameTimeState, color = ftValueColor, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                        }
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            FrameTimeGraphCompose()
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private fun parsePercentage(value: String): Float {
-        return try {
-            val numeric = value.replace("%", "").trim()
-            (numeric.toFloatOrNull() ?: 0f) / 100f
-        } catch (e: Exception) {
-            0f
-        }
-    }
-
-    private fun parseRamRatio(value: String): Float {
-        return try {
-            if (value.contains("/")) {
-                val parts = value.split("/")
-                val used = parts[0].replace(Regex("[^0-9.]"), "").toFloatOrNull() ?: 0f
-                val total = parts[1].replace(Regex("[^0-9.]"), "").toFloatOrNull() ?: 1f
-                if (total > 0f) (used / total).coerceIn(0f, 1f) else 0f
-            } else {
-                0f
-            }
-        } catch (e: Exception) {
-            0f
         }
     }
 
@@ -1360,6 +1114,75 @@ class FrameRating @JvmOverloads constructor(
             }
         }
     }
+}
+
+class FrameRating @JvmOverloads constructor(
+    context: Context,
+    private val container: Container? = null,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : FrameLayout(context, attrs, defStyleAttr), Runnable {
+
+    companion object {
+        private const val TAG = "FrameRating"
+        // Native LSFG presented fps (real + generated). Global so it survives
+        // HUD recreation and reset(); only the stats readout owns it (0 on stop).
+        @Volatile private var presentedFpsGlobal: Float = 0f
+        // Engine-measured real fps (same source as the FG menu readout).
+        // >= 0: HUD shows the engine pair real->shown; < 0: fallback to guest.
+        @Volatile private var fgRealFpsGlobal: Float = -1f
+    }
+
+    private val config = FpsCounterConfig(context)
+    private val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager?
+    private val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager?
+    private val totalRAM = getTotalRAM()
+    private val sensorReader = SensorReader()
+    private var lastFrameTimestampNs: Long = 0
+    // Реальная (немасштабированная) ширина контента Compose: ComposeView меряется шире
+    // родителя при scale<1, а наши собственные границы View-система зажимает до родителя.
+    private var contentWidthPx = 0
+
+    private var lastTime: Long = 0
+    private var frameCount = 0
+    private var lastFPS = 0f
+    private var renderer: String? = null
+    private var gpuName: String? = null
+    private var batteryTemperature = -1.0f
+    private var batteryVoltage = -1.0f
+    private var batteryCurrent = -1.0f
+    private var batteryReceiverRegistered = false
+
+    private val hud = FrameRatingHud { config.counterScale }
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val temperature = intent.getIntExtra("temperature", -1)
+            batteryTemperature = if (temperature != -1) temperature / 10.0f else -1.0f
+            val voltage = intent.getIntExtra("voltage", -1)
+            batteryVoltage = if (voltage != -1) voltage / 1000.0f else -1.0f
+            refreshBatteryCurrent()
+        }
+    }
+
+    init {
+        // Горизонтальный HUD при scale<1 меряется шире родителя (см. onMeasure) —
+        // без этого рисование обрезалось бы по нашим (узким) границам.
+        clipChildren = false
+
+        // Compose view integration
+        val composeView = ComposeView(context).apply {
+            setContent {
+                hud.FrameRatingContent()
+            }
+        }
+        addView(composeView)
+
+        updateModuleVisibility()
+        updateOrientation()
+        updateScaleAndTextSize()
+        setupDragging(composeView)
+    }
 
     private fun getTotalRAM(): String {
         if (activityManager == null) return "N/A"
@@ -1402,10 +1225,10 @@ class FrameRating @JvmOverloads constructor(
         frameCount = 0
         lastTime = 0
         lastFrameTimestampNs = 0
-        samples.clear()
-        repeat(DEFAULT_SAMPLE_COUNT) { samples.add(TARGET_60_FPS_MS) }
-        nextIndex = 0
-        gameHubFrameTimeHistory.clear()
+        hud.samples.clear()
+        repeat(DEFAULT_SAMPLE_COUNT) { hud.samples.add(TARGET_60_FPS_MS) }
+        hud.nextIndex = 0
+        hud.gameHubFrameTimeHistory.clear()
     }
 
     fun setRenderer(renderer: String?) {
@@ -1434,9 +1257,9 @@ class FrameRating @JvmOverloads constructor(
             )
         }
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            neuralScaleMetrics = metrics
+            hud.neuralScaleMetrics = metrics
         } else {
-            post { neuralScaleMetrics = metrics }
+            post { hud.neuralScaleMetrics = metrics }
         }
     }
 
@@ -1477,7 +1300,7 @@ class FrameRating @JvmOverloads constructor(
     }
 
     fun updateOrientation() {
-        isHorizontalLayout = config.isHorizontalLayout()
+        hud.isHorizontalLayout = config.isHorizontalLayout()
         val flexWidth = ViewGroup.LayoutParams.WRAP_CONTENT
         val clp = layoutParams
         if (clp != null) {
@@ -1487,35 +1310,35 @@ class FrameRating @JvmOverloads constructor(
     }
 
     fun updateModuleVisibility() {
-        val wasGameHub = counterStyle == FpsCounterConfig.STYLE_GAMEHUB
-        val graphWasVisible = showFrameTimeGraph
-        showFps = config.isModuleVisible(FpsCounterConfig.Module.FPS)
-        showRenderer = config.isModuleVisible(FpsCounterConfig.Module.RENDERER)
-        showGpu = config.isModuleVisible(FpsCounterConfig.Module.GPU)
-        showGpuLoad = config.isModuleVisible(FpsCounterConfig.Module.GPU_LOAD)
-        showGpuTemp = config.isModuleVisible(FpsCounterConfig.Module.GPU_TEMP)
-        showFrameTimeGraph = config.isModuleVisible(FpsCounterConfig.Module.FRAME_TIME_GRAPH)
-        showRam = config.isModuleVisible(FpsCounterConfig.Module.RAM)
-        showCpuLoad = config.isModuleVisible(FpsCounterConfig.Module.CPU_LOAD)
-        showCpuTemp = config.isModuleVisible(FpsCounterConfig.Module.CPU_TEMP)
-        showBatteryTemp = config.isModuleVisible(FpsCounterConfig.Module.BATTERY_TEMP)
-        showBatteryVoltage = config.isModuleVisible(FpsCounterConfig.Module.BATTERY_VOLTAGE)
-        showCpuCores = config.isModuleVisible(FpsCounterConfig.Module.CPU_CORES)
-        showGpuFreq = config.isModuleVisible(FpsCounterConfig.Module.GPU_FREQ)
-        showBatteryLevel = config.isModuleVisible(FpsCounterConfig.Module.BATTERY_LEVEL)
-        showNeuralScale = config.isModuleVisible(FpsCounterConfig.Module.NEURALSCALE)
-        counterStyle = config.counterStyle
-        if (counterStyle == FpsCounterConfig.STYLE_GAMEHUB &&
-            (!wasGameHub || graphWasVisible != showFrameTimeGraph)) {
-            gameHubFrameTimeHistory.clear()
+        val wasGameHub = hud.counterStyle == FpsCounterConfig.STYLE_GAMEHUB
+        val graphWasVisible = hud.showFrameTimeGraph
+        hud.showFps = config.isModuleVisible(FpsCounterConfig.Module.FPS)
+        hud.showRenderer = config.isModuleVisible(FpsCounterConfig.Module.RENDERER)
+        hud.showGpu = config.isModuleVisible(FpsCounterConfig.Module.GPU)
+        hud.showGpuLoad = config.isModuleVisible(FpsCounterConfig.Module.GPU_LOAD)
+        hud.showGpuTemp = config.isModuleVisible(FpsCounterConfig.Module.GPU_TEMP)
+        hud.showFrameTimeGraph = config.isModuleVisible(FpsCounterConfig.Module.FRAME_TIME_GRAPH)
+        hud.showRam = config.isModuleVisible(FpsCounterConfig.Module.RAM)
+        hud.showCpuLoad = config.isModuleVisible(FpsCounterConfig.Module.CPU_LOAD)
+        hud.showCpuTemp = config.isModuleVisible(FpsCounterConfig.Module.CPU_TEMP)
+        hud.showBatteryTemp = config.isModuleVisible(FpsCounterConfig.Module.BATTERY_TEMP)
+        hud.showBatteryVoltage = config.isModuleVisible(FpsCounterConfig.Module.BATTERY_VOLTAGE)
+        hud.showCpuCores = config.isModuleVisible(FpsCounterConfig.Module.CPU_CORES)
+        hud.showGpuFreq = config.isModuleVisible(FpsCounterConfig.Module.GPU_FREQ)
+        hud.showBatteryLevel = config.isModuleVisible(FpsCounterConfig.Module.BATTERY_LEVEL)
+        hud.showNeuralScale = config.isModuleVisible(FpsCounterConfig.Module.NEURALSCALE)
+        hud.counterStyle = config.counterStyle
+        if (hud.counterStyle == FpsCounterConfig.STYLE_GAMEHUB &&
+            (!wasGameHub || graphWasVisible != hud.showFrameTimeGraph)) {
+            hud.gameHubFrameTimeHistory.clear()
         }
-        whiteFonts = config.isWhiteFonts()
+        hud.whiteFonts = config.isWhiteFonts()
         updateBackgroundOpacity()
         updateScaleAndTextSize()
     }
 
     fun updateBackgroundOpacity() {
-        backgroundOpacity = config.backgroundOpacity
+        hud.backgroundOpacity = config.backgroundOpacity
     }
 
     fun updateScaleAndTextSize() {
@@ -1628,10 +1451,10 @@ class FrameRating @JvmOverloads constructor(
         if (lastFrameTimestampNs != 0L && overlayVisible && config.isModuleVisible(FpsCounterConfig.Module.FRAME_TIME_GRAPH)) {
             val frameTimeMs = (frameTimestampNs - lastFrameTimestampNs) / 1000000.0f
             val clamped = Math.max(0f, Math.min(MAX_FRAME_TIME_MS, frameTimeMs))
-            samples[nextIndex] = clamped
-            nextIndex = (nextIndex + 1) % samples.size
-            if (counterStyle == FpsCounterConfig.STYLE_GAMEHUB) {
-                gameHubFrameTimeHistory.add(frameTimeMs)
+            hud.samples[hud.nextIndex] = clamped
+            hud.nextIndex = (hud.nextIndex + 1) % hud.samples.size
+            if (hud.counterStyle == FpsCounterConfig.STYLE_GAMEHUB) {
+                hud.gameHubFrameTimeHistory.add(frameTimeMs)
             }
         }
         lastFrameTimestampNs = frameTimestampNs
@@ -1664,7 +1487,7 @@ class FrameRating @JvmOverloads constructor(
 
         if (config.isModuleVisible(FpsCounterConfig.Module.FPS)) {
             val shown = presentedFpsGlobal
-            fpsState = if (shown > 0f) {
+            hud.fpsState = if (shown > 0f) {
                 // Frame gen on: same numbers as the FG menu (engine-measured).
                 val real = fgRealFpsGlobal
                 if (real >= 0f) String.format(Locale.ENGLISH, "%.1f→%.1f", real, shown)
@@ -1674,50 +1497,50 @@ class FrameRating @JvmOverloads constructor(
             }
         }
         if (config.isModuleVisible(FpsCounterConfig.Module.RENDERER)) {
-            rendererState = renderer ?: "OpenGL"
+            hud.rendererState = renderer ?: "OpenGL"
         }
         if (config.isModuleVisible(FpsCounterConfig.Module.GPU)) {
-            gpuState = gpuName ?: GPUInformation.getRenderer()
+            hud.gpuState = gpuName ?: GPUInformation.getRenderer()
         }
         if (config.isModuleVisible(FpsCounterConfig.Module.GPU_LOAD)) {
-            gpuLoadState = sensorReader.gpuLoad
+            hud.gpuLoadState = sensorReader.gpuLoad
         }
         if (config.isModuleVisible(FpsCounterConfig.Module.GPU_TEMP)) {
-            gpuTempState = sensorReader.gpuTemperature
+            hud.gpuTempState = sensorReader.gpuTemperature
         }
         if (config.isModuleVisible(FpsCounterConfig.Module.FRAME_TIME_GRAPH)) {
             val frameTimeMs = if (lastFPS > 0f) 1000.0f / lastFPS else 0f
-            frameTimeState = if (frameTimeMs > 0f) String.format(Locale.ENGLISH, "%.1fms", frameTimeMs) else "--"
+            hud.frameTimeState = if (frameTimeMs > 0f) String.format(Locale.ENGLISH, "%.1fms", frameTimeMs) else "--"
         }
         if (config.isModuleVisible(FpsCounterConfig.Module.RAM)) {
-            ramState = "${getUsedRAM()} / $totalRAM"
-            ramUsedGiBState = getUsedRamGiB()
-            if (counterStyle == FpsCounterConfig.STYLE_GAMEHUB) ramPercentState = getUsedRamPercent()
+            hud.ramState = "${getUsedRAM()} / $totalRAM"
+            hud.ramUsedGiBState = getUsedRamGiB()
+            if (hud.counterStyle == FpsCounterConfig.STYLE_GAMEHUB) hud.ramPercentState = getUsedRamPercent()
         }
         if (config.isModuleVisible(FpsCounterConfig.Module.CPU_LOAD)) {
-            cpuLoadState = sensorReader.cpuLoad
+            hud.cpuLoadState = sensorReader.cpuLoad
         }
         if (config.isModuleVisible(FpsCounterConfig.Module.CPU_TEMP)) {
-            cpuTempState = sensorReader.cpuTemperature
+            hud.cpuTempState = sensorReader.cpuTemperature
         }
         if (config.isModuleVisible(FpsCounterConfig.Module.BATTERY_TEMP)) {
-            batteryTempState = if (batteryTemperature != -1.0f) String.format(Locale.ENGLISH, "%.1fC", batteryTemperature) else "N/A"
+            hud.batteryTempState = if (batteryTemperature != -1.0f) String.format(Locale.ENGLISH, "%.1fC", batteryTemperature) else "N/A"
         }
         if (config.isModuleVisible(FpsCounterConfig.Module.BATTERY_VOLTAGE)) {
             refreshBatteryCurrent()
             val powerWatts = getBatteryPowerWatts()
-            batteryVoltageState = if (powerWatts != -1.0f) String.format(Locale.ENGLISH, "%.2fW", powerWatts) else "N/A"
+            hud.batteryVoltageState = if (powerWatts != -1.0f) String.format(Locale.ENGLISH, "%.2fW", powerWatts) else "N/A"
         }
         if (config.isModuleVisible(FpsCounterConfig.Module.GPU_FREQ)) {
-            gpuFreqState = sensorReader.getGpuFrequencyMhz()
+            hud.gpuFreqState = sensorReader.getGpuFrequencyMhz()
         }
         if (config.isModuleVisible(FpsCounterConfig.Module.CPU_CORES)) {
-            cpuCoreLoadStates = sensorReader.cpuCoreLoads.toList()
-            cpuCoreFreqStates = CPUStatus.getCurrentClockSpeeds().map { it.toInt() }
+            hud.cpuCoreLoadStates = sensorReader.cpuCoreLoads.toList()
+            hud.cpuCoreFreqStates = CPUStatus.getCurrentClockSpeeds().map { it.toInt() }
         }
         if (config.isModuleVisible(FpsCounterConfig.Module.BATTERY_LEVEL)) {
             val percent = sensorReader.getBatteryPercent(batteryManager)
-            batteryPercentState = if (percent >= 0) Integer.toString(percent) else ""
+            hud.batteryPercentState = if (percent >= 0) Integer.toString(percent) else ""
         }
     }
 

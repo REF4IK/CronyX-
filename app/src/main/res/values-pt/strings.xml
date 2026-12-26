@@ -453,8 +453,6 @@
     <string name="fps_counter_white_fonts">White Indicator Fonts</string>
     <string name="fps_counter_style_default">Default</string>
     <string name="fps_counter_style_cyber">Cyber</string>
-    <string name="fps_counter_style_retro">Retro</string>
-    <string name="fps_counter_style_glass">Glass</string>
     <string name="fps_limit_applied">FPS limit applied: %s</string>
     <string name="frame_rate">Taxa de quadros</string>
     <string name="fullscreen_stretched">Ativar Tela cheia (Stretched)</string>

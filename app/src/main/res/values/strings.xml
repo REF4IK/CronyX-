@@ -465,11 +465,10 @@
     <string name="fps_counter_fps_limit_title">FPS Limit</string>
     <string name="fps_counter_no_limit">No Limit</string>
     <string name="fps_counter_style_title">Visual Style</string>
+    <string name="fps_counter_style_count">%1$d styles</string>
     <string name="fps_counter_white_fonts">White Indicator Fonts</string>
     <string name="fps_counter_style_default">Default</string>
     <string name="fps_counter_style_cyber">Cyber</string>
-    <string name="fps_counter_style_retro">Retro</string>
-    <string name="fps_counter_style_glass">Glass</string>
     <string name="fps_counter_style_winlator_ludashi">Winlator Ludashi</string>
     <string name="fps_counter_style_gamenative">GameNative</string>
     <string name="fps_counter_style_mangohud">MangoHud</string>

@@ -1756,8 +1756,6 @@
     <string name="fps_counter_white_fonts">白色指示字体</string>
     <string name="fps_counter_style_default">默认</string>
     <string name="fps_counter_style_cyber">赛博</string>
-    <string name="fps_counter_style_retro">复古</string>
-    <string name="fps_counter_style_glass">玻璃</string>
     <string name="fps_counter_style_winlator_ludashi">Winlator Ludashi</string>
     <string name="fps_counter_style_gamenative">GameNative</string>
     <string name="fps_counter_style_mangohud">MangoHud</string>
