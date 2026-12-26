@@ -13,6 +13,8 @@ public class FpsCounterConfig {
     public static final int STYLE_GAMENATIVE = 5;
     public static final int STYLE_MANGOHUD = 6;
     public static final int STYLE_GAMEHUB = 7;
+    public static final int STYLE_PULSE = 8;
+    public static final int STYLE_CONTOUR = 9;
 
     public enum Style {
         DEFAULT(STYLE_DEFAULT, R.string.fps_counter_style_default),
@@ -20,7 +22,9 @@ public class FpsCounterConfig {
         WINLATOR_LUDASHI(STYLE_WINLATOR_LUDASHI, R.string.fps_counter_style_winlator_ludashi),
         GAMENATIVE(STYLE_GAMENATIVE, R.string.fps_counter_style_gamenative),
         MANGOHUD(STYLE_MANGOHUD, R.string.fps_counter_style_mangohud),
-        GAMEHUB(STYLE_GAMEHUB, R.string.fps_counter_style_gamehub);
+        GAMEHUB(STYLE_GAMEHUB, R.string.fps_counter_style_gamehub),
+        PULSE(STYLE_PULSE, R.string.fps_counter_style_pulse),
+        CONTOUR(STYLE_CONTOUR, R.string.fps_counter_style_contour);
 
         public final int id;
         public final int label;

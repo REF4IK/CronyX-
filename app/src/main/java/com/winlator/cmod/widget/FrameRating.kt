@@ -54,12 +54,15 @@ private const val MAX_FRAME_TIME_MS = 50.0f
 private const val TARGET_60_FPS_MS = 16.67f
 private const val TARGET_30_FPS_MS = 33.33f
 private const val DEFAULT_SAMPLE_COUNT = 40
-private const val GAMEHUB_SAMPLE_COUNT = 60
+private const val HISTORY_SAMPLE_COUNT = 60
+
+private fun usesFrameHistory(style: Int) = style == FpsCounterConfig.STYLE_GAMEHUB ||
+    style == FpsCounterConfig.STYLE_PULSE || style == FpsCounterConfig.STYLE_CONTOUR
 
 @Composable
 internal fun FpsStylePreview(style: Int) {
     val demo = remember(style) {
-        FrameRatingHud { 100 }.apply {
+        FrameRatingHud().apply {
             counterStyle = style
             isHorizontalLayout = true
             showFrameTimeGraph = false
@@ -69,6 +72,15 @@ internal fun FpsStylePreview(style: Int) {
             ramState = "4.9 / 8 GB"
             ramUsedGiBState = "4.9"
             ramPercentState = "61%"
+            if (style == FpsCounterConfig.STYLE_PULSE || style == FpsCounterConfig.STYLE_CONTOUR) {
+                showFrameTimeGraph = true
+                frameTimeState = "16.7ms"
+                showRam = false
+                showGpuLoad = style == FpsCounterConfig.STYLE_PULSE
+                showCpuLoad = showGpuLoad
+                val pattern = listOf(16f, 18f, 14f, 17f, 15f, 16f, 22f, 14f, 16f, 15f, 18f)
+                repeat(40) { frameTimeHistory.add(pattern[it % pattern.size]) }
+            }
         }
     }
     demo.FrameRatingContent()
@@ -80,7 +92,7 @@ private data class NeuralScaleMetric(
     val unit: String = ""
 )
 
-private class FrameRatingHud(private val counterScale: () -> Int) {
+private class FrameRatingHud {
     // State variables for Compose
     var fpsState by mutableStateOf("0")
     var rendererState by mutableStateOf("")
@@ -106,13 +118,13 @@ private class FrameRatingHud(private val counterScale: () -> Int) {
         repeat(DEFAULT_SAMPLE_COUNT) { add(TARGET_60_FPS_MS) }
     }
     var nextIndex = 0
-    // Последние 60 интервалов кадров; старые стили используют свой прежний буфер.
-    val gameHubFrameTimeHistory = GameHubFrameTimeHistory(GAMEHUB_SAMPLE_COUNT)
+    val frameTimeHistory = GameHubFrameTimeHistory(HISTORY_SAMPLE_COUNT)
 
     // Configuration states
     var isHorizontalLayout by mutableStateOf(false)
     var backgroundOpacity by mutableStateOf(153)
     var counterStyle by mutableIntStateOf(0)
+    var counterScale by mutableIntStateOf(100)
     var whiteFonts by mutableStateOf(false)
 
     // Module visibility states
@@ -135,6 +147,10 @@ private class FrameRatingHud(private val counterScale: () -> Int) {
     // Compose Content
     @Composable
     fun FrameRatingContent() {
+        if (counterStyle == FpsCounterConfig.STYLE_PULSE || counterStyle == FpsCounterConfig.STYLE_CONTOUR) {
+            FrameRatingPulseContour()
+            return
+        }
         val bgColor = ComposeColor(0xFF181818).copy(alpha = backgroundOpacity / 255f)
         val strokeColor = ComposeColor(1f, 1f, 1f, 0.2f)
 
@@ -569,6 +585,56 @@ private class FrameRatingHud(private val counterScale: () -> Int) {
     }
 
     @Composable
+    private fun FrameRatingPulseContour() {
+        val metrics = buildList {
+            fun metric(visible: Boolean, label: String, value: String, unit: String = "") {
+                if (visible && value.isNotBlank()) add(PulseContourMetric(label, value + unit))
+            }
+            fun temperature(visible: Boolean, label: String, value: String) {
+                metric(visible, label, value.replace("C", "°C"))
+            }
+            metric(showGpuLoad, "GPU", gpuLoadState)
+            metric(showCpuLoad, "CPU", cpuLoadState)
+            metric(showRam, "RAM", ramState)
+            metric(showGpu, "GPU", gpuState)
+            metric(showRenderer, "API", rendererState)
+            metric(showGpuFreq, "GPU", gpuFreqState, " MHz")
+            temperature(showGpuTemp, "GPU", gpuTempState)
+            temperature(showCpuTemp, "CPU", cpuTempState)
+            if (showCpuCores) {
+                repeat(maxOf(cpuCoreLoadStates.size, cpuCoreFreqStates.size)) { i ->
+                    val load = cpuCoreLoadStates.getOrNull(i) ?: -1f
+                    val freq = cpuCoreFreqStates.getOrNull(i) ?: 0
+                    val value = buildString {
+                        if (load >= 0f) append("${Math.round(load)}%")
+                        if (freq > 0) {
+                            if (isNotEmpty()) append(' ')
+                            append("$freq MHz")
+                        }
+                    }
+                    metric(true, "CPU$i", value)
+                }
+            }
+            metric(showBatteryLevel, "BAT", batteryPercentState, "%")
+            temperature(showBatteryTemp, "BAT", batteryTempState)
+            metric(showBatteryVoltage, "PWR", batteryVoltageState)
+            if (showNeuralScale) neuralScaleMetrics.forEach { metric(true, it.label, it.value, it.unit) }
+        }
+        PulseContourOverlay(
+            pulse = counterStyle == FpsCounterConfig.STYLE_PULSE,
+            fps = fpsState.takeIf { showFps },
+            frameTime = frameTimeState.takeIf { showFrameTimeGraph },
+            frameHistory = frameTimeHistory::snapshot,
+            metrics = metrics,
+            horizontal = isHorizontalLayout,
+            backgroundOpacity = backgroundOpacity,
+            whiteFonts = whiteFonts,
+            modifier = Modifier.widthIn(max = maxHudWidth())
+                .heightIn(max = (LocalConfiguration.current.screenHeightDp * 100f / counterScale).dp)
+        )
+    }
+
+    @Composable
     private fun FrameRatingGameHub() {
         val apiColor = ComposeColor(0xFFE65393)
         val gpuColor = ComposeColor(0xFF45CF68)
@@ -606,7 +672,7 @@ private class FrameRatingHud(private val counterScale: () -> Int) {
         }
         GameHubFpsOverlay(
             metrics = metrics,
-            frameTimeHistory = { gameHubFrameTimeHistory.snapshot() },
+            frameTimeHistory = frameTimeHistory::snapshot,
             horizontalLayout = isHorizontalLayout,
             showGraph = showFrameTimeGraph,
             backgroundOpacity = backgroundOpacity,
@@ -920,7 +986,7 @@ private class FrameRatingHud(private val counterScale: () -> Int) {
     @Composable
     private fun maxHudWidth(): androidx.compose.ui.unit.Dp {
         val screenWidthDp = LocalConfiguration.current.screenWidthDp
-        val scale = counterScale().coerceAtLeast(60) / 100f
+        val scale = counterScale.coerceAtLeast(60) / 100f
         return ((screenWidthDp - 8).coerceAtLeast(180) / scale)
             .coerceAtLeast(180f)
             .dp
@@ -1153,7 +1219,7 @@ class FrameRating @JvmOverloads constructor(
     private var batteryCurrent = -1.0f
     private var batteryReceiverRegistered = false
 
-    private val hud = FrameRatingHud { config.counterScale }
+    private val hud = FrameRatingHud()
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -1228,7 +1294,7 @@ class FrameRating @JvmOverloads constructor(
         hud.samples.clear()
         repeat(DEFAULT_SAMPLE_COUNT) { hud.samples.add(TARGET_60_FPS_MS) }
         hud.nextIndex = 0
-        hud.gameHubFrameTimeHistory.clear()
+        hud.frameTimeHistory.clear()
     }
 
     fun setRenderer(renderer: String?) {
@@ -1310,7 +1376,7 @@ class FrameRating @JvmOverloads constructor(
     }
 
     fun updateModuleVisibility() {
-        val wasGameHub = hud.counterStyle == FpsCounterConfig.STYLE_GAMEHUB
+        val hadFrameHistory = usesFrameHistory(hud.counterStyle)
         val graphWasVisible = hud.showFrameTimeGraph
         hud.showFps = config.isModuleVisible(FpsCounterConfig.Module.FPS)
         hud.showRenderer = config.isModuleVisible(FpsCounterConfig.Module.RENDERER)
@@ -1328,9 +1394,9 @@ class FrameRating @JvmOverloads constructor(
         hud.showBatteryLevel = config.isModuleVisible(FpsCounterConfig.Module.BATTERY_LEVEL)
         hud.showNeuralScale = config.isModuleVisible(FpsCounterConfig.Module.NEURALSCALE)
         hud.counterStyle = config.counterStyle
-        if (hud.counterStyle == FpsCounterConfig.STYLE_GAMEHUB &&
-            (!wasGameHub || graphWasVisible != hud.showFrameTimeGraph)) {
-            hud.gameHubFrameTimeHistory.clear()
+        if (usesFrameHistory(hud.counterStyle) &&
+            (!hadFrameHistory || graphWasVisible != hud.showFrameTimeGraph)) {
+            hud.frameTimeHistory.clear()
         }
         hud.whiteFonts = config.isWhiteFonts()
         updateBackgroundOpacity()
@@ -1343,6 +1409,7 @@ class FrameRating @JvmOverloads constructor(
 
     fun updateScaleAndTextSize() {
         val scale = config.counterScale
+        hud.counterScale = scale
         val scaleFactor = scale / 100.0f
         pivotX = 0f
         pivotY = 0f
@@ -1378,6 +1445,14 @@ class FrameRating @JvmOverloads constructor(
 
     /** Ширина контента для клампа/драга: ComposeView может быть шире наших зажатых границ. */
     private fun hudWidthPx(): Int = if (contentWidthPx > 0) contentWidthPx else width
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        // Показания датчиков и пара FPS при генерации кадров могут появиться уже после перетаскивания.
+        if (hud.counterStyle == FpsCounterConfig.STYLE_PULSE || hud.counterStyle == FpsCounterConfig.STYLE_CONTOUR) {
+            clampToParentBounds()
+        }
+    }
 
     private fun clampToParentBounds() {
         val parentView = parent as? View ?: return
@@ -1453,8 +1528,8 @@ class FrameRating @JvmOverloads constructor(
             val clamped = Math.max(0f, Math.min(MAX_FRAME_TIME_MS, frameTimeMs))
             hud.samples[hud.nextIndex] = clamped
             hud.nextIndex = (hud.nextIndex + 1) % hud.samples.size
-            if (hud.counterStyle == FpsCounterConfig.STYLE_GAMEHUB) {
-                hud.gameHubFrameTimeHistory.add(frameTimeMs)
+            if (usesFrameHistory(hud.counterStyle)) {
+                hud.frameTimeHistory.add(frameTimeMs)
             }
         }
         lastFrameTimestampNs = frameTimestampNs

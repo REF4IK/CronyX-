@@ -871,7 +871,8 @@ private fun FpsStylePicker(selected: Int, onSelect: (Int) -> Unit) {
                             .then(if (checked) Modifier.border(2.dp, blue, GameCardShape) else Modifier)
                     ) {
                         Box(Modifier.fillMaxSize().padding(6.dp).clearAndSetSemantics {}
-                            .fitFpsPreview()) {
+                            .fitFpsPreview(fitGraph = style == FpsCounterConfig.Style.PULSE ||
+                                style == FpsCounterConfig.Style.CONTOUR)) {
                             FpsStylePreview(style.id)
                         }
                         if (checked) {
@@ -890,12 +891,14 @@ private fun FpsStylePicker(selected: Int, onSelect: (Int) -> Unit) {
     }
 }
 
-// Measure the HUD at its natural size. Crop long rows on the right before text gets too small.
-private fun Modifier.fitFpsPreview() = layout { measurable, constraints ->
+// Preserve the whole graph; long text-only previews may crop at the right edge.
+private fun Modifier.fitFpsPreview(fitGraph: Boolean) = layout { measurable, constraints ->
     val hud = measurable.measure(Constraints())
     val width = constraints.maxWidth
     val height = constraints.maxHeight
-    val scale = minOf(1f, height.toFloat() / hud.height, (width.toFloat() / hud.width).coerceAtLeast(0.72f))
+    val widthScale = width.toFloat() / hud.width.coerceAtLeast(1)
+    val scale = minOf(1f, height.toFloat() / hud.height.coerceAtLeast(1),
+        if (fitGraph) widthScale else widthScale.coerceAtLeast(0.72f))
     layout(width, height) {
         val x = ((width - hud.width * scale) / 2).roundToInt().coerceAtLeast(0)
         val y = ((height - hud.height * scale) / 2).roundToInt()
