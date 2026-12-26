@@ -53,9 +53,17 @@ public class WinHandler {
     private final DatagramPacket sendPacket = new DatagramPacket(sendData.array(), 64);
     private final DatagramPacket receivePacket = new DatagramPacket(receiveData.array(), 64);
     private final ArrayDeque<Runnable> actions = new ArrayDeque<>();
-    private boolean initReceived = false;
+    private volatile boolean initReceived = false;
     private volatile boolean running = false;
-    private OnGetProcessInfoListener onGetProcessInfoListener;
+    private volatile OnGetProcessInfoListener onGetProcessInfoListener;
+    private volatile OnGetProcessInfoListener reportObserver;
+
+    public void setReportObserver(OnGetProcessInfoListener observer) { reportObserver = observer; }
+
+    public void sampleProcesses() {
+        // Piggyback on the task manager's requests when it is open.
+        if (running && initReceived && reportObserver != null && onGetProcessInfoListener == null) listProcesses();
+    }
     private volatile ExternalController currentController;
     private final InputManager inputManager;
     private volatile boolean controllerTrackingStopped;
@@ -499,7 +507,8 @@ public class WinHandler {
             }
 
             case RequestCodes.GET_PROCESS: {
-                if (onGetProcessInfoListener == null) return;
+                OnGetProcessInfoListener listener = onGetProcessInfoListener, observer = reportObserver;
+                if (listener == null && observer == null) return;
                 receiveData.position(receiveData.position() + 4);
                 int numProcesses = receiveData.getShort();
                 int index = receiveData.getShort();
@@ -512,7 +521,9 @@ public class WinHandler {
                 receiveData.get(bytes);
                 String name = StringUtils.fromANSIString(bytes);
 
-                onGetProcessInfoListener.onGetProcessInfo(index, numProcesses, new ProcessInfo(pid, name, memoryUsage, affinityMask, wow64Process));
+                ProcessInfo info = new ProcessInfo(pid, name, memoryUsage, affinityMask, wow64Process);
+                if (observer != null) observer.onGetProcessInfo(index, numProcesses, info);
+                if (listener != null) listener.onGetProcessInfo(index, numProcesses, info);
                 break;
             }
             case RequestCodes.GET_GAMEPAD: {

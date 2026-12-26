@@ -54,7 +54,15 @@ final class LaunchReportExitReasons {
                     String trace = trace(record);
                     info.addProperty("trace", trace.startsWith("[") ? trace.trim() : "exit-trace.txt");
                     store.systemExit(info, trace);
-                    store.appLog(LaunchReportLogcat.capture(pid, started, record.getTimestamp()));
+                    long since = snapshot.has("logcatThrough") ? snapshot.get("logcatThrough").getAsLong() + 1 : started;
+                    long until = record.getTimestamp();
+                    for (int page = 0; page < 4 && since <= until; page++) {
+                        LaunchReportLogcat.Result result = LaunchReportLogcat.capture(pid, since, until);
+                        store.commitLogcat(result, until, page > 0);
+                        if (result.through < since) break;
+                        since = result.through + 1;
+                    }
+                    store.checkpoint();
                     return;
                 }
             } catch (SecurityException | IllegalArgumentException e) {

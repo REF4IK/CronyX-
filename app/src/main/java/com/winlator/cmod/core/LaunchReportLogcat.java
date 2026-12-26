@@ -22,52 +22,74 @@ final class LaunchReportLogcat {
         return timeouts.schedule(() -> { try { input.close(); } catch (Exception ignored) { } }, 2, TimeUnit.SECONDS);
     }
 
-    static String capture(int pid, long since, long until) {
-        if (pid <= 0) return "[app logcat unavailable: unknown PID]\n";
+    static final class Result {
+        final String text, failure;
+        final long through;
+        Result(String text, long through, String failure) {
+            this.text = text; this.through = through; this.failure = failure;
+        }
+    }
+
+    static Result capture(int pid, long since, long until) {
+        if (pid <= 0) return new Result("", since - 1, "unknown PID");
         java.lang.Process process = null;
         ScheduledFuture<?> timeout = null;
+        java.util.concurrent.atomic.AtomicBoolean timedOut = new java.util.concurrent.atomic.AtomicBoolean();
         try {
-            process = new ProcessBuilder("logcat", "-d", "-b", "main,system,crash", "-t", "2000",
+            String start = String.format(java.util.Locale.ROOT, "%d.%03d", since / 1000, since % 1000);
+            process = new ProcessBuilder("logcat", "-d", "-b", "main,system,crash", "-T", start,
                     "-v", "epoch", "--pid=" + pid).redirectErrorStream(true).start();
             java.lang.Process running = process;
-            timeout = timeouts.schedule(running::destroy, 2, TimeUnit.SECONDS);
+            timeout = timeouts.schedule(() -> { timedOut.set(true); running.destroyForcibly(); }, 4, TimeUnit.SECONDS);
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            boolean capped;
+            int limit = 2 * 1024 * 1024;
             try (InputStream input = process.getInputStream()) {
                 byte[] block = new byte[8192];
                 int count;
-                while (bytes.size() < 512 * 1024 && (count = input.read(block, 0, Math.min(block.length, 512 * 1024 - bytes.size()))) != -1)
+                while (bytes.size() <= limit && (count = input.read(block, 0, Math.min(block.length, limit + 1 - bytes.size()))) != -1)
                     bytes.write(block, 0, count);
-                capped = bytes.size() == 512 * 1024;
             }
-            return formatSnapshot(bytes.toString(StandardCharsets.UTF_8.name()), pid, since, until, capped, process.isAlive());
+            boolean capped = bytes.size() > limit;
+            if (!capped && (!process.waitFor(1, TimeUnit.SECONDS) || timedOut.get())) return new Result("", since - 1, "timeout");
+            if (!capped && process.exitValue() != 0) return new Result("", since - 1, "exit=" + process.exitValue());
+            return parse(bytes.toString(StandardCharsets.UTF_8.name()), pid, since, until, capped);
         } catch (Exception e) {
-            return "[app logcat unavailable: " + e.getClass().getSimpleName() + "]\n";
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            return new Result("", since - 1, timedOut.get() ? "timeout" : e.getClass().getSimpleName());
         } finally {
             if (timeout != null) timeout.cancel(false);
             if (process != null) process.destroy();
         }
     }
 
-    static String formatSnapshot(String raw, int pid, long since, long until, boolean capped, boolean stopped) {
-        StringBuilder out = new StringBuilder("[app logcat snapshot; pid=" + pid + "; up to 2000 recent lines]\n");
+    static long epochMillis(String epoch) {
+        int dot = epoch.indexOf('.');
+        long result = Long.parseLong(epoch.substring(0, dot)) * 1000;
+        for (int i = dot + 1, scale = 100; i < epoch.length() && scale > 0; i++, scale /= 10)
+            result += (epoch.charAt(i) - '0') * scale;
+        return result;
+    }
+
+    static Result parse(String raw, int pid, long since, long until, boolean capped) {
+        StringBuilder out = new StringBuilder();
         String[] lines = raw.split("\n", -1);
-        int matched = 0;
+        long last = since;
+        int boundary = 0;
         // Ignore a potentially incomplete final line when the byte limit was reached.
         for (int i = 0; i < lines.length - (capped ? 1 : 0); i++) {
             String line = lines[i];
             java.util.regex.Matcher header = EPOCH.matcher(line);
             if (!header.find()) continue;
             try {
-                long timestamp = Math.round(Double.parseDouble(header.group(1)) * 1000);
-                if (Integer.parseInt(header.group(2)) == pid && timestamp >= since && timestamp <= until) {
-                    out.append(line).append('\n'); matched++;
-                }
+                long timestamp = epochMillis(header.group(1));
+                if (Integer.parseInt(header.group(2)) != pid || timestamp < since) continue;
+                if (timestamp > until) { capped = false; break; }
+                if (timestamp > last) { last = timestamp; boundary = out.length(); }
+                out.append(line).append('\n');
             } catch (NumberFormatException ignored) { }
         }
-        if (matched == 0) out.append("[no retained app lines for this time interval]\n");
-        if (capped) out.append("[app snapshot byte limit reached]\n");
-        if (stopped) out.append("[app snapshot stopped at timeout or output limit]\n");
-        return out.toString();
+        // Retry the entire boundary millisecond: several log entries may have the same timestamp.
+        if (capped) return new Result(out.substring(0, boundary), last - 1, "byte limit");
+        return new Result(out.toString(), until, null);
     }
 }

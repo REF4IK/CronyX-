@@ -796,6 +796,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         // Initialize the WinHandler after context is set up
 
         winHandler = new WinHandler(this);
+        if (launchReport != null) launchReport.observe(winHandler);
 
         gameRumbleSession = new GameRumbleSession(this);
         syncGameRumblePause();
@@ -1095,6 +1096,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             containerManager.activateContainer(container);
 
             if (!ContainerSessionGate.start(container.id)) {
+                if (launchReport != null) launchReport.stage("launch_rejected", "Container busy");
                 Toast.makeText(this, R.string.steam_cloud_container_busy, Toast.LENGTH_LONG).show();
                 finish();
                 return;
@@ -1547,12 +1549,34 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         // Add the OnWindowModificationListener for dynamic workarounds
 
         xServer.windowManager.addOnWindowModificationListener(new WindowManager.OnWindowModificationListener() {
+            private int reportWindowId = -1;
+            private boolean gameReported;
+
+            private void reportWindow(String action, Window window) {
+                if (launchReport == null || waylandMode) return;
+                int pid = 0;
+                try { pid = window.getProcessId(); }
+                catch (IndexOutOfBoundsException ignored) { /* An incomplete _NET_WM_PID is not fatal. */ }
+                launchReport.window("X11 " + action + " id=" + window.id + " pid=" + pid
+                        + " size=" + window.getWidth() + "x" + window.getHeight() + " class=" + window.getClassName());
+            }
 
             @Override
 
             public void onUpdateWindowContent(Window window) {
 
                 boolean gameWindow = !appWindowStarted && isGameWindow.test(window);
+                if (launchReport != null && !waylandMode) {
+                    if (reportWindowId == -1 && window != xServer.windowManager.rootWindow && !window.isDesktopWindow()
+                            && (window.isApplicationWindow() || gameWindow)
+                            && LaunchReportManager.isGameClass(window.getClassName())) {
+                        reportWindowId = window.id;
+                        reportWindow("first_content", window);
+                        if (!gameReported) launchReport.stage("game_window_observed", window.getClassName());
+                        gameReported = true;
+                    }
+                    if (reportWindowId != -1 && isSameOrDescendant(window, reportWindowId)) launchReport.frame();
+                }
 
                 // Like Ludashi, unlock XServer on the first app content, even the hidden shell.
                 if (!winStarted[0] && (window.isApplicationWindow() || gameWindow)) {
@@ -1561,7 +1585,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 }
 
                 if (gameWindow) {
-                    if (launchReport != null) launchReport.stage("game_window_observed");
                     appWindowStarted = true;
                     updateFpsCounterVisibility();
                 }
@@ -1593,6 +1616,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             @Override
 
             public void onMapWindow(Window window) {
+                reportWindow("map", window);
 
                 // Log the class name of the mapped window
 
@@ -1637,6 +1661,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             @Override
 
             public void onUnmapWindow(Window window) {
+                reportWindow("unmap", window);
+                if (window.id == reportWindowId) reportWindowId = -1;
 
                 changeFrameRatingVisibility(window, null);
 
@@ -1946,6 +1972,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     @Override
 
     public void onResume() {
+        if (launchReport != null) launchReport.event("activity_resumed");
 
         super.onResume();
 
@@ -1997,6 +2024,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     @Override
 
     public void onPause() {
+        if (launchReport != null) launchReport.event("activity_paused");
 
         super.onPause();
 
@@ -2151,6 +2179,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             try {
                 saveRuntimeSettingsToShortcut();
 
+                if (launchReport != null) launchReport.shutdown("Request SIGTERM for Wine processes");
                 ProcessHelper.terminateAllWineProcesses();
 
                 long start = System.currentTimeMillis();
@@ -2160,6 +2189,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                     try { Thread.sleep(50); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); break; }
                 }
 
+                if (launchReport != null) launchReport.shutdown("Request SIGKILL for remaining Wine processes");
                 ProcessHelper.killAllWineProcesses();
 
                 long stopDeadline = System.currentTimeMillis() + 2000;
@@ -2193,7 +2223,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 if (winHandler != null) winHandler.stop();
 
                 if (wineRequestHandler != null) wineRequestHandler.stop();
+                if (launchReport != null) launchReport.shutdown("Environment stopped");
             } catch (Exception e) {
+                if (launchReport != null) launchReport.shutdown("Cleanup failure: " + e.getClass().getSimpleName());
                 Log.w("XServerDisplayActivity", "exit cleanup failed", e);
             } finally {
                 if (ownsContainerSession && container != null) {
@@ -4400,6 +4432,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         return debugMode;
     }
 
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (launchReport != null) launchReport.event("android_trim_memory level=" + level);
+    }
+
     private void updateLaunchReportConfiguration(String screenSize) {
         if (launchReport == null) return;
         try {
@@ -4424,6 +4461,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             }
             fields.put("graphics.ddraw", ddrawrapper);
             fields.put("audio.driver", audioDriver);
+            if (container != null) {
+                fields.put("wine.components", getWinComponentsForCurrentShortcut());
+                fields.put("container.emulator", container.getEmulator());
+                fields.put("container.startup", String.valueOf(container.getStartupSelection()));
+                fields.put("requested.backend", shortcut == null ? container.getDisplayBackend() : shortcut.getExtra(Container.EXTRA_DISPLAY_BACKEND, container.getDisplayBackend()));
+            }
             fields.put("wine.debugEnabled", String.valueOf(debugMode || preferences.getBoolean("enable_wine_debug", false)));
             fields.put("box64.debugEnabled", String.valueOf(debugMode || preferences.getBoolean("enable_box86_64_logs", false)));
             fields.put("requested.spatialUpscaler", String.valueOf(spatialUpscalerMode));
@@ -5063,6 +5106,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
     private void initX11Backend() {
+        if (xServerView != null) reportX11Renderer();
         lastRustFpsLimit = -1;
         applySpatialUpscalerMode();
         if (container != null && Container.X11_SERVER_RUST.equals(container.getX11Server())
@@ -5073,6 +5117,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     private void fallbackBeforeWaylandGuest(String reason) {
         if (!waylandMode) return;
+        if (launchReport != null) launchReport.event("Wayland -> X11: " + reason);
         Log.e("XServerDisplayActivity", "wayland: falling back to X11 before guest launch: " + reason);
         endWaylandSession();
         waylandMode = false;
@@ -5087,6 +5132,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private void fallbackToX11AfterWaylandFailure() {
         if (!waylandMode || waylandFallbackAttempted) return;
         waylandFallbackAttempted = true;
+        if (launchReport != null) launchReport.event("Wayland -> X11: first frame timeout");
         Log.e("XServerDisplayActivity", "wayland: runtime startup failed; relaunching on X11");
         new Thread(() -> {
             if (bionicLauncher != null) bionicLauncher.setTerminationCallback(null);
@@ -5106,6 +5152,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 setupXEnvironment();
             } catch (Exception e) {
                 Log.e("XServerDisplayActivity", "wayland: X11 fallback relaunch failed", e);
+                if (launchReport != null) launchReport.event("X11 fallback failed: " + e.getClass().getSimpleName());
                 runOnUiThread(this::exit);
             }
         }, "WaylandX11Fallback").start();
@@ -5117,6 +5164,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         boolean wanted = Container.DISPLAY_BACKEND_WAYLAND.equals(backend) && !isGenerateWineprefix();
         if (wanted && !(WineWaylandSupport.isAdrenoDevice(this) && WineWaylandSupport.isWaylandCapable(wineInfo))) {
             Log.w("XServerDisplayActivity", "wayland: unsupported GPU or Wine layer; launching on X11");
+            if (launchReport != null) launchReport.event("Wayland -> X11: unsupported GPU or Wine layer");
             runOnUiThread(() -> Toast.makeText(this, R.string.wayland_unavailable_fallback, Toast.LENGTH_LONG).show());
             wanted = false;
         }
@@ -5186,6 +5234,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
                 @Override
                 public void onGameSurface(boolean present, String gpuName) {
+                    if (launchReport != null) launchReport.window("Wayland surface=" + present + " gpu=" + gpuName);
                     if (present && !waylandGameSurfacePresent && launchReport != null)
                         launchReport.stage("game_window_observed", "Wayland");
                     waylandGameSurfacePresent = present;
@@ -5197,6 +5246,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
                 @Override
                 public void onGameFrame() {
+                    if (launchReport != null && waylandMode && waylandGameSurfacePresent) launchReport.frame();
                     final FrameRating rating = frameRating;
                     if (rating != null) rating.post(() -> {
                         if (waylandMode && waylandGameSurfacePresent && frameRating == rating) rating.update();
@@ -5213,6 +5263,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                     fallbackToX11AfterWaylandFailure();
                 }
             }, xServer, winHandler);
+            if (launchReport != null) launchReport.renderer("Wayland", WaylandCompositor::nativeLaunchPresents);
             waylandSession.attach(rootView, rootView.indexOfChild(xServerView) + 1, cfg, false);
             syncNeuralScaleFpsHandoff();
             if (touchpadView != null) {
@@ -5309,6 +5360,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         }
     }
 
+    private void reportX11Renderer() {
+        if (launchReport == null) return;
+        if (xServerView.getRenderer() instanceof VulkanRenderer)
+            launchReport.renderer("X11 Vulkan", VulkanRenderer::nativeLaunchPresents);
+        else launchReport.renderer("X11", null);
+    }
+
     private void setupUI() {
 
         FrameLayout rootView = findViewById(R.id.FLXServerDisplay);
@@ -5319,6 +5377,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         xServerView = new XServerView(this, xServer);
         xServerView.initRenderer(displayRenderer);
+        if (!waylandMode) reportX11Renderer();
 
         final com.winlator.cmod.renderer.HostRenderer renderer = xServerView.getRenderer();
         applySpatialUpscalerMode();

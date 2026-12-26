@@ -9,6 +9,7 @@ import java.util.regex.Pattern;
 /** Facts from a component's own diagnostic output, kept separately from requested settings. */
 final class LaunchReportObservations {
     private static final Pattern ANSI = Pattern.compile("\u001b\\[[0-?]*[ -/]*[@-~]");
+    private static final Pattern GAME = Pattern.compile("^Game:\\s*(.{1,160}\\.exe)$", Pattern.CASE_INSENSITIVE);
     private static final Pattern DXVK_VERSION = Pattern.compile("^(?:\\[DXVK\\]\\s*)?DXVK:\\s*(v?[0-9][^\\r\\n]{0,120})$");
     private static final Pattern DEVICE = Pattern.compile("^(?:Device(?: name)?|GPU(?: name)?)\\s*:\\s*(.{1,160})$", Pattern.CASE_INSENSITIVE);
     private static final Pattern DRIVER = Pattern.compile("^Driver(?: name| version|Version)?\\s*:\\s*(.{1,160})$", Pattern.CASE_INSENSITIVE);
@@ -19,10 +20,12 @@ final class LaunchReportObservations {
     static void record(JsonObject data, LaunchReportLogRouter.Source source, long stream, long elapsed, String line) {
         if (!data.has("observed")) data.add("observed", new JsonArray());
         if (data.getAsJsonArray("observed").size() >= 48) return;
+        if (source == LaunchReportLogRouter.Source.WINE || source == LaunchReportLogRouter.Source.PROCESS) return;
         String text = ANSI.matcher(line).replaceAll("").trim();
         if (source == LaunchReportLogRouter.Source.DXVK) {
             text = text.replaceFirst("^(?:trace|debug|info|warn|err):\\s*", "");
             match(data, source, stream, elapsed, line, text, DXVK_VERSION, "version");
+            match(data, source, stream, elapsed, line, text, GAME, "executable");
             match(data, source, stream, elapsed, line, text, DEVICE, "gpu");
             match(data, source, stream, elapsed, line, text, DRIVER, "driver");
         } else if (source == LaunchReportLogRouter.Source.VKD3D) {

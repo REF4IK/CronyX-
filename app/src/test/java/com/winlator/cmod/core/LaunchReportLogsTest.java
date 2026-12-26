@@ -23,6 +23,7 @@ public class LaunchReportLogsTest {
     }
 
     private String text(ZipFile zip, String name) throws Exception {
+        name = LaunchReportLogRouter.Folder.archivePath(name);
         assertNotNull("Missing " + name, zip.getEntry(name));
         try (java.io.InputStream input = zip.getInputStream(zip.getEntry(name))) {
             return new String(input.readAllBytes(), StandardCharsets.UTF_8);
@@ -111,7 +112,8 @@ public class LaunchReportLogsTest {
         // The value was unknown when captured. Export must scrub it again in ALL split files.
         redactor.register("STEAM_TOKEN", "unlabelled-late-secret");
         try (ZipFile zip = new ZipFile(store.export(temp.newFolder()))) {
-            assertEquals(2 + sources.length, zip.size());
+            assertEquals(3 + sources.length, zip.size());
+            assertNotNull(zip.getEntry("DIAGNOSIS.txt"));
             for (int i = 0; i < sources.length; i++) {
                 String log = text(zip, sources[i].fileName());
                 assertTrue(log.contains("UNIQUE_" + i));
@@ -125,7 +127,7 @@ public class LaunchReportLogsTest {
         assertEquals(3, reopened.snapshot().get("schemaVersion").getAsInt());
         assertEquals(sources.length, reopened.snapshot().getAsJsonArray("logFiles").size());
         try (ZipFile zip = new ZipFile(reopened.export(temp.newFolder()))) {
-            assertTrue(text(zip, "report.txt").contains("wine.log\ndxvk.log\nbox64.log"));
+            assertTrue(text(zip, "report.txt").contains("Runtime/wine.log\nGraphics/dxvk.log\nRuntime/box64.log"));
             assertTrue(text(zip, "box64.log").contains("[REDACTED]"));
             assertFalse(text(zip, "box64.log").contains("hidden-secret"));
         }
@@ -142,15 +144,18 @@ public class LaunchReportLogsTest {
         store.finish("closed");
         try (ZipFile zip = new ZipFile(store.export(temp.newFolder()))) {
             assertTrue(text(zip, "dxvk.log").contains("DXVK startup sentinel"));
-            assertNull(zip.getEntry("dxvk-previous.log"));
-            for (String name : new String[]{"wine.log", "wine-previous.log", "box64.log", "box64-previous.log"}) {
+            assertNull(zip.getEntry("Graphics/dxvk-previous.log"));
+            assertNull(zip.getEntry("Runtime/wine-previous.log"));
+            assertTrue(zip.getEntry("Runtime/wine.log").getSize() > 3L * LaunchReportStore.LOG_BYTES);
+            assertTrue(text(zip, "wine.log").contains("dispatch_exception 0x"));
+            for (String name : new String[]{"Runtime/box64.log", "Runtime/box64-previous.log"}) {
                 assertNotNull(zip.getEntry(name));
                 assertTrue(name, zip.getEntry(name).getSize() <= LaunchReportStore.LOG_BYTES);
             }
             assertTrue(text(zip, "wine.log").contains("LAST WINE FAILURE"));
             assertTrue(text(zip, "box64.log").contains("LAST BOX FAILURE"));
             assertTrue(text(zip, "report.json").contains("\"logRotated\": true"));
-            assertNull(zip.getEntry("process.log"));
+            assertNull(zip.getEntry("Logs/process.log"));
         }
     }
 
@@ -190,8 +195,42 @@ public class LaunchReportLogsTest {
         assertEquals("combined", legacy.snapshot().get("logLayout").getAsString());
         try (ZipFile zip = new ZipFile(legacy.export(temp.newFolder()))) {
             assertTrue(text(zip, "process.log").contains("Legacy combined output"));
-            assertNull(zip.getEntry("dxvk.log"));
+            assertNull(zip.getEntry("Graphics/dxvk.log"));
             assertTrue(text(zip, "report.txt").contains("older report contains combined process output"));
+        }
+    }
+
+    @Test public void flatSessionExportsIntoFoldersWithCompleteManifestAndNoDuplicateEntries() throws Exception {
+        File root = temp.newFolder();
+        LaunchReportStore store = create(root, new LaunchReportStore.Redactor());
+        File dir = new File(root, store.snapshot().get("id").getAsString());
+        String[] expected = {"System/device.txt", "Runtime/wine.log", "Runtime/configuration.txt", "Runtime/fex.log",
+                "Graphics/graphics.txt", "Graphics/dxvk.log", "Graphics/display.log", "Graphics/mesa-previous.log",
+                "Performance/performance.log", "Performance/performance-start.csv", "Performance/frametime.csv",
+                "Logs/process.log", "Logs/app.log", "Events/processes.log", "Events/windows.log", "Events/timeline.log",
+                "Events/modules.log", "Events/shutdown.log", "Diagnostics/errors.log", "Diagnostics/capture.log",
+                "Diagnostics/crash.txt", "Diagnostics/exit-trace.txt"};
+        for (String path : expected) {
+            String name = path.substring(path.indexOf('/') + 1);
+            Files.writeString(new File(dir, name).toPath(), name + " token=hidden-value\n");
+        }
+        LaunchReportStore old = LaunchReportStore.latest(root, new LaunchReportStore.Redactor());
+        try (ZipFile zip = new ZipFile(old.export(temp.newFolder()))) {
+            assertEquals(expected.length + 3, zip.size());
+            JsonObject manifest = com.google.gson.JsonParser.parseString(text(zip, "report.json")).getAsJsonObject();
+            java.util.Set<String> paths = new java.util.HashSet<>();
+            for (String key : new String[]{"logFiles", "attachments"})
+                manifest.getAsJsonArray(key).forEach(item -> assertTrue(paths.add(item.getAsString())));
+            assertEquals(java.util.Set.of(expected), paths);
+            for (String path : expected) {
+                String name = path.substring(path.indexOf('/') + 1);
+                assertNull(zip.getEntry(name));
+                assertNotNull(path, zip.getEntry(path));
+                assertTrue(old.files().contains(name));
+                assertFalse(text(zip, name).contains("hidden-value"));
+            }
+            assertTrue(old.fragment("dxvk.log", true).text.contains("dxvk.log"));
+            assertTrue(text(zip, "report.txt").contains("Diagnostics/exit-trace.txt"));
         }
     }
 }

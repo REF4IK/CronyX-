@@ -6,32 +6,40 @@ import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.winlator.cmod.R
 import com.winlator.cmod.core.LaunchReportManager
+import com.winlator.cmod.ui.components.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
@@ -49,6 +57,7 @@ fun LaunchReportDialog(onDismiss: () -> Unit, containerId: Int = -1, gameKey: St
     var history by remember { mutableStateOf<List<LaunchReportManager.Summary>>(emptyList()) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var viewerId by remember { mutableStateOf<String?>(null) }
+    var initialFile by remember { mutableStateOf("report.txt") }
     var refresh by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
@@ -122,78 +131,242 @@ fun LaunchReportDialog(onDismiss: () -> Unit, containerId: Int = -1, gameKey: St
         finally { loading = false }
     }
 
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        icon = { Icon(Icons.Filled.BugReport, contentDescription = null) },
-        title = { Text(stringResource(R.string.launch_report_title)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val report = summary
-                when {
-                    loading -> CircularProgressIndicator()
-                    failed -> Text(stringResource(R.string.launch_report_error))
-                    report == null -> Text(stringResource(R.string.launch_report_empty))
-                    else -> {
-                        ReportPicker(
-                            label = stringResource(R.string.launch_report_history),
-                            value = report.title + " · " + DateFormat.getDateTimeInstance().format(Date(report.startedAt)),
-                            entries = history.map { it.id to (it.title + " · " + DateFormat.getDateTimeInstance().format(Date(it.startedAt))) },
-                            enabled = !busy,
-                            onSelect = { id -> selectedId = id; summary = history.firstOrNull { it.id == id } }
-                        )
-                        val state = when (report.status) {
-                            "recording" -> R.string.launch_report_recording
-                            "crashed" -> R.string.launch_report_crashed
-                            "interrupted" -> if (report.androidReason.isNotEmpty() && report.androidReason != "UNKNOWN")
-                                R.string.launch_report_system_ended else R.string.launch_report_interrupted
-                            else -> if (report.windowObserved) R.string.launch_report_closed else R.string.launch_report_closed_early
-                        }
-                        Text(stringResource(state))
-                        Text(stringResource(R.string.launch_report_last_stage, stringResource(reportStageLabel(report.lastStage))))
-                        if (report.androidReason.isNotEmpty()) Text(stringResource(
-                            R.string.launch_report_android_exit, stringResource(androidExitLabel(report.androidReason)), report.androidStatus ?: 0
-                        ))
-                        report.launcherExitCode?.let { Text(stringResource(R.string.launch_report_process_exit, it)) }
-                        if (report.observed.isNotEmpty()) {
-                            Text(stringResource(R.string.launch_report_observed))
-                            Text(report.observed)
-                        }
-                        OutlinedButton(onClick = { viewerId = report.id }, enabled = !busy) {
-                            Text(stringResource(R.string.launch_report_view_files))
-                        }
-                        Text(stringResource(R.string.launch_report_contents))
-                        Text(stringResource(R.string.launch_report_debug_hint))
-                        if (report.droppedLines > 0) Text(stringResource(R.string.launch_report_dropped, report.droppedLines))
+    val report = summary
+    var pickSession by remember { mutableStateOf(false) }
+    fun sessionLabel(item: LaunchReportManager.Summary) = listOf(item.title,
+        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date(item.startedAt)))
+        .filter { it.isNotBlank() }.joinToString(" · ")
+    Dialog(onDismissRequest = { if (!busy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        GlassSurface(Modifier.padding(12.dp).widthIn(max = 680.dp).fillMaxWidth().heightIn(max = 820.dp).fillMaxHeight(0.94f)) {
+            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f).clip(GlassFieldShape).clickable(enabled = report != null && !busy) {
+                    pickSession = true
+                }.padding(horizontal = 5.dp, vertical = 3.dp)) {
+                    Text(stringResource(R.string.launch_report_menu), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    if (report != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(sessionLabel(report), Modifier.weight(1f, fill = false), color = glassValueColor(),
+                            style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Filled.ExpandMore, stringResource(R.string.launch_report_history), Modifier.size(20.dp), tint = glassAccent())
                     }
                 }
-                TextButton(onClick = { refresh++ }, enabled = !busy && !loading) { Text(stringResource(R.string.launch_report_refresh)) }
-                if (busy) CircularProgressIndicator()
+                GlassRoundIconButton(Icons.Filled.Refresh, stringResource(R.string.launch_report_refresh), enabled = !busy && !loading) { refresh++ }
+                GlassRoundIconButton(Icons.Filled.Close, stringResource(R.string.close), enabled = !busy, tint = glassValueColor(), onClick = onDismiss)
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { export(true) }, enabled = summary != null && !busy) {
-                Text(stringResource(R.string.launch_report_share))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = { if (summary == null) onDismiss() else export(false) }, enabled = !busy) {
-                Text(stringResource(if (summary == null) R.string.close else R.string.launch_report_save))
+            if (busy || loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = glassAccent())
+            if (failed || report == null) {
+                Box(Modifier.fillMaxWidth().weight(1f).padding(24.dp), contentAlignment = Alignment.Center) {
+                    if (!loading) Text(stringResource(if (failed) R.string.launch_report_error else R.string.launch_report_empty), color = glassValueColor())
+                }
+            } else key(report.id) {
+                var tab by rememberSaveable { mutableIntStateOf(0) }
+                val tabs = listOf(R.string.launch_report_overview, R.string.launch_report_files, R.string.launch_report_graphs)
+                val open: (String) -> Unit = { if (!busy) { initialFile = it; viewerId = report.id } }
+                Row(Modifier.padding(horizontal = 14.dp).clip(CircleShape).background(glassBadgeFill()).padding(4.dp)) {
+                    tabs.forEachIndexed { index, label ->
+                        val active = tab == index
+                        Box(Modifier.weight(1f).heightIn(min = 40.dp).clip(CircleShape)
+                            .background(if (active) glassAccent() else Color.Transparent)
+                            .selectable(active, role = Role.Tab) { tab = index }, contentAlignment = Alignment.Center) {
+                            Text(stringResource(label), style = MaterialTheme.typography.labelLarge,
+                                color = if (active) Color.White else glassValueColor(), fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                key(tab) {
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        when (tab) {
+                            0 -> ReportOverview(report, history, open)
+                            1 -> ReportFolders(report.files, open = open)
+                            else -> if ("performance.log" in report.files) ReportCharts(report)
+                                else Text(stringResource(R.string.launch_report_no_samples), color = glassDescColor())
+                        }
+                    }
+                }
+                GlassDivider(insetStart = 0.dp)
+                Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val padding = PaddingValues(horizontal = 6.dp, vertical = 13.dp)
+                    GlassPill({ export(true) }, Modifier.weight(1f), !busy, padding) {
+                        Icon(Icons.Filled.Share, null, Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.launch_report_share), style = MaterialTheme.typography.labelLarge)
+                    }
+                    GlassSolidPill({ export(false) }, Modifier.weight(1.15f), !busy, padding) {
+                        Icon(Icons.Filled.Download, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.launch_report_save), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
-    )
-    viewerId?.let { id -> LaunchReportViewer(id = id, onDismiss = { viewerId = null; refresh++ }) }
+    }
+    if (pickSession && report != null) GlassChoiceDialog(stringResource(R.string.launch_report_history),
+        history.map { it.id to sessionLabel(it) }, report.id, { pickSession = false }) { id ->
+        selectedId = id
+        summary = history.firstOrNull { it.id == id }
+        pickSession = false
+    }
+    viewerId?.let { id -> LaunchReportViewer(id = id, initialFile = initialFile, onDismiss = { viewerId = null; refresh++ }) }
 }
 
 @Composable
-internal fun ReportPicker(label: String, value: String, entries: List<Pair<String, String>>, enabled: Boolean = true, onSelect: (String) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(onClick = { expanded = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-            Text("$label: $value", maxLines = 2)
+private fun ReportOverview(report: LaunchReportManager.Summary, history: List<LaunchReportManager.Summary>, open: (String) -> Unit) {
+    val context = LocalContext.current
+    val state = when (report.status) {
+        "recording" -> R.string.launch_report_recording
+        "crashed" -> R.string.launch_report_crashed
+        "interrupted" -> if (report.androidReason.isNotEmpty() && report.androidReason != "UNKNOWN")
+            R.string.launch_report_system_ended else R.string.launch_report_interrupted
+        else -> if (report.windowObserved) R.string.launch_report_closed else R.string.launch_report_closed_early
+    }
+    val warning = if (glassIsDark()) Color(0xFFFFC56B) else Color(0xFF805300)
+    val error = MaterialTheme.colorScheme.error
+    ReportCard {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val tint = when (report.status) {
+                    "crashed" -> error
+                    "interrupted" -> warning
+                    "closed" -> if (report.windowObserved) { if (glassIsDark()) Color(0xFF70DDB4) else Color(0xFF147355) } else warning
+                    else -> glassAccent()
+                }
+                Box(Modifier.size(9.dp).background(tint, CircleShape))
+                Text(stringResource(state), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                if (report.durationMs >= 0) Text(stringResource(R.string.launch_report_duration, report.durationMs / 1000.0),
+                    style = MaterialTheme.typography.labelLarge, color = glassValueColor())
+            }
+            Text(stringResource(R.string.launch_report_last_stage, stringResource(reportStageLabel(report.lastStage))),
+                style = MaterialTheme.typography.bodySmall, color = glassDescColor())
+            GlassDivider(insetStart = 0.dp)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                listOf(Triple(R.string.launch_report_error_label, report.errors, error),
+                    Triple(R.string.launch_report_warning_label, report.warnings, warning)).forEach { (label, count, tint) ->
+                    Column(Modifier.weight(1f)) {
+                        Text(count.toString(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                            color = if (count > 0) tint else glassTitleColor())
+                        Text(stringResource(label), style = MaterialTheme.typography.bodySmall, color = glassValueColor())
+                    }
+                }
+            }
+            if (report.groups > 0) Text(stringResource(R.string.launch_report_groups, report.groups, report.noise),
+                style = MaterialTheme.typography.labelSmall, color = glassDescColor())
+            if (report.droppedLines > 0) Text(stringResource(R.string.launch_report_dropped, report.droppedLines), color = warning)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.heightIn(max = 320.dp)) {
-            entries.forEach { (id, title) ->
-                DropdownMenuItem(text = { Text(title) }, onClick = { expanded = false; onSelect(id) })
+    }
+    ReportCard {
+        listOf("DIAGNOSIS.txt" to R.string.launch_report_diagnosis, "errors.log" to R.string.launch_report_errors,
+            "timeline.log" to R.string.launch_report_timeline).forEach { (file, label) ->
+            if (file in report.files) GlassRow(stringResource(label), onClick = { open(file) },
+                desc = if (file == "errors.log") report.lastError else "")
+        }
+        GlassRow(stringResource(R.string.launch_report_details), onClick = { open("report.txt") })
+    }
+    if (report.androidReason.isNotEmpty()) Text(stringResource(R.string.launch_report_android_exit,
+        stringResource(androidExitLabel(report.androidReason)), report.androidStatus ?: 0))
+    report.launcherExitCode?.let { Text(stringResource(R.string.launch_report_process_exit, it), style = MaterialTheme.typography.bodySmall, color = glassValueColor()) }
+    if (report.observed.isNotEmpty()) ReportCard {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.launch_report_observed), style = MaterialTheme.typography.labelMedium, color = glassDescColor())
+            Text(report.observed, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    val others = history.filter { it.id != report.id && it.gameKey == report.gameKey }
+    if (others.isNotEmpty()) ReportComparison(report, others)
+    GlassPillButton(stringResource(R.string.launch_report_copy_summary), icon = Icons.Filled.ContentCopy, onClick = {
+        context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("CronyX", report.brief))
+        Toast.makeText(context, R.string.launch_report_copied, Toast.LENGTH_SHORT).show()
+    })
+}
+
+@Composable
+private fun ReportComparison(current: LaunchReportManager.Summary, others: List<LaunchReportManager.Summary>) {
+    var compareId by remember(current.id) { mutableStateOf("") }
+    val previous = others.firstOrNull { it.id == compareId }
+    val none = stringResource(R.string.launch_report_compare_off)
+    fun date(report: LaunchReportManager.Summary) = DateFormat.getDateTimeInstance().format(Date(report.startedAt))
+    var picking by remember { mutableStateOf(false) }
+    val label = stringResource(R.string.launch_report_compare)
+    ReportCard { GlassRow(label, desc = previous?.let { date(it) } ?: none, icon = Icons.Filled.CompareArrows, onClick = { picking = true }) }
+    if (picking) GlassChoiceDialog(label, listOf("" to none) + others.map { it.id to date(it) }, compareId, { picking = false }) {
+        compareId = it
+        picking = false
+    }
+    if (previous != null) {
+        val changes = remember(current, previous) {
+            (previous.comparison.keys + current.comparison.keys).sorted().mapNotNull { key ->
+                val before = previous.comparison[key]
+                val after = current.comparison[key]
+                if (before == after) null else "$key: ${before ?: "—"} → ${after ?: "—"}"
+            }.joinToString("\n")
+        }
+        Text(stringResource(R.string.launch_report_compare_direction), style = MaterialTheme.typography.labelMedium)
+        Text(changes.ifEmpty { "—" }, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun ReportCharts(report: LaunchReportManager.Summary) {
+    val context = LocalContext.current
+    var series by remember(report) { mutableStateOf<Map<String, List<Offset>>?>(null) }
+    LaunchedEffect(report) {
+        try {
+            val part = LaunchReportManager.read(context, report.id, "performance.log", false).await()
+            series = withContext(Dispatchers.Default) {
+                val points = linkedMapOf<String, MutableList<Offset>>()
+                val fields = setOf("presentFps", "p95FrameMs", "gpuPct", "gpuMHz", "gpuSensorC", "cpuSensorC", "freeRamMiB", "guestTreeRssKiB", "appCpuPctOneCore")
+                part.text.lineSequence().forEach { row ->
+                    val ms = row.substringBefore(" ms").toFloatOrNull() ?: return@forEach
+                    for (pair in row.split("  ")) {
+                        val key = pair.substringBefore('=')
+                        if (key !in fields) continue
+                        val value = pair.substringAfter('=').toFloatOrNull() ?: continue
+                        if (value.isFinite()) points.getOrPut(key) { mutableListOf() }.add(Offset(ms, value))
+                    }
+                }
+                points
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { series = emptyMap() }
+    }
+    val charts = series
+    if (charts == null) { CircularProgressIndicator(); return }
+    if (charts.isEmpty()) { Text(stringResource(R.string.launch_report_no_samples)); return }
+    val color = glassAccent()
+    val marker = MaterialTheme.colorScheme.error
+    val from = charts.values.minOf { it.first().x }
+    val to = charts.values.maxOf { it.last().x }
+    Text(stringResource(R.string.launch_report_chart_time, from.toLong(), to.toLong()), style = MaterialTheme.typography.labelSmall)
+    val labels = linkedMapOf(
+        "presentFps" to "Vulkan Present · FPS", "p95FrameMs" to "P95 · ms",
+        "gpuPct" to "GPU · %", "gpuMHz" to "GPU · MHz", "gpuSensorC" to "GPU · °C",
+        "cpuSensorC" to "CPU · °C", "freeRamMiB" to stringResource(R.string.launch_report_free_ram),
+        "guestTreeRssKiB" to stringResource(R.string.launch_report_guest_rss),
+        "appCpuPctOneCore" to stringResource(R.string.launch_report_app_cpu)
+    )
+    for ((key, title) in labels) {
+        val points = charts[key] ?: continue
+        val low = points.minOf { it.y }
+        val high = points.maxOf { it.y }
+        ReportCard {
+            Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                Text("%.1f – %.1f".format(low, high), color = glassValueColor(), style = MaterialTheme.typography.labelMedium)
+            }
+            Canvas(Modifier.fillMaxWidth().padding(14.dp).height(62.dp)) {
+                fun x(ms: Float) = (ms - from) / (to - from).coerceAtLeast(1f) * size.width
+                for (ms in report.errorTimes) if (ms.toFloat() in from..to) {
+                    val pos = x(ms.toFloat())
+                    drawLine(marker.copy(alpha = 0.55f), Offset(pos, 0f), Offset(pos, size.height), 1.dp.toPx())
+                }
+                var last = Offset.Zero
+                points.forEachIndexed { i, point ->
+                    val y = if (high == low) 0.5f else (high - point.y) / (high - low)
+                    val pixel = Offset(x(point.x), (0.05f + y * 0.9f) * size.height)
+                    if (i > 0 && point.x - points[i - 1].x <= 3500f) drawLine(color, last, pixel, 2.dp.toPx())
+                    else drawCircle(color, 2.dp.toPx(), pixel)
+                    last = pixel
+                }
             }
         }
     }

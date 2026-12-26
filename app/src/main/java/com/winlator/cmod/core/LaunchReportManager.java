@@ -11,6 +11,8 @@ import com.google.gson.JsonObject;
 import com.winlator.cmod.BuildConfig;
 import com.winlator.cmod.container.Container;
 import com.winlator.cmod.container.Shortcut;
+import com.winlator.cmod.core.LaunchReportLogRouter.Source;
+import com.winlator.cmod.winhandler.WinHandler;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -23,14 +25,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.security.MessageDigest;
 import java.util.UUID;
-import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
 
 /** One bounded process-output listener; all ordinary disk work runs on a single background worker. */
 public final class LaunchReportManager {
@@ -45,8 +45,19 @@ public final class LaunchReportManager {
         return thread;
     });
     private static volatile Session active;
+    // Exports requested as the Activity closes must include the final pipe, GPU and Logcat batches.
+    private static final Map<String, CompletableFuture<Void>> finalizing = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final ScheduledExecutorService sampler = Executors.newSingleThreadScheduledExecutor();
+    private static final ScheduledExecutorService logReader = Executors.newSingleThreadScheduledExecutor();
 
     private LaunchReportManager() {}
+
+    public static boolean isGameClass(String name) {
+        String cls = name.trim().toLowerCase(java.util.Locale.ROOT);
+        return !cls.isEmpty() && !cls.contains("explorer.exe") && !cls.equals("explorer") && !cls.contains("wfm.exe")
+                && !cls.contains("winhandler") && !cls.contains("wineboot") && !cls.contains("steamwebhelper")
+                && !cls.equals("steam") && !cls.contains("steam.exe") && !cls.equals("progman") && !cls.equals("#32770");
+    }
 
     private static File root(Context context) { return new File(context.getFilesDir(), "launch-reports"); }
 
@@ -90,20 +101,117 @@ public final class LaunchReportManager {
     public static final class Session implements ProcessHelper.DebugProcessCallback {
         public final String id = UUID.randomUUID().toString();
         private final Context app;
-        private final long start = SystemClock.elapsedRealtime();
+        private final long startNs = SystemClock.elapsedRealtimeNanos();
+        private final long start = startNs / 1000000;
         private final long startedAt = System.currentTimeMillis();
-        private final ArrayBlockingQueue<OutputLine> pending = new ArrayBlockingQueue<>(128);
-        private final AtomicLong dropped = new AtomicLong();
+        private final LaunchOutputQueue pending = new LaunchOutputQueue();
+        private final AtomicBoolean draining = new AtomicBoolean();
+        private volatile WinHandler winHandler;
+        private final java.util.concurrent.ArrayBlockingQueue<String> processSamples = new java.util.concurrent.ArrayBlockingQueue<>(1024);
+        private final java.util.concurrent.atomic.AtomicLong missedProcesses = new java.util.concurrent.atomic.AtomicLong();
+        private PresentReader reader;
+        private String presentBackend;
+        private final LaunchDiagnostics diagnostics;
+        private ScheduledFuture<?> samples, captures;
         private final AtomicBoolean closed = new AtomicBoolean();
-        private volatile long outputUntil = Long.MAX_VALUE;
         private final LaunchReportStore.Redactor redactor = new LaunchReportStore.Redactor();
         private volatile int containerId = -1;
         private volatile String selectedGameKey;
         private LaunchReportStore store;
         private ScheduledFuture<?> flushTask;
-        private long lastCheckpoint, lastAppCapture, appLogSince = startedAt;
+        private long lastCheckpoint, appLogSince = startedAt;
+        private volatile long endedAt = Long.MAX_VALUE;
 
-        private Session(Context app) { this.app = app; }
+        private Session(Context app) { this.app = app; diagnostics = new LaunchDiagnostics(app); }
+        public void frame() { if (!closed.get()) diagnostics.frame(); }
+        public interface PresentReader { long[] read(long owner, boolean stop); }
+
+        public void renderer(String backend, PresentReader source) {
+            sampler.execute(() -> {
+                if (closed.get()) return;
+                if (reader != null) saveSample(new LinkedHashMap<>(), true);
+                presentBackend = backend;
+                reader = source;
+                if (reader != null) saveSample(new LinkedHashMap<>(), false);
+            });
+        }
+
+        public void observe(WinHandler handler) {
+            if (winHandler != null) winHandler.setReportObserver(null);
+            winHandler = handler;
+            handler.setReportObserver((index, count, p) -> {
+                if (p == null || closed.get()) return;
+                String line = "Windows " + index + "/" + count + " pid=" + p.pid + " name=" + p.name
+                        + " bytes=" + p.memoryUsage + " affinity=" + p.affinityMask + " wow64=" + p.wow64Process;
+                if (!processSamples.offer(line)) missedProcesses.incrementAndGet();
+            });
+        }
+
+        public void window(String text) { event(Source.WINDOWS, text); }
+        public void shutdown(String text) { event(Source.SHUTDOWN, text); }
+        public void event(String text) {
+            event(Source.TIMELINE, text);
+        }
+        private void event(Source source, String text) {
+            long elapsed = SystemClock.elapsedRealtime() - start;
+            if (!closed.get()) worker.execute(() -> {
+                try { if (storePresent()) store.event(source, elapsed, text); }
+                catch (IOException e) { Log.w(TAG, "Timeline unavailable", e); }
+            });
+        }
+
+        private void describe(Source source, Map<String, String> fields) {
+            long elapsed = SystemClock.elapsedRealtime() - start;
+            worker.execute(() -> {
+                if (!storePresent()) return;
+                store.beginBatch();
+                try {
+                    try {
+                        store.describe(source, Collections.singletonMap("snapshot.elapsedMs", String.valueOf(elapsed)));
+                        store.describe(source, fields);
+                    } finally { store.endBatch(); }
+                } catch (IOException e) { Log.w(TAG, "Cannot save diagnostics", e); }
+            });
+        }
+
+        private void measure() {
+            if (closed.get()) return;
+            try {
+                WinHandler handler = winHandler;
+                if (handler != null) handler.sampleProcesses();
+                saveSample(diagnostics.sample(), false);
+            } catch (RuntimeException | LinkageError e) { event("sample unavailable: " + e.getClass().getSimpleName()); }
+        }
+
+        private void saveSample(Map<String, Number> values, boolean stop) {
+            String backend = presentBackend;
+            long[] times = null;
+            try { if (reader != null) times = reader.read(startNs, stop); }
+            catch (RuntimeException | LinkageError e) { reader = null; event("present counters unavailable: " + backend); }
+            long[] batch = times;
+            long nowNs = SystemClock.elapsedRealtimeNanos(), elapsed = (nowNs - startNs) / 1000000;
+            List<String> processes = new ArrayList<>();
+            processSamples.drainTo(processes);
+            processes.addAll(diagnostics.takeProcesses());
+            Map<String, String> sources = diagnostics.sensorChanges();
+            long missed = missedProcesses.getAndSet(0);
+            worker.execute(() -> {
+                if (!storePresent()) return;
+                try {
+                    store.beginBatch();
+                    try {
+                        store.presents(backend, startNs, nowNs, batch, values);
+                        for (String line : processes) store.event(Source.PROCESSES, elapsed, line);
+                        if (missed > 0) store.event(Source.CAPTURE, elapsed, "Windows process entries lost=" + missed);
+                        if (!sources.isEmpty()) {
+                            store.describe(Source.DEVICE, Collections.singletonMap("sensor.elapsedMs", String.valueOf(elapsed)));
+                            store.describe(Source.DEVICE, sources);
+                        }
+                        if (!values.isEmpty()) store.sample(elapsed, values);
+                    } finally { store.endBatch(); }
+                } catch (IOException e) { store.writeFailed(); Log.w(TAG, "Cannot save sample", e); }
+            });
+        }
 
         private void create() {
             try {
@@ -122,20 +230,44 @@ public final class LaunchReportManager {
                 fields.put("device.api", String.valueOf(Build.VERSION.SDK_INT));
                 fields.put("device.abis", String.join(", ", Build.SUPPORTED_ABIS));
                 store = LaunchReportStore.create(root(app), id, fields, redactor);
+                store.alignStart(startedAt);
                 lastCheckpoint = SystemClock.elapsedRealtime();
                 store.stage("launch_requested", 0, "");
-                captureAppLog();
-                if (!closed.get()) flushTask = worker.scheduleWithFixedDelay(this::drainSafely, 250, 250, TimeUnit.MILLISECONDS);
+                flushTask = worker.scheduleWithFixedDelay(this::drainSafely, 150, 150, TimeUnit.MILLISECONDS);
+                captures = logReader.scheduleWithFixedDelay(() -> {
+                    if (!closed.get()) captureAppLog();
+                }, 1, 1, TimeUnit.SECONDS);
+                sampler.execute(() -> {
+                    try {
+                        fields.putAll(diagnostics.device());
+                        describe(Source.DEVICE, fields);
+                        update(Collections.singletonMap("device.soc", fields.get("device.soc")));
+                        if (closed.get()) return;
+                        Map<String, String> gpu = diagnostics.graphics();
+                        describe(Source.GRAPHICS, gpu);
+                        update(Collections.singletonMap("host.gpu", gpu.get("host.gpu")));
+                    } catch (RuntimeException | LinkageError e) { event("device probe unavailable: " + e.getClass().getSimpleName()); }
+                });
+                samples = sampler.scheduleAtFixedRate(this::measure, 0, 1, TimeUnit.SECONDS);
             } catch (Exception e) { Log.w(TAG, "Launch report is unavailable", e); }
         }
 
         @Override public void call(String line) { onOutput(0, line); }
 
         @Override public void onOutput(long streamId, String line) {
-            if (SystemClock.elapsedRealtime() > outputUntil || line == null) return;
+            if (line == null) return;
             // No disk operations, redaction, waiting or unbounded allocation under ProcessHelper's callback lock.
             String text = line.length() > LaunchReportStore.MAX_LINE_CHARS ? "[oversized process line omitted]" : line;
-            if (!pending.offer(new OutputLine(streamId, SystemClock.elapsedRealtime() - start, text))) dropped.incrementAndGet();
+            if (pending.offer(streamId, SystemClock.elapsedRealtime() - start, text)) requestDrain();
+        }
+
+        private void requestDrain() {
+            if (draining.compareAndSet(false, true)) worker.execute(() -> {
+                try { drainSafely(); } finally {
+                    draining.set(false);
+                    if (pending.size() >= 128) requestDrain();
+                }
+            });
         }
 
         public void stage(String code) { stage(code, ""); }
@@ -187,13 +319,19 @@ public final class LaunchReportManager {
                 fields.put("wine.resolved", wine.identifier());
                 fields.put("wine.architecture", wine.getArch());
             }
+            describe(Source.CONFIGURATION, fields);
+            Map<String, String> graphics = new LinkedHashMap<>();
+            fields.forEach((key, value) -> {
+                if (key.startsWith("graphics.") || key.startsWith("display.") || key.startsWith("requested.")) graphics.put(key, value);
+            });
+            describe(Source.GRAPHICS, graphics);
             update(fields);
         }
 
         private void update(Map<String, String> fields) {
             worker.execute(() -> {
                 try {
-                    if (store != null) {
+                    if (storePresent()) {
                         store.update(fields);
                         if (fields.containsKey("game.key")) store.pruneHistory(root(app));
                     }
@@ -204,29 +342,45 @@ public final class LaunchReportManager {
 
         private void drainSafely() {
             try {
-                drain();
-                if (!closed.get() && SystemClock.elapsedRealtime() - lastAppCapture >= 10000) captureAppLog();
+                drainBatch(1024);
             }
-            catch (Exception e) { Log.w(TAG, "Cannot append process output", e); pending.clear(); }
+            catch (Exception e) { if (store != null) store.writeFailed(); Log.w(TAG, "Cannot append process output", e); }
         }
 
         private void drain() throws IOException {
-            if (!storePresent()) { pending.clear(); return; }
-            OutputLine line;
-            int remaining = 128;
-            while (remaining-- > 0 && (line = pending.poll()) != null)
-                if (store != null) store.log(line.streamId, line.elapsedMs, line.text);
-            if (store != null) store.droppedLines(dropped.get());
+            drainBatch(pending.size());
+        }
+
+        private void drainBatch(int limit) throws IOException {
+            List<LaunchOutputQueue.Line> lines = pending.take(limit);
+            if (!storePresent()) return;
+            store.beginBatch();
+            try {
+                for (LaunchOutputQueue.Line line : lines) store.log(line.streamId, line.elapsedMs, line.text);
+            } finally { store.endBatch(); }
+            pending.stats(store);
             long now = SystemClock.elapsedRealtime();
             if (store != null && now - lastCheckpoint >= 1000) { store.checkpoint(); lastCheckpoint = now; }
         }
 
-        private void captureAppLog() throws IOException {
-            if (!storePresent()) return;
-            long until = System.currentTimeMillis();
-            store.appLog(LaunchReportLogcat.capture(Process.myPid(), appLogSince, until));
-            appLogSince = until;
-            lastAppCapture = SystemClock.elapsedRealtime();
+        private void captureAppLog() {
+            long until = Math.min(endedAt, System.currentTimeMillis() - 1);
+            for (int attempt = 0; attempt < 4 && appLogSince <= until; attempt++) {
+                long since = appLogSince;
+                LaunchReportLogcat.Result result = LaunchReportLogcat.capture(Process.myPid(), since, until);
+                boolean retry = attempt > 0;
+                // The reader owns the cursor. Advance only after the worker commits complete lines.
+                boolean saved = CompletableFuture.supplyAsync(() -> {
+                    if (!storePresent()) return false;
+                    try {
+                        store.commitLogcat(result, until, retry);
+                        return true;
+                    } catch (IOException e) { store.writeFailed(); return false; }
+                }, worker).join();
+                if (!saved) return;
+                appLogSince = result.through + 1;
+                if (appLogSince == since && retry) return;
+            }
         }
 
         private boolean storePresent() { return store != null && new File(root(app), id + "/report.json").isFile(); }
@@ -241,7 +395,11 @@ public final class LaunchReportManager {
         }
 
         @Override public void onProcessExited(long processId, int exitCode, boolean outputDrained) {
-            long elapsed = SystemClock.elapsedRealtime() - start;
+            onProcessExited(processId, exitCode, outputDrained, 0);
+        }
+
+        @Override public void onProcessExited(long processId, int exitCode, boolean outputDrained, long drainMs) {
+            long elapsed = Math.max(0, SystemClock.elapsedRealtime() - start - drainMs);
             worker.execute(() -> {
                 try {
                     drain();
@@ -254,31 +412,45 @@ public final class LaunchReportManager {
 
         public void finish(String outcome) {
             if (!closed.compareAndSet(false, true)) return;
-            outputUntil = SystemClock.elapsedRealtime() + 1500;
+            CompletableFuture<Void> ready = new CompletableFuture<>();
+            finalizing.put(id, ready);
+            endedAt = System.currentTimeMillis();
             ProcessHelper.removeDebugCallback(this);
+            if (winHandler != null) winHandler.setReportObserver(null);
+            winHandler = null;
             if (active == this) active = null;
             worker.execute(() -> {
                 if (flushTask != null) flushTask.cancel(false);
+                if (samples != null) samples.cancel(false);
+                if (captures != null) captures.cancel(false);
+                CompletableFuture<Void> measured = CompletableFuture.runAsync(() -> {
+                    try { saveSample(new LinkedHashMap<>(), true); }
+                    finally { diagnostics.close(); }
+                }, sampler);
                 drainSafely();
-                try { if (storePresent()) store.finish(outcome); }
-                catch (Exception e) { Log.w(TAG, "Cannot finish launch report", e); }
+                // Persist the lifecycle outcome even if Android kills us during the drain grace period.
+                try { if (storePresent()) store.finish(outcome, endedAt); }
+                catch (IOException e) { store.writeFailed(); }
+                CompletableFuture<Void> captured = new CompletableFuture<>();
+                logReader.schedule(() -> {
+                    try { captureAppLog(); captured.complete(null); }
+                    catch (RuntimeException e) { captured.completeExceptionally(e); }
+                }, 100, TimeUnit.MILLISECONDS);
+                CompletableFuture<Void> pipes = new CompletableFuture<>();
+                worker.schedule(() -> {
+                    pending.seal();
+                    pipes.complete(null);
+                }, 4500, TimeUnit.MILLISECONDS);
+                CompletableFuture.allOf(measured, captured, pipes).whenCompleteAsync((unused, failure) -> {
+                    try {
+                        if (failure != null && storePresent()) store.writeFailed();
+                        drain();
+                        if (storePresent()) store.checkpoint();
+                        ready.complete(null);
+                    } catch (Exception e) { ready.completeExceptionally(e); }
+                    finally { finalizing.remove(id); }
+                }, worker);
             });
-            worker.schedule(() -> {
-                drainSafely();
-                try { if (storePresent()) { captureAppLog(); store.checkpoint(); } }
-                catch (Exception e) { Log.w(TAG, "Cannot append final launch diagnostics", e); }
-            }, 1500, TimeUnit.MILLISECONDS);
-        }
-    }
-
-    private static final class OutputLine {
-        final long streamId, elapsedMs;
-        final String text;
-
-        OutputLine(long streamId, long elapsedMs, String text) {
-            this.streamId = streamId;
-            this.elapsedMs = elapsedMs;
-            this.text = text;
         }
     }
 
@@ -319,6 +491,7 @@ public final class LaunchReportManager {
                 fields.put("env." + key, value);
             }
         }
+        session.describe(Source.CONFIGURATION, fields);
         session.update(fields);
         session.stage("guest_execution_requested", runtime);
     }
@@ -328,7 +501,9 @@ public final class LaunchReportManager {
         if (session != null && !session.closed.get() && (container == null || session.containerId == container.id)) {
             session.stage(pid > 0 ? "guest_pid_observed" : "guest_pid_unavailable", String.valueOf(pid));
             worker.execute(() -> {
-                try { if (session.store != null) session.store.guestPid(pid); }
+                String ticks = pid > 0 ? processStartTicks(String.valueOf(pid)) : "";
+                sampler.execute(() -> session.diagnostics.guest(pid, ticks));
+                try { if (pid > 0 && session.storePresent()) session.store.guestPid(pid); }
                 catch (Exception e) { Log.w(TAG, "Cannot identify guest launcher", e); }
             });
         }
@@ -338,16 +513,43 @@ public final class LaunchReportManager {
         public final String id, title, status, lastStage, gameKey, androidReason, observed;
         public final List<String> files;
         public final Integer launcherExitCode, androidStatus;
-        public final long startedAt, droppedLines;
+        public final long startedAt, droppedLines, durationMs;
         public final boolean windowObserved;
+        public final String brief, lastError;
+        public final long errors, warnings;
+        public final Map<String, String> comparison = new java.util.TreeMap<>();
+        public final List<Long> errorTimes = new ArrayList<>();
+        public final long noise, groups;
 
         private Summary(JsonObject data) {
+            brief = LaunchReportStore.brief(data);
+            lastError = data.has("lastError") ? data.get("lastError").getAsString() : "";
+            errors = data.has("errorCount") ? data.get("errorCount").getAsLong() : 0;
+            warnings = data.has("warningCount") ? data.get("warningCount").getAsLong() : 0;
             id = data.get("id").getAsString();
             JsonObject fields = data.getAsJsonObject("fields");
+            noise = data.has("noiseCount") ? data.get("noiseCount").getAsLong() : 0;
+            groups = data.has("findings") ? data.getAsJsonArray("findings").size() : 0;
+            if (data.has("findings")) data.getAsJsonArray("findings").forEach(item -> {
+                JsonObject group = item.getAsJsonObject();
+                String level = group.get("level").getAsString();
+                if (level.equals("ERROR") || level.equals("CRITICAL")) errorTimes.add(group.get("firstMs").getAsLong());
+            });
+            fields.entrySet().forEach(e -> {
+                if (!e.getKey().startsWith("app.process") && !e.getKey().equals("app.pid") && !e.getKey().equals("game.key"))
+                    comparison.put(e.getKey(), e.getValue().getAsString());
+            });
+            if (data.has("metrics")) data.getAsJsonObject("metrics").entrySet().forEach(e -> {
+                double avg = e.getValue().getAsJsonObject().get("avg").getAsDouble();
+                comparison.put("avg." + e.getKey(), String.format(java.util.Locale.ROOT, "%.2f", avg));
+            });
+            for (String key : new String[]{"status", "firstGameWindowMs", "errorCount", "warningCount", "droppedLines", "presentSource", "lastSignal"})
+                if (data.has(key)) comparison.put(key, data.get(key).getAsString());
             title = fields.has("game.title") ? fields.get("game.title").getAsString() : "";
             status = data.get("status").getAsString();
             lastStage = data.get("lastStage").getAsString();
             startedAt = data.get("startedAt").getAsLong();
+            durationMs = data.has("endedAt") ? Math.max(0, data.get("endedAt").getAsLong() - startedAt) : -1;
             droppedLines = data.get("droppedLines").getAsLong();
             windowObserved = data.get("windowObserved").getAsBoolean();
             gameKey = fields.has("game.key") ? fields.get("game.key").getAsString() : "legacy";
@@ -366,10 +568,7 @@ public final class LaunchReportManager {
                         .append(": ").append(fact.get("value").getAsString()).append('\n');
             }
             observed = facts.toString().trim();
-            List<String> names = new ArrayList<>();
-            names.add("report.txt"); names.add("report.json");
-            for (com.google.gson.JsonElement item : data.getAsJsonArray("logFiles")) names.add(item.getAsString());
-            files = Collections.unmodifiableList(names);
+            files = Collections.unmodifiableList(LaunchReportStore.files(data));
         }
     }
 
@@ -388,14 +587,21 @@ public final class LaunchReportManager {
 
     public static CompletableFuture<File> export(Context context, String id) {
         Context app = context.getApplicationContext();
+        CompletableFuture<Void> closing = finalizing.get(id);
+        if (closing != null) return closing.thenCompose(unused -> exportReady(app, id));
+        return exportReady(app, id);
+    }
+
+    private static CompletableFuture<File> exportReady(Context app, String id) {
         CompletableFuture<File> result = new CompletableFuture<>();
-        worker.execute(() -> {
-            try {
-                LaunchReportStore store = storeFor(app, id);
-                Session session = active;
-                if (session != null && session.id.equals(id)) session.captureAppLog();
-                result.complete(store.export(new File(app.getCacheDir(), "launch-report-exports")));
-            } catch (Exception e) { result.completeExceptionally(e); }
+        logReader.execute(() -> {
+            Session session = active;
+            try { if (session != null && session.id.equals(id)) session.captureAppLog(); }
+            catch (RuntimeException e) { result.completeExceptionally(e); return; }
+            worker.execute(() -> {
+                try { result.complete(storeFor(app, id).export(new File(app.getCacheDir(), "launch-report-exports"))); }
+                catch (Exception e) { result.completeExceptionally(e); }
+            });
         });
         return result;
     }
@@ -445,13 +651,11 @@ public final class LaunchReportManager {
     }
 
     public static CompletableFuture<File> exportFile(Context context, String id, String file) {
-        CompletableFuture<File> result = new CompletableFuture<>();
         Context app = context.getApplicationContext();
-        worker.execute(() -> {
-            try { result.complete(storeFor(app, id).exportFile(new File(app.getCacheDir(), "launch-report-files"), file)); }
-            catch (Exception e) { result.completeExceptionally(e); }
-        });
-        return result;
+        return finalizing.getOrDefault(id, CompletableFuture.completedFuture(null)).thenApplyAsync(unused -> {
+            try { return storeFor(app, id).exportFile(new File(app.getCacheDir(), "launch-report-files"), file); }
+            catch (IOException e) { throw new java.util.concurrent.CompletionException(e); }
+        }, worker);
     }
 
     private static LaunchReportStore storeFor(Context app, String id) throws IOException {
@@ -509,7 +713,7 @@ public final class LaunchReportManager {
         } catch (IOException e) { return ""; }
     }
 
-    private static String processStartTicks(String pid) {
+    static String processStartTicks(String pid) {
         try (FileInputStream input = new FileInputStream("/proc/" + pid + "/stat")) {
             byte[] bytes = new byte[4096];
             int count = input.read(bytes);

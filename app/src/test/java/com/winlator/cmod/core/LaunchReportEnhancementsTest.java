@@ -19,12 +19,47 @@ import static org.junit.Assert.*;
 public class LaunchReportEnhancementsTest {
     @Rule public TemporaryFolder temp = new TemporaryFolder();
 
+    @Test public void metricsSkipMissingValuesAndSurviveInterruption() throws Exception {
+        File root = temp.newFolder();
+        LaunchReportStore store = create(root, "game", new LaunchReportStore.Redactor());
+        store.sample(0, Collections.singletonMap("gpuPct", 42));
+        store.sample(3000, Collections.singletonMap("gpuPct", null));
+        store.sample(6000, Collections.singletonMap("gpuPct", Double.NaN));
+        store.sample(9000, Collections.singletonMap("gpuPct", 86));
+        store.checkpoint();
+        LaunchReportStore reopened = LaunchReportStore.latest(root, new LaunchReportStore.Redactor());
+        reopened.recover();
+        assertTrue(reopened.fragment("report.txt", true).text.contains("42 / 64.0 / 86"));
+        assertTrue(reopened.fragment("performance.log", false).text.contains("3000 ms  gpuPct=N/A"));
+    }
+
+    @Test public void errorsAndDetailsRemainFilteredInArchiveAndDoNotImplyCrash() throws Exception {
+        LaunchReportStore store = create(temp.newFolder(), "game", new LaunchReportStore.Redactor());
+        store.beginBatch();
+        store.describe(LaunchReportLogRouter.Source.CONFIGURATION, Collections.singletonMap("graphics.configuration", "x".repeat(600) + ";version=123;token=private123"));
+        store.log(1, 100, "err:   VK_ERROR_DEVICE_LOST password=private123");
+        store.log(1, 200, "[Cross86] init");
+        store.endBatch();
+        store.appLog("1760000000.100 71 72 W GameRumble: token=private123\n");
+        assertEquals("recording", store.snapshot().get("status").getAsString());
+        assertEquals(1, store.snapshot().get("warningCount").getAsInt());
+        assertEquals(1, store.snapshot().get("errorCount").getAsInt());
+        try (ZipFile zip = new ZipFile(store.export(temp.newFolder()))) {
+            assertTrue(text(zip, "configuration.txt").contains("version=123"));
+            assertTrue(text(zip, "errors.log").contains("dxvk.log  100 ms"));
+            assertTrue(text(zip, "input.log").contains("GameRumble"));
+            assertTrue(text(zip, "cross86.log").contains("init"));
+            for (String name : new String[]{"configuration.txt", "errors.log", "report.txt", "report.json", "input.log"})
+                assertFalse(text(zip, name).contains("private123"));
+        }
+    }
+
     private LaunchReportStore create(File root, String game, LaunchReportStore.Redactor redactor) throws Exception {
         return LaunchReportStore.create(root, UUID.randomUUID().toString(), Collections.singletonMap("game.key", game), redactor);
     }
 
     private String text(ZipFile zip, String file) throws Exception {
-        try (java.io.InputStream input = zip.getInputStream(zip.getEntry(file))) {
+        try (java.io.InputStream input = zip.getInputStream(zip.getEntry(LaunchReportLogRouter.Folder.archivePath(file)))) {
             return new String(input.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
@@ -32,19 +67,19 @@ public class LaunchReportEnhancementsTest {
     @Test public void startupSurvivesRepeatedRotationsAndMissingMiddleIsCounted() throws Exception {
         File root = temp.newFolder();
         LaunchReportStore store = create(root, "game", new LaunchReportStore.Redactor());
-        store.log("wine: FIRST STARTUP SENTINEL");
+        store.log("[BOX64] FIRST STARTUP SENTINEL");
         String filler = "x".repeat(8000);
-        for (int i = 0; i < 600; i++) store.log("wine: " + i + " " + filler);
-        store.log("wine: LAST FAILURE SENTINEL");
+        for (int i = 0; i < 600; i++) store.log("[BOX64] " + i + " " + filler);
+        store.log("[BOX64] LAST FAILURE SENTINEL");
         store.finish("closed");
         LaunchReportStore reopened = LaunchReportStore.latest(root, new LaunchReportStore.Redactor());
         try (ZipFile zip = new ZipFile(reopened.export(temp.newFolder()))) {
-            assertTrue(text(zip, "wine-start.log").contains("FIRST STARTUP SENTINEL"));
-            assertTrue(text(zip, "wine.log").contains("LAST FAILURE SENTINEL"));
-            assertFalse(text(zip, "wine.log").contains("FIRST STARTUP SENTINEL"));
-            long total = zip.getEntry("wine-start.log").getSize() + zip.getEntry("wine-previous.log").getSize() + zip.getEntry("wine.log").getSize();
+            assertTrue(text(zip, "box64-start.log").contains("FIRST STARTUP SENTINEL"));
+            assertTrue(text(zip, "box64.log").contains("LAST FAILURE SENTINEL"));
+            assertFalse(text(zip, "box64.log").contains("FIRST STARTUP SENTINEL"));
+            long total = zip.getEntry("Runtime/box64-start.log").getSize() + zip.getEntry("Runtime/box64-previous.log").getSize() + zip.getEntry("Runtime/box64.log").getSize();
             assertTrue(total <= 2L * LaunchReportStore.LOG_BYTES);
-            assertTrue(reopened.snapshot().getAsJsonObject("logStats").getAsJsonObject("wine.log").get("omittedBytes").getAsLong() > 0);
+            assertTrue(reopened.snapshot().getAsJsonObject("logStats").getAsJsonObject("box64.log").get("omittedBytes").getAsLong() > 0);
         }
     }
 
@@ -239,9 +274,119 @@ public class LaunchReportEnhancementsTest {
                 + "1760000000.090000 71 72 I App: older session\n"
                 + "1760000000.160000 71 72 I App: future interval\n"
                 + "1760000000.120000 71 72 I App: partial-secret";
-        String text = LaunchReportLogcat.formatSnapshot(raw, 71, 1760000000100L, 1760000000150L, true, true);
+        LaunchReportLogcat.Result page = LaunchReportLogcat.parse(raw, 71, 1760000000100L, 1760000000150L, true);
+        String text = page.text;
         assertTrue(text.contains("accepted padded header"));
         for (String excluded : new String[]{"different PID", "older session", "future interval", "partial-secret"}) assertFalse(text.contains(excluded));
-        assertTrue(text.contains("byte limit"));
+        assertNull(page.failure); // We passed the requested interval before the output cap.
+        assertEquals(1760000000150L, page.through);
+        assertEquals(1760000000100L, LaunchReportLogcat.epochMillis("1760000000.100999999"));
+    }
+
+    @Test public void vivoAllocatorAndOptionalImportsDoNotMaskRealFailures() throws Exception {
+        LaunchReportStore store = create(temp.newFolder(), "desktop", new LaunchReportStore.Redactor());
+        store.alignStart(1798279041000L);
+        String allocator = " 1798279041.281 7276 7519 E qdgralloc: BufferManager::ReleaseBuffer ref_count = 1\n";
+        store.appLog(allocator.repeat(1955) + "1798279042.000 7276 7519 E x11rust : x11 error op=53 data=4 code=8\n".repeat(6)
+                + "1798279042.300 7276 7519 E x11rust : x11 error op=53 data=8 code=8\n".repeat(6));
+        store.log(1, 7828, "40800.968:00bc:00c0:warn:module:import_dll Skipping unused import ucrtbase.dll");
+        store.log(1, 14019, "info:  Game: Graphics-Test-64bit.exe");
+        JsonObject data = store.snapshot();
+        assertFalse(data.has("lastSignal"));
+        assertFalse(data.has("errorCount"));
+        assertEquals(1955, data.get("noiseCount").getAsInt());
+        assertEquals(12, data.get("warningCount").getAsInt());
+        assertTrue(LaunchDiagnosis.describe(data).contains("1000–1300 ms ×12"));
+        assertTrue(LaunchDiagnosis.describe(data).contains("BadMatch"));
+        assertEquals("Graphics-Test-64bit.exe", data.getAsJsonArray("observed").get(0).getAsJsonObject().get("value").getAsString());
+        store.log(1, 15000, "0044:err:module:import_dll Library example.dll not found password=private123");
+        assertEquals("missing DLL", store.snapshot().get("lastSignal").getAsString());
+        assertFalse(store.fragment("DIAGNOSIS.txt", true).text.contains("private123"));
+    }
+
+    @Test public void logcatRetriesWholeBoundaryMillisecond() {
+        String raw = "1760000000.100 71 72 W App: first\n1760000000.102 71 72 I App: second\n1760000000.102 71 72 E App: partial";
+        LaunchReportLogcat.Result page = LaunchReportLogcat.parse(raw, 71, 1760000000100L, 1760000000200L, true);
+        assertEquals(1760000000101L, page.through);
+        assertTrue(page.text.contains("first"));
+        assertFalse(page.text.contains("second"));
+        LaunchReportLogcat.Result rest = LaunchReportLogcat.parse(raw + " completed\n", 71, page.through + 1, 1760000000200L, false);
+        assertFalse(rest.text.contains("first"));
+        assertTrue(rest.text.contains("second"));
+        assertTrue(rest.text.contains("completed"));
+        assertNull(rest.failure);
+    }
+
+    @Test public void recoveryResumesAfterLastCompleteMillisecondAndExtendsExistingGroup() throws Exception {
+        File root = temp.newFolder();
+        LaunchReportStore store = create(root, "desktop", new LaunchReportStore.Redactor());
+        long start = 1760000000000L;
+        store.alignStart(start);
+        String raw = "1760000000.100 71 72 E x11rust : x11 error op=53 data=4 code=8\n"
+                + "1760000000.102 71 72 E x11rust : x11 error op=53 data=8 code=8\n";
+        store.commitLogcat(LaunchReportLogcat.parse(raw, 71, start, start + 110, true), start + 110, false);
+        store.checkpoint();
+        LaunchReportStore recovered = LaunchReportStore.latest(root, new LaunchReportStore.Redactor());
+        long since = recovered.snapshot().get("logcatThrough").getAsLong() + 1;
+        assertEquals(start + 102, since);
+        recovered.commitLogcat(new LaunchReportLogcat.Result("", since - 1, "timeout"), start + 110, true);
+        assertEquals(since, recovered.snapshot().get("logcatPendingFrom").getAsLong());
+        recovered.commitLogcat(LaunchReportLogcat.parse(raw, 71, since, start + 110, false), start + 110, true);
+        recovered.recover();
+        JsonObject report = LaunchReportStore.latest(root, new LaunchReportStore.Redactor()).snapshot();
+        assertEquals(1, report.getAsJsonArray("findings").size());
+        assertEquals(2, report.getAsJsonArray("findings").get(0).getAsJsonObject().get("count").getAsInt());
+        assertFalse(report.has("logcatPendingFrom"));
+        assertEquals(2, recovered.fragment("app.log", true).text.lines().count());
+    }
+
+    @Test public void burstPreservesOrderAndCountsLossBySource() throws Exception {
+        LaunchOutputQueue queue = new LaunchOutputQueue();
+        LaunchReportStore store = create(temp.newFolder(), "game", new LaunchReportStore.Redactor());
+        for (int i = 0; i < 32768; i++) queue.offer(1, i, "wine: normal");
+        queue.offer(1, 32768, "wine: skipped");
+        queue.offer(2, 32769, "err:   VK_ERROR_DEVICE_LOST");
+        queue.seal(); queue.stats(store);
+        assertEquals(1, store.snapshot().getAsJsonObject("logStats").getAsJsonObject("wine.log").get("droppedLines").getAsInt());
+        assertEquals(32769, queue.size());
+        assertEquals(32769, queue.take(queue.size()).get(32768).elapsedMs);
+    }
+
+    @Test public void desktopShellDoesNotClaimGameWindow() {
+        for (String name : new String[]{"explorer.exe", "WFM.exe", "steamwebhelper.exe", "winhandler.exe", "", "Progman"})
+            assertFalse(name, LaunchReportManager.isGameClass(name));
+        assertTrue(LaunchReportManager.isGameClass("Graphics-Test-64bit.exe"));
+    }
+
+    @Test public void shutdownRecordsRequestBeforeSignalsAndIncompletePipeSeparately() throws Exception {
+        LaunchReportStore store = create(temp.newFolder(), "game", new LaunchReportStore.Redactor());
+        store.processStarted(1, 7592, 458); store.processStarted(2, 7628, 1158);
+        store.stage("exit_requested", 22540, "");
+        store.processExited(1, 137, 22726, true); store.processExited(2, 143, 24073, false);
+        store.finish("closed");
+        String text = store.fragment("shutdown.log", true).text;
+        assertTrue(text.contains("possible SIGTERM after exit request"));
+        assertTrue(text.contains("possible SIGKILL after exit request"));
+        assertEquals(1, store.snapshot().get("incompleteDrains").getAsInt());
+        assertEquals("closed", store.snapshot().get("status").getAsString());
+    }
+
+    @Test public void presentsHaveIndependentTimebaseAndCsvSurvivesReopen() throws Exception {
+        File root = temp.newFolder();
+        LaunchReportStore store = create(root, "desktop", new LaunchReportStore.Redactor());
+        java.util.Map<String, Number> values = new java.util.LinkedHashMap<>();
+        values.put("windowUpdatesPerSec", 1245);
+        store.presents("X11 Vulkan", 0, 1000000000L, new long[]{0}, values);
+        store.presents("X11 Vulkan", 0, 2000000000L, new long[]{0, 1200000000L, 1216000000L, 1336000000L}, values);
+        assertEquals(3, values.get("presentFps").intValue());
+        assertEquals(120, values.get("p95FrameMs").intValue());
+        assertEquals(1, values.get("framesOver100ms").intValue());
+        store.sample(2000, values);
+        store.presents("X11 Vulkan", 0, 6000000000L, new long[]{0}, values);
+        store.checkpoint();
+        LaunchReportStore reopened = LaunchReportStore.latest(root, new LaunchReportStore.Redactor());
+        assertEquals(1, reopened.snapshot().get("presentPauses").getAsInt());
+        assertTrue(reopened.fragment("performance.csv", true).text.contains("2000,presentFps,3.0"));
+        assertTrue(reopened.fragment("frametime.csv", true).text.contains("1216.0,16.0"));
     }
 }

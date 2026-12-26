@@ -31,6 +31,7 @@ public class VulkanRenderer implements XServerRenderer, HostRenderer,
     public final XServerView xServerView;
     private final XServer xServer;
     private long nativeHandle = 0;
+    public static native long[] nativeLaunchPresents(long owner, boolean stop);
     private final Object lock = new Object();
 
     public final ViewTransformation viewTransformation = new ViewTransformation();

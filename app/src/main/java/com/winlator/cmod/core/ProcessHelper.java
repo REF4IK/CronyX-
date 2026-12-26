@@ -31,6 +31,9 @@ public abstract class ProcessHelper {
     public interface DebugProcessCallback extends DebugOutputCallback {
         void onProcessStarted(long processId, int pid);
         void onProcessExited(long processId, int exitCode, boolean outputDrained);
+        default void onProcessExited(long processId, int exitCode, boolean outputDrained, long drainMs) {
+            onProcessExited(processId, exitCode, outputDrained);
+        }
     }
     private static final byte SIGCONT = 18;
     private static final byte SIGSTOP = 19;
@@ -155,14 +158,15 @@ public abstract class ProcessHelper {
         Thread waiter = new Thread(() -> {
             try {
                 int status = process.waitFor();
-                long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(1500);
+                long exited = System.nanoTime();
+                long deadline = exited + java.util.concurrent.TimeUnit.SECONDS.toNanos(4);
                 for (Thread reader : new Thread[]{stdout, stderr}) {
                     long left = deadline - System.nanoTime();
                     if (reader != null && left > 0) reader.join(Math.max(1, java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(left)));
                 }
                 boolean drained = (stdout == null || !stdout.isAlive()) && (stderr == null || !stderr.isAlive());
                 for (DebugProcessCallback observer : observers) {
-                    try { observer.onProcessExited(processId, status, drained); }
+                    try { observer.onProcessExited(processId, status, drained, (System.nanoTime() - exited) / 1000000); }
                     catch (RuntimeException ignored) { }
                 }
             } catch (InterruptedException e) { Thread.currentThread().interrupt(); }

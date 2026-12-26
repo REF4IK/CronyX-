@@ -2,6 +2,14 @@
  * (g_vk.*), not the process-default system Adreno driver. */
 #define _POSIX_C_SOURCE 200809L
 #include "vk_present.h"
+#include "../../launch_presents.h"
+
+JNIEXPORT jlongArray JNICALL
+Java_com_winlator_cmod_runtime_display_wayland_WaylandCompositor_nativeLaunchPresents(
+        JNIEnv *env, jclass clazz, jlong owner, jboolean stop) {
+    (void)clazz;
+    return take_presents(env, owner, stop);
+}
 #include "vk_loader.h"
 #include "sc_layer.h"
 #include "effects_chain.h"
@@ -1775,6 +1783,7 @@ static int render_impl(int scene_w, int scene_h, const struct vkp_draw *draws, i
                                .pSwapchains = &g_swapchain, .pImageIndices = &img};
         const int64_t t_pres = perf_now();
         pr = g_vk.QueuePresentKHR(g_queue, &pi);
+        if (pr == VK_SUCCESS || pr == VK_SUBOPTIMAL_KHR) report_present();
         perf_add(&g_perf.present_ns, &g_perf.present_max_ns, &g_perf.presents, perf_now() - t_pres);
         if (k < ngen) presented_gen++;
         if (pr == VK_ERROR_OUT_OF_DATE_KHR || pr == VK_ERROR_SURFACE_LOST_KHR || pr == VK_ERROR_DEVICE_LOST) break;

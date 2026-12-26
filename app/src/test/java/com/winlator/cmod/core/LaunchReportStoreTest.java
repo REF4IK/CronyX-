@@ -27,7 +27,7 @@ public class LaunchReportStoreTest {
     }
 
     private String zipText(ZipFile zip, String name) throws IOException {
-        try (java.io.InputStream in = zip.getInputStream(zip.getEntry(name))) {
+        try (java.io.InputStream in = zip.getInputStream(zip.getEntry(LaunchReportLogRouter.Folder.archivePath(name)))) {
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
@@ -47,7 +47,10 @@ public class LaunchReportStoreTest {
         assertEquals("game_window_observed", reopened.snapshot().get("lastStage").getAsString());
         assertEquals(110, reopened.snapshot().get("firstWindowAfterMs").getAsLong());
         try (ZipFile zip = new ZipFile(reopened.export(temp.newFolder()))) {
-            assertEquals(3, zip.size());
+            assertEquals(6, zip.size());
+            assertTrue(zipText(zip, "DIAGNOSIS.txt").contains("droppedLines: 17"));
+            assertTrue(zipText(zip, "shutdown.log").contains("activity_destroyed"));
+            assertTrue(zipText(zip, "timeline.log").contains("110 ms  game_window_observed"));
             assertTrue(zipText(zip, "process.log").contains("a real process line"));
             assertTrue(zipText(zip, "report.txt").contains("droppedLines: 17"));
             assertTrue(zipText(zip, "report.json").contains("proton-9.0-x86_64"));
@@ -64,6 +67,7 @@ public class LaunchReportStoreTest {
         assertEquals("interrupted", data.get("status").getAsString());
         assertFalse(data.has("endedAt"));
         assertFalse(data.get("windowObserved").getAsBoolean());
+        assertEquals(10, data.get("firstCompositorFrameMs").getAsLong());
         reopened.finish("closed");
         reopened.recover();
         assertEquals("closed", reopened.snapshot().get("status").getAsString());
@@ -117,8 +121,8 @@ public class LaunchReportStoreTest {
         store.log("LAST ERROR: example failure");
         store.finish("closed");
         try (ZipFile zip = new ZipFile(store.export(temp.newFolder()))) {
-            assertTrue(zip.getEntry("process.log").getSize() <= LaunchReportStore.LOG_BYTES);
-            assertTrue(zip.getEntry("process-previous.log").getSize() <= LaunchReportStore.LOG_BYTES);
+            assertTrue(zip.getEntry("Logs/process.log").getSize() <= LaunchReportStore.LOG_BYTES);
+            assertTrue(zip.getEntry("Logs/process-previous.log").getSize() <= LaunchReportStore.LOG_BYTES);
             assertTrue(zipText(zip, "process.log").contains("LAST ERROR: example failure"));
             assertTrue(zipText(zip, "report.json").contains("logRotated"));
         }
@@ -132,7 +136,8 @@ public class LaunchReportStoreTest {
         store.update(fields);
         for (int i = 0; i < 200; i++) store.stage("stage", i, "界".repeat(10000));
         JsonObject data = LaunchReportStore.latest(root, new LaunchReportStore.Redactor()).snapshot();
-        assertEquals(128, data.getAsJsonObject("fields").size());
+        assertEquals(256, data.getAsJsonObject("fields").size());
+        assertEquals(246, data.get("omittedFields").getAsInt());
         assertEquals(128, data.getAsJsonArray("stages").size());
         for (int i = 0; i < 5; i++) create(root, new LaunchReportStore.Redactor()).finish("closed");
         assertEquals(3, root.listFiles(File::isDirectory).length);

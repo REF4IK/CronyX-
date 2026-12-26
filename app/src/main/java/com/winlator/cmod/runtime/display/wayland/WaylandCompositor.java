@@ -134,6 +134,7 @@ public final class WaylandCompositor {
     // Lifecycle. Session settings (hide shell, output size and rate, FPS limit, zero-copy, UBWC)
     // are stored before the start call; the compositor thread reads them as it runs.
     public static native boolean nativeIsRunning();
+    public static native long[] nativeLaunchPresents(long owner, boolean stop);
     public static native boolean nativeAwaitReady(int timeoutMs);
     public static native void nativeSetLogDir(String dir);
     public static native void nativeStart(String xdgRuntimeDir);

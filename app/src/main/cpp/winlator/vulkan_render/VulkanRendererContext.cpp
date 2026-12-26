@@ -1,6 +1,12 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #include "VulkanRendererContext.h"
+#include "../../launch_presents.h"
+
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_com_winlator_cmod_renderer_VulkanRenderer_nativeLaunchPresents(JNIEnv* env, jclass, jlong owner, jboolean stop) {
+    return take_presents(env, owner, stop);
+}
 #include "lsfg/lsfg_engine.h"
 #include "lsfg/lsfg_vkd.h"
 #include <stdexcept>
@@ -1690,6 +1696,7 @@ ok=true;}catch(...){}
         pi.waitSemaphoreCount=1; pi.pWaitSemaphores=&sSem;
         pi.swapchainCount=1; pi.pSwapchains=scs; pi.pImageIndices=&fgPlan_.imgIdx[k];
         res=vk_.QueuePresentKHR(graphicsQueue,&pi);
+        if (res == VK_SUCCESS || res == VK_SUBOPTIMAL_KHR) report_present();
         presented++;
         if (res==VK_ERROR_OUT_OF_DATE_KHR||res==VK_ERROR_SURFACE_LOST_KHR) {
             // The swapchain recreate this triggers also rebuilds the

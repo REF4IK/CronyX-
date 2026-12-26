@@ -910,6 +910,7 @@ private fun runShortcut(ctx: android.content.Context, shortcut: Shortcut, debugM
         intent.putExtra("container_id", shortcut.container.id)
         intent.putExtra("shortcut_path", shortcut.file?.absolutePath ?: "")
         intent.putExtra(LaunchDebugConfig.EXTRA_DEBUG_MODE, debugMode)
+        if (debugMode) intent.putExtra("shortcut_name", shortcut.name)
         if (debugMode) intent.putExtra("debug_report_game_key", com.winlator.cmod.core.LaunchReportManager.gameKey(shortcut.container.id, shortcut))
         ctx.startActivity(intent)
     } catch (e: Exception) {

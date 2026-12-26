@@ -13,7 +13,6 @@ import java.io.FileReader;
 import java.io.RandomAccessFile;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -25,7 +24,7 @@ public class SensorReader {
 
     private static final String TAG = "SensorReader";
     private static final Pattern NUMBER_PATTERN = Pattern.compile("(\\d+)");
-    private static final Set<String> loggedFailPaths = new HashSet<>();
+    private static final Set<String> loggedFailPaths = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private long lastCpuTotal = -1L;
     private long lastCpuIdle = -1L;
@@ -54,6 +53,70 @@ public class SensorReader {
     private static final double RUNTIME_SMOOTHING_NEW_WEIGHT = 0.35;
 
     private interface ThermalZoneRanker { Integer rank(String type); }
+
+    private final java.util.Map<String, String> reportSources = new java.util.LinkedHashMap<>();
+    private List<String> frequencyPaths;
+    java.util.Map<String, String> reportSources() { return reportSources; }
+
+    // The HUD's generic numbered-zone fallbacks cannot establish which chip was measured.
+    Float reportTemperature(boolean gpu) {
+        String key = gpu ? "sensor.gpuC" : "sensor.cpuC";
+        for (String[] zone : discoverAllThermalZones()) {
+            String type = zone[0];
+            boolean graphics = type.contains("gpu") || type.contains("g3d") || type.contains("mali");
+            if (gpu != graphics || !gpu && !(type.contains("cpu") || type.contains("cluster"))) continue;
+            Long value = readLong(zone[1]);
+            if (value == null || value < 1000 || value > 150000) continue;
+            reportSources.put(key, type + " " + zone[1] + " (named zone, milliC)");
+            return value / 1000f;
+        }
+        if (gpu) for (String path : SystemSensorPaths.GPU_TEMP_FILES) {
+            if (path.contains("thermal_zone")) continue;
+            Long raw = readLong(path);
+            if (raw == null || raw <= 0 || raw > 150000) continue;
+            reportSources.put(key, path + " (GPU node, inferred units)");
+            return raw > 10000 ? raw / 1000f : parseTempCelsius(parseTemperature(raw.toString()));
+        }
+        reportSources.put(key, "N/A: no readable identified sensor");
+        return null;
+    }
+
+    Integer reportGpuMHz() {
+        if (sampleMaliCounters() && lastMaliClock > 0) {
+            reportSources.put("sensor.gpuMHz", "Mali hardware counter");
+            return lastMaliClock;
+        }
+        if (frequencyPaths == null) {
+            frequencyPaths = new ArrayList<>();
+            frequencyPaths.add(SystemSensorPaths.GPU_CUR_FREQ_PATH);
+            frequencyPaths.addAll(Arrays.asList(SystemSensorPaths.GPU_CUR_FREQ_ALTERNATIVES));
+            frequencyPaths.add("/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq");
+            for (String root : new String[]{SystemSensorPaths.DEVFREQ_DIR, SystemSensorPaths.VIRTUAL_DEVFREQ_DIR, SystemSensorPaths.PLATFORM_DIR}) {
+                File[] nodes = new File(root).listFiles();
+                if (nodes == null) continue;
+                for (File node : nodes) for (String token : SystemSensorPaths.GPU_NODE_TOKENS) {
+                    String name = node.getName().toLowerCase(Locale.ROOT);
+                    if (!name.contains(token) || name.contains("bus") || name.contains("memlat") || name.contains("bw")) continue;
+                    for (String suffix : new String[]{"cur_freq", "devfreq/cur_freq", "gpuclk", "clock"}) {
+                        File file = new File(node, suffix);
+                        if (file.canRead()) frequencyPaths.add(file.getPath());
+                    }
+                    break;
+                }
+            }
+        }
+        for (String path : frequencyPaths) {
+            Long raw = readLong(path);
+            if (raw == null) continue;
+            long scale = raw >= 10000000 ? 1000000 : raw >= 10000 ? 1000 : 1;
+            long mhz = raw / scale;
+            if (mhz < 10 || mhz > 5000) continue;
+            reportSources.put("sensor.gpuMHz", path + " (inferred divisor=" + scale + ")");
+            return (int)mhz;
+        }
+        reportSources.put("sensor.gpuMHz", "N/A: no readable current frequency; checked " + frequencyPaths.size() + " nodes");
+        return null;
+    }
 
     public String getCpuTemperature() {
         for (String path : SystemSensorPaths.CPU_TEMP_FILES) {
@@ -88,14 +151,18 @@ public class SensorReader {
     }
 
     public String getGpuLoad() {
-        if (sampleMaliCounters() && lastMaliLoad >= 0) return lastMaliLoad + "%";
+        if (sampleMaliCounters() && lastMaliLoad >= 0) {
+            reportSources.put("sensor.gpuPct", "Mali hardware counter");
+            return lastMaliLoad + "%";
+        }
         for (String path : discoverGpuLoadPaths()) {
             String parsed = parseGpuLoadFile(path);
-            if (parsed != null) return parsed;
+            if (parsed != null) { reportSources.put("sensor.gpuPct", path); return parsed; }
         }
         // Adreno: sysfs is blocked on newer Android; read the KGSL memstore instead.
         Integer kgsl = KgslLoadFallback.busyPercent();
-        if (kgsl != null) return kgsl + "%";
+        if (kgsl != null) { reportSources.put("sensor.gpuPct", "KGSL busy estimate"); return kgsl + "%"; }
+        reportSources.put("sensor.gpuPct", "N/A");
         return "N/A";
     }
 
@@ -508,6 +575,8 @@ public class SensorReader {
         lastMaliGpuInfoMs = -1L;
         lastMaliGpuInfoWallMs = 0L;
     }
+
+    void closeCounters() { maliCounters.close(); }
 
     public void reset() {
         resetCpuState();
