@@ -31,6 +31,20 @@ public abstract class ImageFsInstaller {
         void onProgress(int progress);
         void onFinished(boolean success);
         default void onStageChanged(Stage stage) {}
+        default void onDownloadStarted(Download download) {}
+    }
+
+    // The UI samples the byte counter instead of recomposing for every 8 KiB read.
+    public static final class Download {
+        public final String name;
+        public final long size;
+        public volatile long downloaded;
+
+        Download(String name, long size, long existing) {
+            this.name = name;
+            this.size = size;
+            this.downloaded = existing;
+        }
     }
 
     private static void resetContainerImgVersions(Context context) {
@@ -82,7 +96,7 @@ public abstract class ImageFsInstaller {
         return allOk;
     }
 
-    private static boolean ensureAllImagesDownloaded(final Context context, final WineImages.ProgressListener listener) {
+    private static boolean ensureAllImagesDownloaded(final Context context, final OnProgressListener listener) {
         final long wineTotal = WineImages.getTotalSize();
         final long componentsTotal = DownloadedAssets.getTotalSize();
         final long total = wineTotal + componentsTotal;
@@ -96,7 +110,7 @@ public abstract class ImageFsInstaller {
                 listener.onProgress(overall);
             }
         };
-        if (!WineImages.ensureDownloaded(context, scaled)) return false;
+        if (!WineImages.ensureDownloaded(context, scaled, listener)) return false;
 
         WineImages.ProgressListener scaledComponents = percent -> {
             long packed = wineTotal + percent * componentsTotal / 100L;
@@ -106,7 +120,7 @@ public abstract class ImageFsInstaller {
                 listener.onProgress(overall);
             }
         };
-        return DownloadedAssets.ensureDownloaded(context, scaledComponents);
+        return DownloadedAssets.ensureDownloaded(context, scaledComponents, listener);
     }
 
     public static void installFromAssets(final Context context) {
@@ -127,9 +141,7 @@ public abstract class ImageFsInstaller {
                 listener.onStageChanged(imagesReady ? Stage.INSTALLING : Stage.DOWNLOADING);
                 listener.onProgress(0);
             }
-            if (!imagesReady && !ensureAllImagesDownloaded(context, percent -> {
-                if (listener != null) listener.onProgress(percent);
-            })) {
+            if (!imagesReady && !ensureAllImagesDownloaded(context, listener)) {
                 if (listener != null) listener.onFinished(false);
                 executor.shutdown();
                 return;
@@ -175,9 +187,7 @@ public abstract class ImageFsInstaller {
                 listener.onStageChanged(Stage.DOWNLOADING);
                 listener.onProgress(0);
             }
-            boolean success = ensureAllImagesDownloaded(context, percent -> {
-                if (listener != null) listener.onProgress(percent);
-            });
+            boolean success = ensureAllImagesDownloaded(context, listener);
             if (listener != null) listener.onFinished(success);
             executor.shutdown();
         });

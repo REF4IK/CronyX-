@@ -120,7 +120,6 @@ fun WinlatorApp(
     onLanguageChange: (String) -> Unit,
     onOpenSteam: () -> Unit,
     onOpenFileManager: () -> Unit,
-    onImageFsReady: () -> Unit = {},
 ) {
     var currentScreen by remember { mutableStateOf<Screen>(initialScreen) }
     var showGPUPerformance by remember { mutableStateOf(false) }
@@ -157,8 +156,8 @@ fun WinlatorApp(
     var showContentsInstallConfirm by remember { mutableStateOf(false) }
 
     // First launch dialog state
-    var showFirstLaunchDialog by remember { mutableStateOf(false) }
-    var firstLaunchDarkMode by remember { mutableStateOf(false) }
+    var setupPending by remember { mutableStateOf(!preferences.getBoolean("first_launch_completed", false)) }
+    var firstLaunchDarkMode by rememberSaveable { mutableStateOf(isDarkMode) }
 
     // ── Авто-проверка обновлений при запуске ──
     var showUpdateDialog by remember { mutableStateOf(false) }
@@ -182,6 +181,7 @@ fun WinlatorApp(
         )
     }
     var installProgress by remember { mutableIntStateOf(0) }
+    var activeDownload by remember { mutableStateOf<com.winlator.cmod.xenvironment.ImageFsInstaller.Download?>(null) }
     var installStage by remember {
         mutableStateOf(
             if (com.winlator.cmod.xenvironment.WineImages.areAllReady(context) &&
@@ -214,11 +214,17 @@ fun WinlatorApp(
                 }
 
                 override fun onStageChanged(stage: com.winlator.cmod.xenvironment.ImageFsInstaller.Stage) {
+                    activeDownload = null
                     installStage = stage
                     installProgress = 0
                 }
 
+                override fun onDownloadStarted(download: com.winlator.cmod.xenvironment.ImageFsInstaller.Download) {
+                    activeDownload = download
+                }
+
                 override fun onFinished(success: Boolean) {
+                    activeDownload = null
                     isInstalling = false
                     containersRefreshKey++
                 }
@@ -231,28 +237,7 @@ fun WinlatorApp(
         }
     }
 
-    // Уведомляем хост о готовности ImageFs (один раз на сессию), чтобы запросить
-    // разрешения уже после распаковки и после закрытия диалога первого запуска.
-    // rememberSaveable — защита от повторного вызова при recreate() Activity.
-    var permissionsRequested by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(isInstalling, showFirstLaunchDialog) {
-        if (!isInstalling && !showFirstLaunchDialog && !permissionsRequested) {
-            permissionsRequested = true
-            onImageFsReady()
-        }
-    }
-
-    // После завершения установки ImageFs проверяем, нужно ли показать диалог первого запуска
-    val isFirstLaunch = remember {
-        !preferences.getBoolean("first_launch_completed", false)
-    }
-
-    LaunchedEffect(isInstalling, isFirstLaunch) {
-        if (!isInstalling && isFirstLaunch) {
-            firstLaunchDarkMode = false
-            showFirstLaunchDialog = true
-        }
-    }
+    val showFirstLaunchDialog = setupPending && !isInstalling
 
     // Авто-проверка обновлений: после установки ImageFs и закрытия диалога первого запуска,
     // если в настройках включено уведомление. Колбэк приходит с фонового потока — свитчим на UI.
@@ -370,6 +355,7 @@ fun WinlatorApp(
             progress = installProgress,
             isFinished = installStage == com.winlator.cmod.xenvironment.ImageFsInstaller.Stage.INSTALLING && installProgress >= 100,
             stage = installStage,
+            download = activeDownload,
         )
     } else {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -709,17 +695,12 @@ fun WinlatorApp(
             // Диалог первого запуска — поверх всего
             if (showFirstLaunchDialog) {
                 FirstLaunchDialog(
-                    preferences = preferences,
                     isDarkMode = firstLaunchDarkMode,
-                    onThemeSelected = { dark ->
-                        firstLaunchDarkMode = dark
-                        // Немедленно обновляем pref, чтобы тема применилась
-                        preferences.edit().putBoolean("dark_mode", dark).apply()
-                    },
-                    onDismiss = {
-                        showFirstLaunchDialog = false
-                        // Применяем выбранную тему через recreate в Activity
-                        onDarkModeChange(firstLaunchDarkMode)
+                    onThemeSelected = { firstLaunchDarkMode = it },
+                    onFinish = { applyTheme ->
+                        if (applyTheme) onDarkModeChange(firstLaunchDarkMode)
+                        preferences.edit().putBoolean("first_launch_completed", true).apply()
+                        setupPending = false
                     },
                 )
             }

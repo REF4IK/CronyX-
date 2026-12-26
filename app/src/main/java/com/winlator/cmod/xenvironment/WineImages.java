@@ -101,7 +101,8 @@ public final class WineImages {
         listener.onProgress(percent);
     }
 
-    public static boolean ensureDownloaded(Context context, ProgressListener listener) {
+    public static boolean ensureDownloaded(Context context, ProgressListener listener,
+                                           ImageFsInstaller.OnProgressListener installer) {
         File dir = getDir(context);
         long completed = 0;
         int[] lastPercent = {-1};
@@ -129,7 +130,10 @@ public final class WineImages {
             boolean ok = false;
             for (int attempt = 0; attempt < 2 && !ok; attempt++) {
                 final long base = completed;
+                ImageFsInstaller.Download file = new ImageFsInstaller.Download(name, expected, part.length());
+                if (installer != null) installer.onDownloadStarted(file);
                 ok = Downloader.downloadFile(RELEASE_URL + name, part, true, (downloaded, total) -> {
+                    file.downloaded = downloaded;
                     long overall = base + Math.max(0L, Math.min(downloaded, expected));
                     int percent = (int) Math.min(99L, overall * 100L / TOTAL_SIZE);
                     reportProgress(listener, percent, lastPercent);

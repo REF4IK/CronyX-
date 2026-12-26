@@ -614,6 +614,9 @@
     <string name="installing_system_files">Installing System FilesРІР‚В¦</string>
     <string name="installing_winetricks">Installing dependencies with winetricks...</string>
     <string name="downloading_system_files">Downloading system files...</string>
+    <string name="inst_file_size">Downloaded %1$s of %2$s</string>
+    <string name="inst_download_speed">%1$s/s</string>
+    <string name="inst_overall_progress">Overall: %1$d%%</string>
     <string name="intermediate">Intermediate</string>
     <string name="invalid_container">Invalid Path</string>
     <string name="invalid_path">Not a valid save directory path</string>
@@ -1835,6 +1838,17 @@
 
     <!-- First Launch Dialog strings -->
     <string name="welcome_title">Welcome!</string>
+    <string name="setup_intro">Choose a theme and enable the features you need. You can skip any step.</string>
+    <string name="setup_files">File access</string>
+    <string name="setup_files_hint">Access games and folders on this device</string>
+    <string name="setup_notifications">Notifications</string>
+    <string name="setup_notifications_hint">See download progress</string>
+    <string name="setup_dll_hint">Enable frame generation if you own Lossless Scaling</string>
+    <string name="setup_allow">Allow</string>
+    <string name="setup_choose">Choose file</string>
+    <string name="setup_done">Done</string>
+    <string name="setup_continue">Continue</string>
+    <string name="setup_settings_error">Could not open Android settings</string>
     <string name="welcome_greeting">Hello!\nChoose the theme that suits you.\nYou can always change it in settings.</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>

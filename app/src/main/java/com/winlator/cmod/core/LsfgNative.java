@@ -78,22 +78,34 @@ public final class LsfgNative {
     }
 
     public static boolean importGlobalLosslessDll(Context context, Uri uri) {
+        return importGlobalLosslessDll(context, uri, false);
+    }
+
+    public static boolean importGlobalLosslessDll(Context context, Uri uri, boolean checkShaders) {
         File dllFile = globalDllFile(context);
         if (context == null || dllFile == null || uri == null) return false;
         File parent = dllFile.getParentFile();
         if (parent != null) parent.mkdirs();
-        try (InputStream in = context.getContentResolver().openInputStream(uri);
-             OutputStream out = new java.io.FileOutputStream(dllFile)) {
-            if (in == null) return false;
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            FileUtils.chmod(dllFile, 0644);
+        File pending = null;
+        try {
+            pending = File.createTempFile("lossless-", ".dll", parent);
+            try (InputStream in = context.getContentResolver().openInputStream(uri);
+                 OutputStream out = new java.io.FileOutputStream(pending)) {
+                if (in == null) return false;
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            }
+            if (pending.length() == 0 || (checkShaders && validate(pending) != STATUS_OK)) return false;
+            FileUtils.chmod(pending, 0644);
+            if (!pending.renameTo(dllFile)) return false;
             Log.i(TAG, "Imported global Lossless.dll, size=" + dllFile.length());
             return dllFile.isFile() && dllFile.length() > 0;
         } catch (Throwable t) {
             Log.e(TAG, "Failed to import global Lossless.dll", t);
             return false;
+        } finally {
+            if (pending != null) pending.delete();
         }
     }
 

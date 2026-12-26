@@ -1,14 +1,10 @@
 package com.winlator.cmod
 
-import android.Manifest
 import android.content.Intent
 import android.content.SharedPreferences
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
-import android.provider.Settings
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -46,8 +41,6 @@ class MainActivity : AppCompatActivity() {
         @JvmField
         var PACKAGE_NAME: String = ""
 
-        const val PERMISSION_WRITE_EXTERNAL_STORAGE_REQUEST_CODE: Byte = 1
-        const val PERMISSION_NOTIFICATIONS_REQUEST_CODE: Byte = 5
         const val OPEN_FILE_REQUEST_CODE: Byte = 2
         const val EDIT_INPUT_CONTROLS_REQUEST_CODE: Byte = 3
         const val OPEN_DIRECTORY_REQUEST_CODE: Byte = 4
@@ -223,7 +216,6 @@ class MainActivity : AppCompatActivity() {
                                     val intent = Intent(this@MainActivity, FileManagerActivity::class.java)
                                     startActivityForResult(intent, 1001)
                                 },
-                                onImageFsReady = { requestPermissionsAfterInstall() },
                             )
                         }
                     }
@@ -272,28 +264,6 @@ class MainActivity : AppCompatActivity() {
         // Drawer toggle handled in Compose layer
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<String>,
-        grantResults: IntArray,
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        when (requestCode) {
-            PERMISSION_WRITE_EXTERNAL_STORAGE_REQUEST_CODE.toInt() -> {
-                if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                    permissionStep = 1
-                    requestNextPermission()
-                } else {
-                    finish()
-                }
-            }
-            PERMISSION_NOTIFICATIONS_REQUEST_CODE.toInt() -> {
-                permissionStep = 2
-                requestNextPermission()
-            }
-        }
-    }
-
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == OPEN_FILE_REQUEST_CODE.toInt() && resultCode == RESULT_OK && data != null) {
@@ -303,80 +273,6 @@ class MainActivity : AppCompatActivity() {
             setResult(RESULT_OK)
             finish()
         }
-    }
-
-    /**
-     * Запрос runtime-разрешений после завершения распаковки ImageFs и закрытия
-     * диалога первого запуска. Вызывается из Compose через onImageFsReady.
-     * Шаги строго по очереди, каждый следующий — только после ответа
-     * пользователя на предыдущий: память → уведомления (Android 13+) →
-     * доступ ко всем файлам (Android 11+).
-     */
-    private var permissionStep = 0
-
-    fun requestPermissionsAfterInstall() {
-        permissionStep = 0
-        requestNextPermission()
-    }
-
-    private fun requestNextPermission() {
-        when (permissionStep) {
-            0 -> {
-                val hasWritePermission = ContextCompat.checkSelfPermission(
-                    this, Manifest.permission.WRITE_EXTERNAL_STORAGE
-                ) == PackageManager.PERMISSION_GRANTED
-                val hasReadPermission = ContextCompat.checkSelfPermission(
-                    this, Manifest.permission.READ_EXTERNAL_STORAGE
-                ) == PackageManager.PERMISSION_GRANTED
-                if (!hasWritePermission || !hasReadPermission) {
-                    ActivityCompat.requestPermissions(
-                        this,
-                        arrayOf(
-                            Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                            Manifest.permission.READ_EXTERNAL_STORAGE,
-                        ),
-                        PERMISSION_WRITE_EXTERNAL_STORAGE_REQUEST_CODE.toInt(),
-                    )
-                } else {
-                    permissionStep = 1
-                    requestNextPermission()
-                }
-            }
-            1 -> {
-                val needNotifications = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        ContextCompat.checkSelfPermission(
-                            this, Manifest.permission.POST_NOTIFICATIONS
-                        ) != PackageManager.PERMISSION_GRANTED
-                if (needNotifications) {
-                    ActivityCompat.requestPermissions(
-                        this,
-                        arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                        PERMISSION_NOTIFICATIONS_REQUEST_CODE.toInt(),
-                    )
-                } else {
-                    permissionStep = 2
-                    requestNextPermission()
-                }
-            }
-            2 -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
-                    showAllFilesAccessDialog()
-                }
-            }
-        }
-    }
-
-    private fun showAllFilesAccessDialog() {
-        android.app.AlertDialog.Builder(this)
-            .setTitle(R.string.all_files_access_required)
-            .setMessage(R.string.all_files_access_message)
-            .setPositiveButton(R.string.okay) { _, _ ->
-                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
-                intent.data = Uri.parse("package:$packageName")
-                startActivity(intent)
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
     }
 
     private fun applyLanguage(languageCode: String) {

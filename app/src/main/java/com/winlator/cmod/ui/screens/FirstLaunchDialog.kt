@@ -1,5 +1,31 @@
 package com.winlator.cmod.ui.screens
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.winlator.cmod.core.LsfgNative
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.winlator.cmod.ui.components.GlassSolidPill
 import com.winlator.cmod.ui.components.glassCardFill
 import com.winlator.cmod.ui.components.glassSheetFill
@@ -7,7 +33,6 @@ import com.winlator.cmod.ui.components.glassTitleColor
 import com.winlator.cmod.ui.components.GlassTokens
 import com.winlator.cmod.ui.components.glassCardBorder
 import com.winlator.cmod.ui.theme.ThemePrefs
-import android.content.SharedPreferences
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,21 +58,15 @@ import com.winlator.cmod.core.MmkvPreferences
 import com.winlator.cmod.R
 import com.winlator.cmod.ui.theme.getColorSchemeFor
 
-/**
- * Диалог первого запуска приложения.
- * Появляется после завершения установки ImageFs и предлагает выбрать тему (светлую или тёмную).
- * Пользователь может изменить тему позже в настройках.
- */
 @Composable
 fun FirstLaunchDialog(
-    preferences: SharedPreferences,
     isDarkMode: Boolean,
     onThemeSelected: (Boolean) -> Unit,
-    onDismiss: () -> Unit,
+    onFinish: (Boolean) -> Unit,
 ) {
     // Берём настройки темы один раз — диалог только для первого запуска
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val prefs = MmkvPreferences()
+    var importing by remember { mutableStateOf(false) }
+    val prefs = remember { MmkvPreferences() }
     val currentThemeId = prefs.getString(ThemePrefs.THEME_ID, ThemePrefs.DEFAULT_THEME_ID) ?: ThemePrefs.DEFAULT_THEME_ID
     val currentCustomColor = prefs.getInt("custom_theme_color", 0xFF1A6C59.toInt())
 
@@ -58,7 +77,7 @@ fun FirstLaunchDialog(
         getColorSchemeFor(currentThemeId, true, currentCustomColor)
     }
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {},
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             dismissOnBackPress = false,
@@ -67,8 +86,9 @@ fun FirstLaunchDialog(
     ) {
         Card(
             modifier = Modifier
+                .widthIn(max = 540.dp)
                 .fillMaxWidth()
-                .padding(24.dp),
+                .padding(12.dp),
             shape = RoundedCornerShape(24.dp),
             elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
             // Диалог перекрывает экран: почти непрозрачное стекло,
@@ -79,11 +99,11 @@ fun FirstLaunchDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(24.dp),
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(modifier = Modifier.height(12.dp))
-
                 // Заголовок
                 Text(
                     text = stringResource(R.string.welcome_title),
@@ -95,16 +115,11 @@ fun FirstLaunchDialog(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Приветствие
-                Text(
-                    text = stringResource(R.string.welcome_greeting),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    lineHeight = 22.sp,
-                )
-
-                Spacer(modifier = Modifier.height(24.dp))
+                Text(stringResource(R.string.setup_intro), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(16.dp))
+                SetupActions(importing) { importing = it }
+                Spacer(Modifier.height(16.dp))
 
                 // Выбор темы: Светлая / Тёмная
                 Row(
@@ -150,39 +165,125 @@ fun FirstLaunchDialog(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(24.dp))
-
-                // Кнопка подтверждения
-                GlassSolidPill(
-                    onClick = {
-                        // Сохраняем выбор навсегда
-                        preferences.edit()
-                            .putBoolean("dark_mode", isDarkMode)
-                            .putBoolean("first_launch_completed", true)
-                            .apply()
-                        onDismiss()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.start_using),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Подпись про настройки
-                Text(
-                    text = stringResource(R.string.can_change_in_settings),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    textAlign = TextAlign.Center,
-                )
             }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { onFinish(false) }, enabled = !importing, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.skip))
+                }
+                GlassSolidPill(onClick = { onFinish(true) }, enabled = !importing, modifier = Modifier.weight(1.2f)) {
+                    Text(stringResource(R.string.setup_continue))
+                }
+            }
+        }
+    }
+}
+
+private val storagePermissions = arrayOf(
+    Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE
+)
+
+private fun hasFileAccess(context: Context): Boolean =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager()
+    else storagePermissions.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
+
+@Composable
+private fun SetupActions(importing: Boolean, onBusy: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val notifications = remember(context) { NotificationManagerCompat.from(context) }
+    var filesReady by remember { mutableStateOf(hasFileAccess(context)) }
+    var notificationsReady by remember { mutableStateOf(notifications.areNotificationsEnabled()) }
+    var dllReady by remember { mutableStateOf(LsfgNative.globalDllPath(context) != null) }
+    var storageRequested by rememberSaveable { mutableStateOf(false) }
+    val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        filesReady = hasFileAccess(context)
+        notificationsReady = notifications.areNotificationsEnabled()
+    }
+    val storage = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        filesReady = hasFileAccess(context)
+    }
+    val document = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            onBusy(true)
+            scope.launch {
+                try {
+                    dllReady = withContext(Dispatchers.IO) {
+                        LsfgNative.importGlobalLosslessDll(context, uri, true)
+                    }
+                    if (dllReady) {
+                        val app = context.applicationContext
+                        Thread({ LsfgNative.ensureCache(app, false) }, "lsfg-native-cache").start()
+                    } else {
+                        Toast.makeText(context, R.string.lsfg_lossless_dll_import_failed, Toast.LENGTH_LONG).show()
+                    }
+                } finally {
+                    onBusy(false)
+                }
+            }
+        }
+    }
+    val packageUri = Uri.fromParts("package", context.packageName, null)
+    fun openSettings(intent: Intent, fallback: Intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)) {
+        if (runCatching { settings.launch(intent) }.isFailure && runCatching { settings.launch(fallback) }.isFailure) {
+            Toast.makeText(context, R.string.setup_settings_error, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SetupRow(Icons.Default.Folder, R.string.setup_files, R.string.setup_files_hint,
+            R.string.setup_allow, filesReady) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                openSettings(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, packageUri),
+                    Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            } else if (!storageRequested) {
+                storageRequested = true
+                storage.launch(storagePermissions)
+            } else {
+                openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri))
+            }
+        }
+        SetupRow(Icons.Default.Notifications, R.string.setup_notifications, R.string.setup_notifications_hint,
+            R.string.setup_allow, notificationsReady) {
+            // For targetSdk 28 Android controls when the runtime notification prompt appears.
+            openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+        }
+        SetupRow(Icons.Default.Bolt, R.string.lsfg_lossless_dll, R.string.setup_dll_hint,
+            R.string.setup_choose, dllReady, importing) {
+            try {
+                document.launch(arrayOf("*/*"))
+            } catch (_: android.content.ActivityNotFoundException) {
+                Toast.makeText(context, R.string.lsfg_lossless_dll_import_failed, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupRow(
+    icon: ImageVector, title: Int, hint: Int, action: Int,
+    ready: Boolean, busy: Boolean = false, onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(GlassTokens.CardRadius))
+            .background(glassCardFill()).clickable(enabled = !ready && !busy, onClick = onClick)
+            .animateContentSize().padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(title), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(hint), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        when {
+            busy -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            ready -> Icon(Icons.Default.CheckCircle, stringResource(R.string.setup_done), tint = Color(0xFF28B76B))
+            else -> Text(stringResource(action), style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary)
         }
     }
 }

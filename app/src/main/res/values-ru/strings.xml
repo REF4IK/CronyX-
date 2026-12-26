@@ -589,6 +589,9 @@
     <string name="installing_system_files">Установка системных файлов…</string>
     <string name="installing_winetricks">Установка зависимостей с помощью winetricks...</string>
     <string name="downloading_system_files">Загрузка системных файлов...</string>
+    <string name="inst_file_size">Скачано %1$s из %2$s</string>
+    <string name="inst_download_speed">%1$s/с</string>
+    <string name="inst_overall_progress">Всего: %1$d%%</string>
     <string name="intermediate">Промежуточный</string>
     <string name="invalid_container">Недействительный путь</string>
     <string name="invalid_path">Недействительный путь к папке сохранения</string>
@@ -1792,6 +1795,17 @@
 
     <!-- First Launch Dialog strings -->
     <string name="welcome_title">Добро пожаловать!</string>
+    <string name="setup_intro">Выберите тему и включите нужные функции. Любой пункт можно пропустить.</string>
+    <string name="setup_files">Доступ к файлам</string>
+    <string name="setup_files_hint">Для работы с играми и папками на устройстве</string>
+    <string name="setup_notifications">Уведомления</string>
+    <string name="setup_notifications_hint">Чтобы видеть ход загрузок</string>
+    <string name="setup_dll_hint">Для генерации кадров, если у вас есть Lossless Scaling</string>
+    <string name="setup_allow">Разрешить</string>
+    <string name="setup_choose">Выбрать файл</string>
+    <string name="setup_done">Готово</string>
+    <string name="setup_continue">Продолжить</string>
+    <string name="setup_settings_error">Не удалось открыть настройки Android</string>
     <string name="welcome_greeting">Привет!\nВыбери тему оформления, которая тебе по душе.\nТы всегда сможешь изменить её в настройках.</string>
     <string name="theme_light">Светлая</string>
     <string name="theme_dark">Тёмная</string>

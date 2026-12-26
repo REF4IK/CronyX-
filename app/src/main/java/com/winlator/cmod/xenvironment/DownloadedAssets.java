@@ -107,7 +107,8 @@ public final class DownloadedAssets {
      * Partial files use the .part suffix and are renamed only after a full
      * size check, so a killed download is safely resumed on the next launch.
      */
-    public static boolean ensureDownloaded(Context context, WineImages.ProgressListener listener) {
+    public static boolean ensureDownloaded(Context context, WineImages.ProgressListener listener,
+                                           ImageFsInstaller.OnProgressListener installer) {
         File dir = getDir(context);
         long completed = 0;
         int[] lastPercent = {-1};
@@ -139,7 +140,10 @@ public final class DownloadedAssets {
             boolean ok = false;
             for (int attempt = 0; attempt < 2 && !ok; attempt++) {
                 final long base = completed;
+                ImageFsInstaller.Download file = new ImageFsInstaller.Download(fileName, expected, part.length());
+                if (installer != null) installer.onDownloadStarted(file);
                 ok = Downloader.downloadFile(RELEASE_URL + fileName, part, true, (downloaded, total) -> {
+                    file.downloaded = downloaded;
                     long overall = base + Math.max(0L, Math.min(downloaded, expected));
                     int percent = (int) Math.min(99L, overall * 100L / TOTAL_SIZE);
                     reportProgress(listener, percent, lastPercent);
