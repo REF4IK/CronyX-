@@ -1,5 +1,7 @@
 package com.winlator.cmod.ui.screens
 
+import com.winlator.cmod.core.LaunchStyle
+
 import androidx.compose.foundation.shape.CircleShape
 import com.winlator.cmod.ui.components.GlassChoiceDialog
 import com.winlator.cmod.ui.components.glassSliderColors
@@ -79,6 +81,8 @@ fun CustomizationScreen(
 
     var showCornerRadiusDialog by remember { mutableStateOf(false) }
     var showAnimDialog by remember { mutableStateOf(false) }
+    var showLaunchStyles by remember { mutableStateOf(false) }
+    var launchStyle by remember(prefs) { mutableStateOf(LaunchStyle.read(prefs)) }
     var showColorPickerFor by remember { mutableStateOf<String?>(null) }
     var showThemeManager by remember { mutableStateOf(false) }
     var showWallpaperAdjust by remember { mutableStateOf(false) }
@@ -340,6 +344,13 @@ fun CustomizationScreen(
             SectionHeader(stringResource(com.winlator.cmod.R.string.animation_section), Icons.Filled.AutoAwesome)
             SettingsCard {
                 SettingsClickRow(
+                    icon = Icons.Filled.SportsEsports,
+                    title = stringResource(com.winlator.cmod.R.string.game_launch_screen),
+                    subtitle = stringResource(launchStyle.title),
+                    onClick = { showLaunchStyles = true }
+                )
+                SettingsDivider()
+                SettingsClickRow(
                     icon = Icons.Filled.Movie,
                     title = stringResource(com.winlator.cmod.R.string.animation_transition),
                     subtitle = animLabel(transitionAnim),
@@ -589,6 +600,19 @@ fun CustomizationScreen(
         )
     }
 
+    if (showLaunchStyles) {
+        ChoiceDialog(
+            title = stringResource(com.winlator.cmod.R.string.game_launch_screen),
+            options = LaunchStyle.values().map { it to stringResource(it.title) },
+            selected = launchStyle,
+            onDismiss = { showLaunchStyles = false },
+            onSelect = { style ->
+                launchStyle = style
+                saveInt(LaunchStyle.KEY, style.id)
+                showLaunchStyles = false
+            }
+        )
+    }
     if (showAnimDialog) {
         ChoiceDialog(
             title = stringResource(com.winlator.cmod.R.string.animation_transition),

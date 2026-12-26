@@ -1720,6 +1720,12 @@
     <!-- Theme Manager Strings -->
     <string name="theme_manager">Менеджер тем</string>
     <string name="customization">Кастомизация</string>
+    <string name="game_launch_screen">Экран запуска игры</string>
+    <string name="launch_flow">Поток</string>
+    <string name="launch_aurora">Аврора</string>
+    <string name="launch_cube">Куб</string>
+    <string name="launch_pixel">Пиксель</string>
+    <string name="launch_wine_particles">Частицы: Android → Wine</string>
     <string name="customization_desc">Масштаб, углы, своя тема, обои</string>
     <string name="custom_theme_hint">Выберите тему \"Своя палитра\" в менеджере тем, чтобы редактировать цвета.</string>
     <string name="select_theme">Выберите тему</string>

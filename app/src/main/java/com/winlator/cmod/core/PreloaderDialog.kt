@@ -74,9 +74,12 @@ class PreloaderDialog(private val activity: Activity) {
     private var _steamAppId by mutableStateOf<String?>(null)
     private var steamMode by mutableStateOf(false)
     private var exitMode by mutableStateOf(false)
+    private var gameLaunch by mutableStateOf(false)
 
     private var exitTriggered by mutableStateOf(false)
-    private var onFadeOutComplete: (() -> Unit)? = null
+    private var particleExit by mutableStateOf(false)
+    private var exitAnimationDone by mutableStateOf(false)
+    private var pendingExit: Runnable? = null
 
     // Плавное закрытие: fade-out альфы корня, потом настоящий dismiss
     private var closing by mutableStateOf(false)
@@ -167,6 +170,42 @@ class PreloaderDialog(private val activity: Activity) {
                 .graphicsLayer { alpha = fade.value }
                 .background(Color(0xFF0B0C11))
         ) {
+            if (particleExit) {
+                val timeline = remember { mutableFloatStateOf(3.65f) }
+                LaunchedEffect(Unit) {
+                    // Start on the first frame. Don't skip the transition if cleanup stalls the UI.
+                    var previous = withFrameNanos { it }
+                    while (timeline.floatValue > .55f) {
+                        val now = withFrameNanos { it }
+                        val deltaSeconds = (now - previous).coerceIn(0L, 50_000_000L) / 1_000_000_000f
+                        previous = now
+                        timeline.floatValue = (timeline.floatValue - deltaSeconds * 1.25f).coerceAtLeast(.55f)
+                    }
+                    withFrameNanos { }
+                    delay(400)
+                    exitAnimationDone = true
+                    pendingExit?.run()
+                }
+                Box(Modifier.fillMaxSize().background(LaunchStyle.WINE.background)) {
+                    WineParticles(timeline)
+                    if (exitAnimationDone) {
+                        Box(Modifier.align(Alignment.TopCenter).padding(16.dp)) { StageLabel() }
+                    }
+                }
+                return@Box
+            }
+            if (gameLaunch && !exitMode) {
+                val style = remember { LaunchStyle.read(MmkvPreferences()) }
+                GameLaunchScreen(style)
+                if (style != LaunchStyle.PIXEL && style != LaunchStyle.WINE) {
+                    ControllerHintToast(
+                        Modifier.align(Alignment.TopEnd).displayCutoutPadding()
+                            .padding(top = 24.dp, end = 22.dp).fillMaxWidth(0.46f).wrapContentWidth(Alignment.End)
+                    )
+                }
+                return@Box
+            }
+
             val appId = _steamAppId?.toIntOrNull()
 
             // Обложка: сильный блюр и низкая альфа, чтобы фон оставался ровным
@@ -262,42 +301,65 @@ class PreloaderDialog(private val activity: Activity) {
                     .padding(horizontal = 32.dp, vertical = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                val displayStage = stageText?.toString() ?: ""
-
-                AnimatedContent(
-                    targetState = displayStage,
-                    transitionSpec = {
-                        (fadeIn(tween(280)) + slideInVertically(animationSpec = tween(280)) { it / 4 })
-                            .togetherWith(fadeOut(tween(180)) + slideOutVertically(animationSpec = tween(180)) { -it / 4 })
-                    },
-                    label = "stage"
-                ) { stage ->
-                    if (stage.isNotEmpty()) {
-                        Text(
-                            text = stage,
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                shadow = Shadow(
-                                    color = Color.Black.copy(alpha = 0.85f),
-                                    offset = Offset(1f, 2f),
-                                    blurRadius = 4f
-                                )
-                            ),
-                            color = Color.White.copy(alpha = 0.85f),
-                            letterSpacing = 0.4.sp,
-                            textAlign = TextAlign.Center
-                        )
-                    } else {
-                        // Резервируем высоту, чтобы колонка не «прыгала» при первой стадии
-                        Spacer(modifier = Modifier.height(24.dp))
-                    }
-                }
-
+                StageLabel()
                 Spacer(modifier = Modifier.height(18.dp))
-
                 LoadingBar()
             }
+        }
+    }
 
+    @Composable
+    private fun GameLaunchScreen(style: LaunchStyle) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(style.background)) {
+            AnimatedLaunchScene(style)
+            if (style == LaunchStyle.WINE) return@BoxWithConstraints
+            val spacing = maxHeight * .035f
+            val trailWidth = (maxWidth * .27f).coerceIn(150.dp, 360.dp)
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = maxHeight * .045f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                StageLabel()
+                if (style != LaunchStyle.PIXEL) {
+                    Spacer(Modifier.height(spacing))
+                    LaunchTrail(Modifier.width(trailWidth).height(3.dp), style.accent)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun StageLabel() {
+        val displayStage = stageText?.toString() ?: ""
+
+        AnimatedContent(
+            targetState = displayStage,
+            transitionSpec = {
+                (fadeIn(tween(280)) + slideInVertically(animationSpec = tween(280)) { it / 4 })
+                    .togetherWith(fadeOut(tween(180)) + slideOutVertically(animationSpec = tween(180)) { -it / 4 })
+            },
+            label = "stage"
+        ) { stage ->
+            if (stage.isNotEmpty()) {
+                Text(
+                    text = stage,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        shadow = Shadow(
+                            color = Color.Black.copy(alpha = 0.85f),
+                            offset = Offset(1f, 2f),
+                            blurRadius = 4f
+                        )
+                    ),
+                    color = Color.White.copy(alpha = 0.85f),
+                    letterSpacing = 0.4.sp,
+                    textAlign = TextAlign.Center
+                )
+            } else {
+                // Резервируем высоту, чтобы колонка не «прыгала» при первой стадии
+                Spacer(modifier = Modifier.height(24.dp))
+            }
         }
     }
 
@@ -619,6 +681,7 @@ class PreloaderDialog(private val activity: Activity) {
         closeGeneration++
         forceDismissRunnable?.let { closeHandler.removeCallbacks(it) }
         forceDismissRunnable = null
+        gameLaunch = textResId == R.string.starting_up
         if (dialog == null) create()
         exitTriggered = false
         closing = false
@@ -667,6 +730,30 @@ class PreloaderDialog(private val activity: Activity) {
     @Synchronized
     fun setExitModeEnabled(exit: Boolean) {
         this.exitMode = exit
+        particleExit = exit && LaunchStyle.read(MmkvPreferences()) == LaunchStyle.WINE
+        exitAnimationDone = false
+        if (particleExit && closing) {
+            closeGeneration++
+            forceDismissRunnable?.let { closeHandler.removeCallbacks(it) }
+            forceDismissRunnable = null
+            closing = false
+        }
+    }
+
+    // Called on the UI thread once Wine cleanup and any save backup have finished.
+    fun finishContainerExit(finish: Runnable) {
+        if (!particleExit || exitAnimationDone || !isShowing()) {
+            dismissNow()
+            finish.run()
+            return
+        }
+        val completion = Runnable {
+            dismissNow()
+            if (!activity.isDestroyed && !activity.isFinishing) finish.run()
+        }
+        pendingExit = completion
+        // A paused window may no longer receive animation frames.
+        closeHandler.postDelayed(completion, 5500)
     }
 
     @Synchronized
@@ -689,10 +776,10 @@ class PreloaderDialog(private val activity: Activity) {
 
     @Synchronized
     fun close() {
-        if (dialog == null || closing) return
+        if (dialog == null || closing || particleExit) return
         val gen = closeGeneration
         activity.runOnUiThread {
-            if (dialog == null || closing || closeGeneration != gen) return@runOnUiThread
+            if (dialog == null || closing || particleExit || closeGeneration != gen) return@runOnUiThread
             // Диалог не показан — закрываем сразу, без анимации
             if (dialog?.isShowing != true) {
                 dismissNow()
@@ -710,6 +797,9 @@ class PreloaderDialog(private val activity: Activity) {
 
     @Synchronized
     private fun dismissNow() {
+        pendingExit?.let { closeHandler.removeCallbacks(it) }
+        pendingExit = null
+        particleExit = false
         forceDismissRunnable?.let { closeHandler.removeCallbacks(it) }
         forceDismissRunnable = null
         val d = dialog
@@ -725,6 +815,7 @@ class PreloaderDialog(private val activity: Activity) {
 
     fun closeOnUiThread() {
         activity.runOnUiThread {
+            if (particleExit) return@runOnUiThread
             exitTriggered = true
             close()
         }

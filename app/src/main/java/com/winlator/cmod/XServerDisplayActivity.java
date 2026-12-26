@@ -2208,8 +2208,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 if (xServerView != null) xServerView.setVisibility(View.GONE);
                 // Р—Р°РєСЂС‹РІР°РµРј РґРёР°Р»РѕРі РІС‹С…РѕРґР° Р”Рћ finish вЂ” РёРЅР°С‡Рµ WindowLeaked
                 // (РѕРєРЅРѕ РґРёР°Р»РѕРіР° РѕСЃС‚Р°С‘С‚СЃСЏ РІ WindowManager РїРѕСЃР»Рµ Р·Р°РєСЂС‹С‚РёСЏ Р°РєС‚РёРІРёС‚Рё)
-                if (preloaderDialog != null && preloaderDialog.isShowing()) preloaderDialog.close();
-
                 Runnable finishExit = () -> {
                     Intent mainIntent = new Intent(this, MainActivity.class);
                     mainIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -2219,7 +2217,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 if (finalBackupError != null) {
                     Toast.makeText(this, "Game saves backup failed: " + finalBackupError, Toast.LENGTH_LONG).show();
                 }
-                finishExit.run();
+                preloaderDialog.finishContainerExit(finishExit);
             });
         }, "game-exit-saves").start();
     }
@@ -2479,7 +2477,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     public void finish() {
 
-        if (guestEnvironmentStarted && !isExiting && !isFinishing()) {
+        // The active exit sequence calls super.finish() after cleanup and the final frame.
+        if (exitStarted.get()) return;
+        if (guestEnvironmentStarted && !isFinishing()) {
             exit();
             return;
         }

@@ -1763,6 +1763,12 @@
     <!-- Theme Manager Strings -->
     <string name="theme_manager">Theme Manager</string>
     <string name="customization">Customization</string>
+    <string name="game_launch_screen">Game launch screen</string>
+    <string name="launch_flow">Flow</string>
+    <string name="launch_aurora">Aurora</string>
+    <string name="launch_cube">Cube</string>
+    <string name="launch_pixel">Pixel</string>
+    <string name="launch_wine_particles">Particles: Android → Wine</string>
     <string name="customization_desc">Scale, corners, custom theme, wallpaper</string>
     <string name="custom_theme_hint">Select the \"Custom Palette\" theme in Theme Manager to edit colors.</string>
     <string name="select_theme">Select Theme</string>
