@@ -1625,6 +1625,11 @@
     <string name="game_exe_file">Файл игры (.exe)</string>
     <string name="game_exe_file_hint">Добавить игру через файл .exe</string>
     <string name="scanning_title">Сканирование…</string>
+    <string name="storefront_overview">Обзор</string>
+    <string name="storefront_media">Медиа</string>
+    <string name="storefront_requirements">Требования</string>
+    <string name="storefront_no_media">Нет доступных скриншотов или видео.</string>
+    <string name="storefront_no_requirements">Системные требования не указаны.</string>
     <string name="scanning_hint">Проверяем частые папки загрузки игр</string>
     <string name="scan_done_title">Сканирование завершено</string>
     <string name="scan_done_hint">На вашем устройстве найдены файлы игр</string>

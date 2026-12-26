@@ -29,6 +29,7 @@ import com.winlator.cmod.core.PreloaderDialog
 import com.winlator.cmod.saves.Save
 import com.winlator.cmod.saves.SaveManager
 import com.winlator.cmod.ui.WinlatorApp
+import com.winlator.cmod.ui.screens.CronyXSplash
 import com.winlator.cmod.ui.theme.ThemePrefs
 import com.winlator.cmod.ui.theme.WinlatorTheme
 import com.winlator.cmod.ui.theme.observeFloat
@@ -154,6 +155,8 @@ class MainActivity : AppCompatActivity() {
         supportActionBar?.hide()
 
         val editInputControls = intent.getBooleanExtra("edit_input_controls", false)
+        val launcherStart = savedInstanceState == null && !editInputControls &&
+            intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)
         val selectedProfileId = intent.getIntExtra("selected_profile_id", 0)
 
         if (editInputControls && selectedProfileId > 0) {
@@ -218,6 +221,8 @@ class MainActivity : AppCompatActivity() {
                                 },
                             )
                         }
+                        var showSplash by remember { mutableStateOf(launcherStart) }
+                        if (showSplash) CronyXSplash { showSplash = false }
                     }
                 }
             }

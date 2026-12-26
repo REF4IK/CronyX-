@@ -31,12 +31,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.winlator.cmod.R
 import com.winlator.cmod.ui.components.GlassSheetContent
-import com.winlator.cmod.ui.components.GlassSolidPill
 import com.winlator.cmod.ui.components.GlassTokens
 import com.winlator.cmod.ui.components.glassAccent
 import com.winlator.cmod.ui.components.glassDividerColor
 import com.winlator.cmod.ui.components.glassIsDark
-import com.winlator.cmod.ui.components.glassSheetFill
 import com.winlator.cmod.ui.components.glassTitleColor
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
@@ -55,8 +53,8 @@ internal fun GameDetailBottomBar(
     onPlay: () -> Unit,
 ) {
     val moreLabel = if (isRussian) "Еще меню" else "More menu"
-    val accent = glassAccent()
-    Surface(color = MaterialTheme.colorScheme.background) {
+    val accent = storefrontBlue()
+    Surface(color = storefrontBackground(), shadowElevation = 4.dp) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -70,8 +68,8 @@ internal fun GameDetailBottomBar(
                 modifier = Modifier
                     .size(54.dp)
                     .semantics { contentDescription = moreLabel },
-                shape = RoundedCornerShape(GlassTokens.InnerRadius),
-                color = glassSheetFill(),
+                shape = RoundedCornerShape(15.dp),
+                color = accent.copy(alpha = .10f),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Column(
@@ -95,17 +93,18 @@ internal fun GameDetailBottomBar(
                     }
                 }
             }
-            GlassSolidPill(
+            Button(
                 onClick = onPlay,
+                shape = RoundedCornerShape(15.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0872DF), contentColor = Color.White),
                 modifier = Modifier.weight(1f).height(54.dp),
             ) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (isRussian) "ИГРАТЬ" else "PLAY",
-                    fontSize = 18.sp,
+                    text = if (isRussian) "Играть" else "Play",
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp,
                     maxLines = 1,
                 )
             }

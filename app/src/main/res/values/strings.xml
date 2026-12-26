@@ -1669,6 +1669,11 @@
     <string name="game_exe_file">Game file (.exe)</string>
     <string name="game_exe_file_hint">Add a game via an .exe file</string>
     <string name="scanning_title">Scanning…</string>
+    <string name="storefront_overview">Overview</string>
+    <string name="storefront_media">Media</string>
+    <string name="storefront_requirements">Requirements</string>
+    <string name="storefront_no_media">No screenshots or videos available.</string>
+    <string name="storefront_no_requirements">No system requirements available.</string>
     <string name="scanning_hint">Checking common game download folders</string>
     <string name="scan_done_title">Scan complete</string>
     <string name="scan_done_hint">Game files were found on your device</string>

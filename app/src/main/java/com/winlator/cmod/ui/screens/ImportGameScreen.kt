@@ -18,6 +18,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Environment
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,7 +39,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VideogameAsset
@@ -42,7 +47,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -67,6 +80,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 private enum class ImportStep { SHEET, BROWSER, CONFIRM, SCANNING, RESULTS }
 
@@ -404,12 +420,7 @@ private fun ScanningScreen(onDone: (List<File>) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.padding(horizontal = 32.dp),
         ) {
-            Icon(
-                Icons.Filled.Folder,
-                contentDescription = null,
-                tint = glassValueColor().copy(alpha = 0.55f),
-                modifier = Modifier.size(120.dp),
-            )
+            FolderScanAnimation()
             Text(
                 text = stringResource(R.string.scanning_title),
                 color = glassTitleColor(),
@@ -421,6 +432,80 @@ private fun ScanningScreen(onDone: (List<File>) -> Unit) {
                 color = glassDescColor(),
                 style = MaterialTheme.typography.bodyMedium,
             )
+        }
+    }
+}
+
+@Composable
+private fun FolderScanAnimation() {
+    val phase = rememberInfiniteTransition(label = "Folder scan").animateFloat(
+        initialValue = -1.1f,
+        targetValue = -1.1f + (2 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(3490, easing = LinearEasing)),
+        label = "Magnifier position",
+    )
+    val cover = remember {
+        Brush.linearGradient(listOf(Color(0xFF80CAFF), Color(0xFF397BF2)), Offset(-40f, -46f), Offset(40f, 50f))
+    }
+    val tab = remember {
+        Path().apply {
+            moveTo(-60f, -43f)
+            quadraticBezierTo(-60f, -54f, -49f, -54f)
+            lineTo(-9f, -54f)
+            lineTo(7f, -39f)
+            lineTo(-60f, -39f)
+            close()
+        }
+    }
+    val gamepad = remember {
+        Path().apply {
+            moveTo(-49f, 20f)
+            quadraticBezierTo(-44f, -26f, -29f, -26f)
+            lineTo(29f, -26f)
+            quadraticBezierTo(44f, -26f, 49f, 20f)
+            quadraticBezierTo(49f, 41f, 33f, 32f)
+            lineTo(18f, 17f)
+            lineTo(-18f, 17f)
+            lineTo(-33f, 32f)
+            quadraticBezierTo(-49f, 41f, -49f, 20f)
+            close()
+        }
+    }
+    Canvas(Modifier.size(180.dp, 144.dp)) {
+        val x = sin(phase.value)
+        val y = cos(phase.value)
+        val unit = minOf(size.width / 180f, size.height / 144f)
+        translate(center.x, center.y - 3 * unit) {
+            scale(unit, pivot = Offset.Zero) {
+                translate(-8f, -3f) {
+                    drawPath(tab, Color(0xFF2C68CF))
+                    drawRoundRect(Color(0xFF2C68CF), Offset(-60f, -43f), Size(120f, 87f), CornerRadius(12f))
+                    drawRoundRect(Color(0xFFE3F4FF), Offset(-52f, -35f), Size(104f, 66f), CornerRadius(7f))
+                    drawRoundRect(cover, Offset(-63f, -25f), Size(126f, 71f), CornerRadius(12f))
+                    drawRoundRect(Color(0x97FFFFFF), Offset(-49f, -12f), Size(32f, 4f), CornerRadius(2f))
+                }
+                translate(35 * x, 3 + 13 * y) {
+                    drawLine(Color(0xFF18396C), Offset(20f, 21f), Offset(47f, 48f), 12f, StrokeCap.Round)
+                    drawCircle(Color(0xFF163965), 34f, Offset.Zero)
+                    drawCircle(Color(0xFFDCF4FF), 28f, Offset.Zero)
+                    scale(.42f, pivot = Offset.Zero) {
+                        drawPath(gamepad, Color(0xFF2070CE))
+                        drawRoundRect(Color.White, Offset(-32f, -5f), Size(21f, 6f), CornerRadius(2f))
+                        drawRoundRect(Color.White, Offset(-24.5f, -12.5f), Size(6f, 21f), CornerRadius(2f))
+                        drawCircle(Color.White, 4f, Offset(17f, 2f))
+                        drawCircle(Color.White, 4f, Offset(29f, -7f))
+                    }
+                }
+                val progress = ((x + .15f) * 1.6f).coerceIn(0f, 1f)
+                if (progress > 0f) translate(50f, -39f) {
+                    scale(progress * progress * (3 - 2 * progress), pivot = Offset.Zero) {
+                        drawCircle(Color.White, 15f, Offset.Zero)
+                        drawCircle(Color(0xFF0EB582), 12f, Offset.Zero)
+                        drawLine(Color.White, Offset(-5f, 0f), Offset(-1f, 4f), 2.6f, StrokeCap.Round)
+                        drawLine(Color.White, Offset(-1f, 4f), Offset(6f, -4f), 2.6f, StrokeCap.Round)
+                    }
+                }
+            }
         }
     }
 }

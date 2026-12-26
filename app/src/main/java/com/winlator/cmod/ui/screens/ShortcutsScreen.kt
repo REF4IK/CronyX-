@@ -31,6 +31,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -106,7 +107,7 @@ private val STEAM_GAME_INFO_CACHE = ConcurrentHashMap<Int, SteamGameInfo>()
 private val STEAM_NAME_TO_APP_ID_CACHE = ConcurrentHashMap<String, Int>()
 
 @Composable
-private fun rememberCachedSteamImage(url: String, fallbackUrl: String? = null): Any? {
+internal fun rememberCachedSteamImage(url: String, fallbackUrl: String? = null): Any? {
     val ctx = LocalContext.current
     var file by remember(url) { mutableStateOf<File?>(null) }
 
@@ -155,7 +156,7 @@ fun ShortcutsScreen(
             m to m.loadShortcuts()
         }
         manager = loaded.first
-        shortcuts = loaded.second
+        shortcuts = loaded.second.sortedByDescending { it.getExtra("favorite") == "1" }
     }
     var shortcutForClone by remember { mutableStateOf<Shortcut?>(null) }
     var showPublishDialog by remember { mutableStateOf<Shortcut?>(null) }
@@ -1413,7 +1414,7 @@ fun SteamInfoDialog(
     onSearchConfigs: (Shortcut) -> Unit = {},
 ) {
     val ctx = LocalContext.current
-    val locale = java.util.Locale.getDefault().language
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language
     val isRussian = locale == "ru"
 
     val scope = rememberCoroutineScope()
@@ -1585,7 +1586,7 @@ fun SteamInfoDialog(
     Box(modifier = Modifier.fillMaxSize()) {
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
+        color = storefrontBackground()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
                 Column(
@@ -1594,119 +1595,7 @@ fun SteamInfoDialog(
                         .weight(1f)
                         .verticalScroll(scrollState)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(220.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        MaterialTheme.colorScheme.primaryContainer,
-                                        MaterialTheme.colorScheme.surfaceVariant
-                                    )
-                                )
-                            )
-                    ) {
-                        if (gameInfo != null) {
-                            val heroUrl = remember(gameInfo) {
-                                "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${gameInfo!!.appId}/library_hero.jpg"
-                            }
-                            val capsuleUrl = remember(gameInfo) {
-                                "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${gameInfo!!.appId}/capsule_616x353.jpg"
-                            }
-                            val heroFile = rememberCachedSteamImage(heroUrl, capsuleUrl)
-                            val logoUrl = remember(gameInfo) {
-                                "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${gameInfo!!.appId}/logo.png"
-                            }
-                            val logoFile = rememberCachedSteamImage(logoUrl)
-                            
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                if (heroFile != null) {
-                                    coil.compose.AsyncImage(
-                                        model = heroFile,
-                                        contentDescription = gameInfo!!.name,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Crop
-                                    )
-                                }
-                                if (logoFile != null) {
-                                    coil.compose.AsyncImage(
-                                        model = logoFile,
-                                        contentDescription = null,
-                                        modifier = Modifier
-                                            .align(Alignment.Center)
-                                            .height(90.dp)
-                                            .padding(horizontal = 16.dp),
-                                        contentScale = ContentScale.Fit
-                                    )
-                                }
-                            }
-                        } else {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                var displayIcon by remember(shortcut) { mutableStateOf<android.graphics.Bitmap?>(null) }
-
-                                LaunchedEffect(shortcut) {
-                                    val loaded = withContext(Dispatchers.IO) { shortcut.getDisplayIcon() }
-                                    displayIcon = loaded
-                                    if (loaded == null) {
-                                        val extracted = withContext(Dispatchers.IO) { shortcut.extractAndSaveIcon() }
-                                        if (extracted != null) displayIcon = extracted
-                                    }
-                                }
-
-                                if (displayIcon != null) {
-                                    coil.compose.AsyncImage(
-                                        model = displayIcon,
-                                        contentDescription = shortcut.name,
-                                        modifier = Modifier.size(80.dp)
-                                    )
-                                } else {
-                                    Icon(
-                                        Icons.Filled.VideogameAsset,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(64.dp),
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.5f)
-                                    )
-                                }
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.Black.copy(alpha = 0.6f),
-                                            Color.Transparent,
-                                            Color.Black.copy(alpha = 0.8f)
-                                        )
-                                    )
-                                )
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                                .align(Alignment.TopCenter),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = gameInfo?.name ?: shortcut.name,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(onClick = onDismiss) {
-                                Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White)
-                            }
-                        }
-                    }
+                    StorefrontHeader(shortcut, gameInfo, onDismiss, onRefresh)
 
                     Column(
                         modifier = Modifier
@@ -1731,17 +1620,95 @@ fun SteamInfoDialog(
                             }
                         } else if (gameInfo != null) {
                             val info = gameInfo!!
-                            
-                            Row(
-                                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
+
+                            StorefrontStats(info, isRussian)
+                            var selectedTab by remember(shortcut) { mutableIntStateOf(0) }
+                            StorefrontTabs(selectedTab) { selectedTab = it }
+                            if (selectedTab == 0) {
+                                StorefrontOverview(info, isRussian)
+                            }
+                            if (selectedTab != 2) {
+                                val mediaOnly = selectedTab == 1
+                                if (mediaOnly && info.screenshots.isEmpty() && info.trailerUrl == null) {
+                                    Text(stringResource(R.string.storefront_no_media), color = glassDescColor())
+                                }
+                                if (info.screenshots.isNotEmpty() || info.trailerUrl != null) {
+                                    Text(
+                                        text = if (isRussian) "Скриншоты и видео" else "Screenshots & Video",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = storefrontBlue()
+                                    )
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        if (info.trailerUrl != null) {
+                                            item {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillParentMaxWidth(if (mediaOnly) .88f else .56f)
+                                                        .aspectRatio(16f / 9f)
+                                                        .clip(RoundedCornerShape(11.dp))
+                                                        .clickable { activeTrailerUrl = info.trailerUrl }
+                                                ) {
+                                                    coil.compose.AsyncImage(
+                                                        model = rememberCachedSteamImage(info.headerImage),
+                                                        contentDescription = "Video preview",
+                                                        modifier = Modifier.fillMaxSize(),
+                                                        contentScale = ContentScale.Crop
+                                                    )
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .background(Color.Black.copy(alpha = 0.4f))
+                                                    )
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(36.dp)
+                                                            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(percent = 50))
+                                                            .align(Alignment.Center),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Filled.PlayArrow,
+                                                            contentDescription = "Play Video",
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(24.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        itemsIndexed(info.screenshots) { currentIndex, ssUrl ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillParentMaxWidth(if (mediaOnly) .88f else .56f)
+                                                    .aspectRatio(16f / 9f)
+                                                    .clip(RoundedCornerShape(11.dp))
+                                                    .clickable { activeFullScreenScreenshotIndex = currentIndex }
+                                            ) {
+                                                coil.compose.AsyncImage(
+                                                    model = rememberCachedSteamImage(ssUrl),
+                                                    contentDescription = "screenshot",
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    contentScale = ContentScale.Crop
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                StorefrontRequirements(info, isRussian)
+                            }
+                            if (selectedTab == 0) {
                                 if (info.reviewScoreDesc.isNotEmpty() || info.totalReviews > 0) {
                                     GlassSurface(
-                                        modifier = Modifier.weight(1.2f).fillMaxHeight(),
+                                        modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         Column(
-                                            modifier = Modifier.fillMaxSize().padding(8.dp),
+                                            modifier = Modifier.fillMaxWidth().padding(8.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.Center
                                         ) {
@@ -1792,286 +1759,7 @@ fun SteamInfoDialog(
                                         }
                                     }
                                 }
-
-                                GlassSurface(
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.fillMaxSize().padding(8.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(
-                                                imageVector = Icons.Filled.VideogameAsset,
-                                                contentDescription = "Controller",
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                text = if (isRussian) "Геймпад" else "Controller",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            text = if (info.controllerSupport == "full") {
-                                                if (isRussian) "Полная" else "Full"
-                                            } else if (info.controllerSupport == "partial") {
-                                                if (isRussian) "Частичная" else "Partial"
-                                            } else {
-                                                if (isRussian) "Нет данных" else "No Data"
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (info.controllerSupport == "full") Color(0xFF4CAF50) else if (info.controllerSupport == "partial") Color(0xFFFF9800) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                            textAlign = TextAlign.Center
-                                        )
-                                    }
-                                }
-
-                                if (info.metacriticScore > 0) {
-                                    GlassSurface(
-                                        modifier = Modifier.weight(0.8f).fillMaxHeight(),
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.fillMaxSize().padding(8.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.Center
-                                        ) {
-                                            Text(
-                                                text = "Metacritic",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                                            )
-                                            Spacer(Modifier.height(4.dp))
-                                            Box(
-                                                modifier = Modifier
-                                                    .background(
-                                                        color = if (info.metacriticScore >= 75) Color(0xFF66CC33)
-                                                                else if (info.metacriticScore >= 50) Color(0xFFFFCC33)
-                                                                else Color(0xFFFF3333),
-                                                        shape = RoundedCornerShape(6.dp)
-                                                    )
-                                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                                            ) {
-                                                Text(
-                                                    text = info.metacriticScore.toString(),
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color.White
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
                             }
-
-                            GlassSurface(modifier = Modifier.fillMaxWidth()) {
-                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    if (info.releaseDate.isNotEmpty()) {
-                                        MetadataRow(label = if (isRussian) "Дата релиза" else "Release Date", value = info.releaseDate)
-                                    }
-                                    if (info.developers.isNotEmpty()) {
-                                        MetadataRow(label = if (isRussian) "Разработчик" else "Developer", value = info.developers.joinToString(", "))
-                                    }
-                                    if (info.publishers.isNotEmpty()) {
-                                        MetadataRow(label = if (isRussian) "Издатель" else "Publisher", value = info.publishers.joinToString(", "))
-                                    }
-                                    if (info.genres.isNotEmpty()) {
-                                        MetadataRow(label = if (isRussian) "Жанры" else "Genres", value = info.genres.joinToString(", "))
-                                    }
-                                }
-                            }
-
-                            Text(
-                                text = if (isRussian) "Описание" else "Description",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-
-                            val plainDescription = remember(info.description) {
-                                try {
-                                    android.text.Html.fromHtml(info.description, android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
-                                } catch (e: Throwable) {
-                                    info.description.replace("<[^>]*>".toRegex(), "").trim()
-                                }
-                            }
-
-                            Text(
-                                text = plainDescription,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-
-                            if (info.screenshots.isNotEmpty() || info.trailerUrl != null) {
-                                Text(
-                                    text = if (isRussian) "Скриншоты и видео" else "Screenshots & Video",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    if (info.trailerUrl != null) {
-                                        item {
-                                            Box(
-                                                modifier = Modifier
-                                                    .width(160.dp)
-                                                    .height(90.dp)
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .clickable { activeTrailerUrl = info.trailerUrl }
-                                            ) {
-                                                coil.compose.AsyncImage(
-                                                    model = rememberCachedSteamImage(info.headerImage),
-                                                    contentDescription = "Video preview",
-                                                    modifier = Modifier.fillMaxSize(),
-                                                    contentScale = ContentScale.Crop
-                                                )
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .background(Color.Black.copy(alpha = 0.4f))
-                                                )
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(36.dp)
-                                                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(percent = 50))
-                                                        .align(Alignment.Center),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        Icons.Filled.PlayArrow,
-                                                        contentDescription = "Play Video",
-                                                        tint = Color.White,
-                                                        modifier = Modifier.size(24.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    var idx = 0
-                                    items(info.screenshots) { ssUrl ->
-                                        val currentIndex = idx++
-                                        Box(
-                                            modifier = Modifier
-                                                .width(160.dp)
-                                                .height(90.dp)
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .clickable { activeFullScreenScreenshotIndex = currentIndex }
-                                        ) {
-                                            coil.compose.AsyncImage(
-                                                model = rememberCachedSteamImage(ssUrl),
-                                                contentDescription = "screenshot",
-                                                modifier = Modifier.fillMaxSize(),
-                                                contentScale = ContentScale.Crop
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (info.minRequirements.isNotEmpty() || info.recRequirements.isNotEmpty()) {
-                                var showRequirements by remember { mutableStateOf(false) }
-                                
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable { showRequirements = !showRequirements }
-                                            .padding(vertical = 10.dp, horizontal = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = if (isRussian) "Системные требования" else "System Requirements",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                        Icon(
-                                            imageVector = if (showRequirements) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                            contentDescription = "Toggle Requirements",
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    
-                                    if (showRequirements) {
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            if (info.minRequirements.isNotEmpty()) {
-                                                val minText = remember(info.minRequirements) {
-                                                    try {
-                                                        android.text.Html.fromHtml(info.minRequirements, android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
-                                                    } catch (e: Throwable) {
-                                                        info.minRequirements.replace("<[^>]*>".toRegex(), "").trim()
-                                                    }
-                                                }
-                                                GlassSurface(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    shape = RoundedCornerShape(8.dp),
-                                                ) {
-                                                    Column(modifier = Modifier.padding(12.dp)) {
-                                                        Text(
-                                                            text = if (isRussian) "Минимальные требования:" else "Minimum Requirements:",
-                                                            style = MaterialTheme.typography.titleSmall,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = MaterialTheme.colorScheme.secondary
-                                                        )
-                                                        Spacer(Modifier.height(4.dp))
-                                                        Text(
-                                                            text = minText,
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = MaterialTheme.colorScheme.onSurface
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            
-                                            if (info.recRequirements.isNotEmpty()) {
-                                                val recText = remember(info.recRequirements) {
-                                                    try {
-                                                        android.text.Html.fromHtml(info.recRequirements, android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
-                                                    } catch (e: Throwable) {
-                                                        info.recRequirements.replace("<[^>]*>".toRegex(), "").trim()
-                                                    }
-                                                }
-                                                GlassSurface(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    shape = RoundedCornerShape(8.dp),
-                                                ) {
-                                                    Column(modifier = Modifier.padding(12.dp)) {
-                                                        Text(
-                                                            text = if (isRussian) "Рекомендуемые требования:" else "Recommended Requirements:",
-                                                            style = MaterialTheme.typography.titleSmall,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = MaterialTheme.colorScheme.secondary
-                                                        )
-                                                        Spacer(Modifier.height(4.dp))
-                                                        Text(
-                                                            text = recText,
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = MaterialTheme.colorScheme.onSurface
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
                             Spacer(modifier = Modifier.height(32.dp))
                         } else {
                             Column(
@@ -2327,22 +2015,5 @@ fun SteamInfoDialog(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun MetadataRow(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "$label: ",
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.width(120.dp)
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
