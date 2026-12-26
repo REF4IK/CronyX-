@@ -20,14 +20,6 @@ fun SavesScreen() {
 }
 
 @Composable
-fun Box86_64RCScreen() {
-    PlaceholderScreen(
-        title = stringResource(R.string.box64_rc_file),
-        subtitle = "Configure Box86/Box64 environment variables"
-    )
-}
-
-@Composable
 fun ContentsScreen() {
     PlaceholderScreen(
         title = stringResource(R.string.contents),

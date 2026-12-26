@@ -207,7 +207,6 @@ public class ContainerManager {
         dstContainer.setCross86Config(srcContainer.getCross86Config());
         if ("cross86".equalsIgnoreCase(srcContainer.getEmulator())) dstContainer.setEmulator("cross86");
         dstContainer.setDesktopTheme(srcContainer.getDesktopTheme());
-        dstContainer.setRcfileId(srcContainer.getRCFileId());
         dstContainer.setWineVersion(srcContainer.getWineVersion());
         dstContainer.setFsr4NpuMode(srcContainer.getFsr4NpuMode());
         dstContainer.setFsr4NpuPower(srcContainer.getFsr4NpuPower());

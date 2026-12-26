@@ -46,7 +46,6 @@ import com.winlator.cmod.R;
 import com.winlator.cmod.box86_64.Box86_64EditPresetDialog;
 import com.winlator.cmod.box86_64.Box86_64Preset;
 import com.winlator.cmod.box86_64.Box86_64PresetManager;
-import com.winlator.cmod.box86_64.rc.RCManager;
 import com.winlator.cmod.container.Container;
 import com.winlator.cmod.container.ContainerManager;
 import com.winlator.cmod.contentdialog.AddEnvVarDialog;
@@ -133,7 +132,6 @@ public class ContainerDetailFragment extends Fragment {
     private Spinner box64PresetSpinner;
     private Spinner fexcorePresetSpinner;
     private EnvVarsView envVarsView;
-    private int selectedRcFileId;
     private String pendingContainerProfileJson;
 
     private View rootView;
@@ -325,9 +323,6 @@ public class ContainerDetailFragment extends Fragment {
 
         Spinner sStartupSelection = view.findViewById(R.id.SStartupSelection);
         sStartupSelection.setPopupBackgroundResource(isDarkMode ? R.drawable.content_dialog_background_dark : R.drawable.content_dialog_background);
-
-        Spinner sRCFile = view.findViewById(R.id.SRCFile);
-        sRCFile.setPopupBackgroundResource(isDarkMode ? R.drawable.content_dialog_background_dark : R.drawable.content_dialog_background);
 
     }
 
@@ -747,10 +742,6 @@ public class ContainerDetailFragment extends Fragment {
         sGraphicsDriver.setAdapter(new ArrayAdapter<>(context, android.R.layout.simple_spinner_dropdown_item, sGraphicsItemsList));
         AppUtils.setSpinnerSelectionFromValue(sGraphicsDriver, selectedDriver);
 
-        final Spinner sRCFile = view.findViewById(R.id.SRCFile);
-        RCManager rcManager = new RCManager(context);
-        RCManager.loadRCFileSpinner(rcManager, container == null ? 0 : container.getRCFileId(), sRCFile, id -> selectedRcFileId = id);
-
         final CPUListView cpuListView = view.findViewById(R.id.CPUListView);
         final CPUListView cpuListViewWoW64 = view.findViewById(R.id.CPUListViewWoW64);
 
@@ -818,7 +809,6 @@ public class ContainerDetailFragment extends Fragment {
                 String box64Version = sBox64Version.getSelectedItem().toString();
                 String box64Preset = Box86_64PresetManager.getSpinnerSelectedId(sBox64Preset);
                 String desktopTheme = getDesktopTheme(view);
-                int rcfileId = selectedRcFileId;
                 String fexcoreVersion = sFEXCoreVersion.getSelectedItem().toString();
                 String fexcorePreset = FEXCorePresetManager.getSpinnerSelectedId(sFEXCorePreset);
                 // Capture missing properties
@@ -878,7 +868,6 @@ public class ContainerDetailFragment extends Fragment {
                     container.setFEXCoreVersion(fexcoreVersion);
                     container.setFEXCorePreset(fexcorePreset);
                     container.setDesktopTheme(desktopTheme);
-                    container.setRcfileId(rcfileId);
                     container.setMidiSoundFont(midiSoundFont);
                     container.setLC_ALL(lc_all);
                     container.setPrimaryController(primaryController);
@@ -914,7 +903,6 @@ public class ContainerDetailFragment extends Fragment {
                     data.put("fexcoreVersion", fexcoreVersion);
                     data.put("fexcorePreset", fexcorePreset);
                     data.put("desktopTheme", desktopTheme);
-                    data.put("rcfileId", rcfileId);
                     data.put("wineVersion", sWineVersion.getSelectedItem().toString());
                     data.put("midiSoundFont", midiSoundFont);
                     data.put("lc_all", lc_all);
@@ -1673,7 +1661,6 @@ public class ContainerDetailFragment extends Fragment {
         data.put("fexcoreVersion", safeSpinnerValue(sFEXCoreVersion, DefaultVersion.FEXCORE));
         data.put("fexcorePreset", FEXCorePresetManager.getSpinnerSelectedId(sFEXCorePreset));
         data.put("desktopTheme", getDesktopTheme(rootView));
-        data.put("rcfileId", selectedRcFileId);
         data.put("box64ContentType", getSelectedBoxContentType().toString());
         data.put("midiSoundFont", sMIDISoundFont.getSelectedItemPosition() == 0 ? "" : safeSpinnerValue(sMIDISoundFont, ""));
         data.put("lc_all", getLocaleValue());
@@ -1811,7 +1798,6 @@ public class ContainerDetailFragment extends Fragment {
         lines.add("Fullscreen stretched: " + booleanLabel(settings.optBoolean("fullscreenStretched", false)));
         lines.add("WoW64 mode: " + booleanLabel(settings.optBoolean("wow64Mode", true)));
         lines.add("Input flags: " + settings.optInt("inputType", 0));
-        lines.add("RC file id: " + settings.optInt("rcfileId", 0));
         lines.add("XR primary controller: " + settings.optInt("primaryController", 1));
         lines.add("XR mapping: " + (settings.has("controllerMapping") ? getString(R.string.included) : getString(R.string.not_set)));
         lines.add(getString(R.string.bundled_components) + ": " + profile.optInt("bundledComponentsCount", 0));
@@ -1878,7 +1864,6 @@ public class ContainerDetailFragment extends Fragment {
         Spinner sFEXCorePreset = rootView.findViewById(R.id.SFEXCorePreset);
         Spinner sMIDISoundFont = rootView.findViewById(R.id.SMIDISoundFont);
         Spinner sStartupSelection = rootView.findViewById(R.id.SStartupSelection);
-        Spinner sRCFile = rootView.findViewById(R.id.SRCFile);
         Spinner sPrimaryController = rootView.findViewById(R.id.SPrimaryController);
         Spinner sCSMT = rootView.findViewById(R.id.SCSMT);
         Spinner sOffscreenRenderingMode = rootView.findViewById(R.id.SOffscreenRenderingMode);
@@ -1930,9 +1915,6 @@ public class ContainerDetailFragment extends Fragment {
         }
         if (settings.has("fexcorePreset")) FEXCorePresetManager.loadSpinner(sFEXCorePreset, resolveImportedFEXCorePresetId(settings));
         applyDesktopThemeSettings(settings.optString("desktopTheme", WineThemeManager.DEFAULT_DESKTOP_THEME));
-        if (settings.has("rcfileId")) {
-            RCManager.loadRCFileSpinner(new RCManager(requireContext()), settings.optInt("rcfileId", 0), sRCFile, id -> selectedRcFileId = id);
-        }
         if (settings.has("midiSoundFont")) AppUtils.setSpinnerSelectionFromValue(sMIDISoundFont, settings.optString("midiSoundFont", ""));
         if (settings.has("lc_all")) {
             String locale = settings.optString("lc_all", "");

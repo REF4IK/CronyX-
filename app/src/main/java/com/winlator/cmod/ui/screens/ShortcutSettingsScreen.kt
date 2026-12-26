@@ -72,8 +72,6 @@ import com.winlator.cmod.core.gameconfig.GameConfigManager
 import com.winlator.cmod.core.gameconfig.CloudConfigRepo
 import com.winlator.cmod.fexcore.FEXCoreManager
 import com.winlator.cmod.winhandler.WinHandler
-import com.winlator.cmod.box86_64.rc.RCManager
-import com.winlator.cmod.box86_64.rc.RCFile
 import com.winlator.cmod.midi.MidiManager
 import com.winlator.cmod.contentdialog.ShortcutSettingsDialog
 import com.winlator.cmod.saves.CustomFilePickerActivity
@@ -386,7 +384,6 @@ fun ShortcutSettingsScreen(
     var cross86Config by remember { mutableStateOf("") }
     val initialFexPreset = container.getFEXCorePreset()
     var fexcorePreset by remember { mutableStateOf(shortcut.getExtra("fexcorePreset", initialFexPreset)) }
-    var rcfileId by remember { mutableStateOf(shortcut.getExtra("rcfileId", container.getRCFileId().toString())) }
 
     // inputType as bitmask (matching old Java code)
     val initialInputType = shortcut.getExtra("inputType", container.inputType.toString()).toIntOrNull() ?: WinHandler.DEFAULT_INPUT_TYPE.toInt()
@@ -796,8 +793,6 @@ fun ShortcutSettingsScreen(
                                         shortcut.putExtra("box64Version", if (box64Version != container.box64Version) box64Version else null)
                                         val box64PresetSave = box64Preset
                                         shortcut.putExtra("box64Preset", if (box64PresetSave != container.box64Preset) box64PresetSave else null)
-
-                                        shortcut.putExtra("rcfileId", if (rcfileId.toIntOrNull() != container.getRCFileId()) rcfileId else null)
 
                                         shortcut.putExtra("fexcoreVersion", if (fexcoreVersion != container.getFEXCoreVersion()) fexcoreVersion else null)
                                         shortcut.putExtra("cross86Version", if (cross86Version != container.getCross86Version()) cross86Version else null)
@@ -1348,20 +1343,6 @@ fun ShortcutSettingsScreen(
                                     }) { Icon(Icons.Filled.FileOpen, "Import Preset") }
                                 }
 
-                                val rcManager = remember { RCManager(ctx) }
-                                val rcFiles: List<RCFile> = remember { rcManager.rcFiles }
-                                val rcFileNames = remember(rcFiles) { rcFiles.map { it.name } }
-                                val rcfileIdInt = rcfileId.toIntOrNull() ?: 0
-                                val selectedRcFileName = rcFiles.getOrNull(rcfileIdInt)?.name ?: rcFiles.firstOrNull()?.name ?: ""
-                                ContainerSpinnerRow(
-                                    label = stringResource(R.string.box86_64_rc_files),
-                                    entries = rcFileNames,
-                                    selected = selectedRcFileName,
-                                    onSelected = { name ->
-                                        val idx = rcFiles.indexOfFirst { r -> r.name == name }
-                                        if (idx >= 0) rcfileId = idx.toString()
-                                    }
-                                )
                             }
                         }
 

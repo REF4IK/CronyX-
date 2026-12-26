@@ -223,7 +223,6 @@ fun ContainerEditScreen(
     // Advanced
     var box64Version by remember { mutableStateOf(container?.box64Version ?: if (isArm64EC) DefaultVersion.WOWBOX64 else DefaultVersion.BOX64) }
     var box64Preset by remember { mutableStateOf(container?.box64Preset ?: sp.getString("box64_preset", Box86_64Preset.COMPATIBILITY) ?: Box86_64Preset.COMPATIBILITY) }
-    var rcfileId by remember { mutableStateOf(container?.getRCFileId() ?: 0) }
     var fexcoreVersion by remember { mutableStateOf(container?.getFEXCoreVersion() ?: DefaultVersion.FEXCORE) }
     var cross86Version by remember { mutableStateOf(container?.getCross86Version() ?: DefaultVersion.CROSS86) }
     var cross86Preset by remember {
@@ -460,7 +459,6 @@ fun ContainerEditScreen(
                     cross86Preset = cross86Preset, cross86Config = cross86Config,
                     fexcorePreset = fexcorePreset,
                     desktopTheme = desktopTheme,
-                    rcfileId = rcfileId,
                     midiSoundFont = midiSoundFont,
                     lcAll = lcAll,
                     primaryController = primaryController,
@@ -540,7 +538,6 @@ fun ContainerEditScreen(
                     lines.add("UnixLibs: " + (if (settings.optBoolean("useUnixLibs", true)) ctx.getString(R.string.enabled) else ctx.getString(R.string.disabled)))
                     lines.add("WoW64 mode: " + (if (settings.optBoolean("wow64Mode", true)) ctx.getString(R.string.enabled) else ctx.getString(R.string.disabled)))
                     lines.add("Input flags: " + settings.optInt("inputType", 0))
-                    lines.add("RC file id: " + settings.optInt("rcfileId", 0))
                     lines.add("XR primary controller: " + settings.optInt("primaryController", 1))
                     lines.add("XR mapping: " + (if (settings.has("controllerMapping")) ctx.getString(R.string.included) else ctx.getString(R.string.not_set)))
                     lines.add(ctx.getString(R.string.bundled_components) + ": " + profile.optInt("bundledComponentsCount", 0))
@@ -606,7 +603,7 @@ fun ContainerEditScreen(
                                             fexcoreVersion = fexcoreVersion, fexcorePreset = fexcorePreset, desktopTheme = desktopTheme,
                                             cross86Version = cross86Version,
                                             cross86Preset = cross86Preset, cross86Config = cross86Config,
-                                            rcfileId = rcfileId, midiSoundFont = midiSoundFont, lcAll = lcAll,
+                                            midiSoundFont = midiSoundFont, lcAll = lcAll,
                                             primaryController = primaryController, controllerMapping = controllerMapping,
                                             wineVersion = wineVersion, enableXInput = enableXInput, enableDInput = enableDInput,
                                             dinputMapperType = dinputMapperType, sdl2Toggle = sdl2Toggle, legacyMode = legacyMode,
@@ -924,7 +921,6 @@ fun ContainerEditScreen(
                     box64Version = box64Version, onBox64VersionChange = { box64Version = it },
                     box64Versions = box64Versions,
                     box64Preset = box64Preset, onBox64PresetChange = { box64Preset = it },
-                    rcfileId = rcfileId, onRcfileIdChange = { rcfileId = it },
                     fexcoreVersion = fexcoreVersion, onFexcoreVersionChange = { fexcoreVersion = it },
                     fexcoreVersions = fexcoreVersions,
                     cross86Version = cross86Version, onCross86VersionChange = { cross86Version = it },
@@ -1260,7 +1256,6 @@ fun ContainerEditScreen(
                         }
                         if (settings.has("fexcorePreset")) fexcorePreset = settings.getString("fexcorePreset")
                         if (settings.has("desktopTheme")) desktopTheme = settings.getString("desktopTheme")
-                        if (settings.has("rcfileId")) rcfileId = settings.getInt("rcfileId")
                         if (settings.has("midiSoundFont")) midiSoundFont = settings.getString("midiSoundFont")
                         if (settings.has("lc_all")) lcAll = settings.getString("lc_all")
                         if (settings.has("primaryController")) primaryController = settings.getInt("primaryController")
@@ -1716,7 +1711,7 @@ private suspend fun saveContainer(
     fexcoreVersion: String, fexcorePreset: String, desktopTheme: String,
     cross86Version: String,
     cross86Preset: String, cross86Config: String,
-    rcfileId: Int, midiSoundFont: String, lcAll: String,
+    midiSoundFont: String, lcAll: String,
     primaryController: Int, controllerMapping: String, wineVersion: String,
     enableXInput: Boolean, enableDInput: Boolean, dinputMapperType: Int,
     sdl2Toggle: Boolean, legacyMode: Boolean,
@@ -1786,7 +1781,6 @@ private suspend fun saveContainer(
             container.setCross86Config(cross86Config)
             container.setFEXCorePreset(fexcorePreset)
             container.desktopTheme = desktopTheme
-            container.setRcfileId(rcfileId)
             container.setMidiSoundFont(midiSoundFont)
             container.setLC_ALL(lcAll)
             container.primaryController = primaryController
@@ -1831,7 +1825,6 @@ private suspend fun saveContainer(
             data.put("cross86Config", cross86Config)
             data.put("fexcorePreset", fexcorePreset)
             data.put("desktopTheme", desktopTheme)
-            data.put("rcfileId", rcfileId)
             data.put("midiSoundFont", midiSoundFont)
             data.put("lc_all", lcAll)
             data.put("primaryController", primaryController)
@@ -1905,7 +1898,7 @@ private fun buildContainerProfileJsonCompose(
     fexcoreVersion: String, fexcorePreset: String, desktopTheme: String,
     cross86Version: String,
     cross86Preset: String, cross86Config: String,
-    rcfileId: Int, midiSoundFont: String, lcAll: String,
+    midiSoundFont: String, lcAll: String,
     primaryController: Int, controllerMapping: String,
     enableXInput: Boolean, enableDInput: Boolean, dinputMapperType: Int,
     csmt: Int, gpuNamePos: Int, offscreenRenderingMode: String,
@@ -1947,7 +1940,6 @@ private fun buildContainerProfileJsonCompose(
     settings.put("cross86Config", cross86Config)
     settings.put("fexcorePreset", fexcorePreset)
     settings.put("desktopTheme", desktopTheme)
-    settings.put("rcfileId", rcfileId)
     settings.put("midiSoundFont", midiSoundFont)
     settings.put("lc_all", lcAll)
     settings.put("primaryController", primaryController)

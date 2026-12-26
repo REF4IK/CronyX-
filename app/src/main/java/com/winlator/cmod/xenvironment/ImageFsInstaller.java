@@ -97,30 +97,9 @@ public abstract class ImageFsInstaller {
     }
 
     private static boolean ensureAllImagesDownloaded(final Context context, final OnProgressListener listener) {
-        final long wineTotal = WineImages.getTotalSize();
-        final long componentsTotal = DownloadedAssets.getTotalSize();
-        final long total = wineTotal + componentsTotal;
-        int[] lastPercent = {-1};
-
-        WineImages.ProgressListener scaled = percent -> {
-            long packed = percent * wineTotal / 100L;
-            int overall = (int) Math.min(100L, packed * 100L / total);
-            if (listener != null && overall != lastPercent[0]) {
-                lastPercent[0] = overall;
-                listener.onProgress(overall);
-            }
-        };
-        if (!WineImages.ensureDownloaded(context, scaled, listener)) return false;
-
-        WineImages.ProgressListener scaledComponents = percent -> {
-            long packed = wineTotal + percent * componentsTotal / 100L;
-            int overall = (int) Math.min(100L, packed * 100L / total);
-            if (listener != null && overall != lastPercent[0]) {
-                lastPercent[0] = overall;
-                listener.onProgress(overall);
-            }
-        };
-        return DownloadedAssets.ensureDownloaded(context, scaledComponents, listener);
+        return BundleDownloader.ensureDownloaded(context, percent -> {
+            if (listener != null) listener.onProgress(percent);
+        }, listener);
     }
 
     public static void installFromAssets(final Context context) {

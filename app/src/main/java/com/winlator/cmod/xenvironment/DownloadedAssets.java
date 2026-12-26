@@ -1,9 +1,6 @@
 package com.winlator.cmod.xenvironment;
 
 import android.content.Context;
-import android.util.Log;
-
-import com.winlator.cmod.contents.Downloader;
 
 import java.io.File;
 import java.util.LinkedHashMap;
@@ -96,85 +93,12 @@ public final class DownloadedAssets {
         return true;
     }
 
-    private static void reportProgress(WineImages.ProgressListener listener, int percent, int[] lastPercent) {
-        if (listener == null || percent == lastPercent[0]) return;
-        lastPercent[0] = percent;
-        listener.onProgress(percent);
-    }
-
     /**
-     * Downloads missing archives sequentially with resume support.
-     * Partial files use the .part suffix and are renamed only after a full
-     * size check, so a killed download is safely resumed on the next launch.
+     * Downloads every component archive as part of the single bundle archive.
+     * See {@link BundleDownloader}.
      */
     public static boolean ensureDownloaded(Context context, WineImages.ProgressListener listener,
                                            ImageFsInstaller.OnProgressListener installer) {
-        File dir = getDir(context);
-        long completed = 0;
-        int[] lastPercent = {-1};
-
-        for (Map.Entry<String, Long> entry : SIZES.entrySet()) {
-            if (isReady(context, entry.getKey())) completed += entry.getValue();
-        }
-
-        if (completed == TOTAL_SIZE) {
-            reportProgress(listener, 100, lastPercent);
-            return true;
-        }
-
-        for (Map.Entry<String, Long> entry : SIZES.entrySet()) {
-            String assetPath = entry.getKey();
-            long expected = entry.getValue();
-            if (isReady(context, assetPath)) continue;
-
-            String fileName = assetPath.substring(assetPath.lastIndexOf('/') + 1);
-            File target = new File(dir, assetPath);
-            File parent = target.getParentFile();
-            if (parent != null && !parent.isDirectory()) parent.mkdirs();
-
-            if (target.exists()) target.delete();
-
-            File part = new File(parent, fileName + ".part");
-            if (part.isFile() && part.length() > expected) part.delete();
-
-            boolean ok = false;
-            for (int attempt = 0; attempt < 2 && !ok; attempt++) {
-                final long base = completed;
-                ImageFsInstaller.Download file = new ImageFsInstaller.Download(fileName, expected, part.length());
-                if (installer != null) installer.onDownloadStarted(file);
-                ok = Downloader.downloadFile(RELEASE_URL + fileName, part, true, (downloaded, total) -> {
-                    file.downloaded = downloaded;
-                    long overall = base + Math.max(0L, Math.min(downloaded, expected));
-                    int percent = (int) Math.min(99L, overall * 100L / TOTAL_SIZE);
-                    reportProgress(listener, percent, lastPercent);
-                });
-
-                if (ok) {
-                    long length = part.length();
-                    if (length != expected) {
-                        Log.e(TAG, "Size mismatch for " + assetPath + ": expected " + expected + ", got " + length);
-                        ok = false;
-                        if (length > expected) part.delete();
-                    }
-                }
-            }
-
-            if (!ok) {
-                Log.e(TAG, "Failed to download " + assetPath);
-                return false;
-            }
-
-            if (target.exists()) target.delete();
-            if (!part.renameTo(target)) {
-                Log.e(TAG, "Failed to move " + part.getName() + " to " + target.getPath());
-                return false;
-            }
-
-            completed += expected;
-            reportProgress(listener, (int) Math.min(99L, completed * 100L / TOTAL_SIZE), lastPercent);
-        }
-
-        reportProgress(listener, 100, lastPercent);
-        return true;
+        return BundleDownloader.ensureDownloaded(context, listener, installer);
     }
 }

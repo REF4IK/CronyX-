@@ -416,7 +416,7 @@ public class SensorReader {
         return result;
     }
 
-    /** Текущая частота GPU в МГц строкой, "" если недоступна. Частота в sysfs — в Гц (как в GPUPerformanceManager). */
+    /** Текущая частота GPU в МГц строкой, "" если недоступна. Частота в sysfs — в Гц. */
     public String getGpuFrequencyMhz() {
         if (sampleMaliCounters() && lastMaliClock > 0) return String.valueOf(lastMaliClock);
         long khz = readGpuCurFreqKhz();

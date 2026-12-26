@@ -1104,6 +1104,13 @@ public final class Fsr4NpuManager {
         if (target.isFile() && target.length() == QNN_PREPARE_SIZE) return false;
         if (!dir.isDirectory() && !dir.mkdirs()) return false;
 
+        File bundleCached = new File(context.getFilesDir(), "downloaded-assets/libQnnHtpPrepare.so");
+        if (bundleCached.isFile() && bundleCached.length() == QNN_PREPARE_SIZE
+                && copyFileAtomic(bundleCached, target)) {
+            setRuntimePermissions(target);
+            return true;
+        }
+
         File part = new File(dir, "libQnnHtpPrepare.so.part");
         if (part.isFile() && part.length() > QNN_PREPARE_SIZE) part.delete();
         boolean ok = false;

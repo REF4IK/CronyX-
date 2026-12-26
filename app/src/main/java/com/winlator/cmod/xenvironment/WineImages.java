@@ -1,9 +1,7 @@
 package com.winlator.cmod.xenvironment;
 
 import android.content.Context;
-import android.util.Log;
 
-import com.winlator.cmod.contents.Downloader;
 import com.winlator.cmod.core.FileUtils;
 import com.winlator.cmod.core.OnExtractFileListener;
 import com.winlator.cmod.core.TarCompressorUtils;
@@ -91,81 +89,12 @@ public final class WineImages {
     }
 
     /**
-     * Downloads missing archives sequentially with resume support.
-     * Partial files use the .part suffix and are renamed only after a full
-     * size check, so a killed download is safely resumed on the next launch.
+     * Downloads every Wine image as part of the single bundle archive.
+     * See {@link BundleDownloader}.
      */
-    private static void reportProgress(ProgressListener listener, int percent, int[] lastPercent) {
-        if (listener == null || percent == lastPercent[0]) return;
-        lastPercent[0] = percent;
-        listener.onProgress(percent);
-    }
-
     public static boolean ensureDownloaded(Context context, ProgressListener listener,
                                            ImageFsInstaller.OnProgressListener installer) {
-        File dir = getDir(context);
-        long completed = 0;
-        int[] lastPercent = {-1};
-
-        for (Map.Entry<String, Long> entry : SIZES.entrySet()) {
-            if (isReady(context, entry.getKey())) completed += entry.getValue();
-        }
-
-        if (completed == TOTAL_SIZE) {
-            reportProgress(listener, 100, lastPercent);
-            return true;
-        }
-
-        for (Map.Entry<String, Long> entry : SIZES.entrySet()) {
-            String name = entry.getKey();
-            long expected = entry.getValue();
-            if (isReady(context, name)) continue;
-
-            File target = new File(dir, name);
-            if (target.exists()) target.delete();
-
-            File part = new File(dir, name + ".part");
-            if (part.isFile() && part.length() > expected) part.delete();
-
-            boolean ok = false;
-            for (int attempt = 0; attempt < 2 && !ok; attempt++) {
-                final long base = completed;
-                ImageFsInstaller.Download file = new ImageFsInstaller.Download(name, expected, part.length());
-                if (installer != null) installer.onDownloadStarted(file);
-                ok = Downloader.downloadFile(RELEASE_URL + name, part, true, (downloaded, total) -> {
-                    file.downloaded = downloaded;
-                    long overall = base + Math.max(0L, Math.min(downloaded, expected));
-                    int percent = (int) Math.min(99L, overall * 100L / TOTAL_SIZE);
-                    reportProgress(listener, percent, lastPercent);
-                });
-
-                if (ok) {
-                    long length = part.length();
-                    if (length != expected) {
-                        Log.e(TAG, "Size mismatch for " + name + ": expected " + expected + ", got " + length);
-                        ok = false;
-                        if (length > expected) part.delete();
-                    }
-                }
-            }
-
-            if (!ok) {
-                Log.e(TAG, "Failed to download " + name);
-                return false;
-            }
-
-            if (target.exists()) target.delete();
-            if (!part.renameTo(target)) {
-                Log.e(TAG, "Failed to move " + part.getName() + " to " + target.getName());
-                return false;
-            }
-
-            completed += expected;
-            reportProgress(listener, (int) Math.min(99L, completed * 100L / TOTAL_SIZE), lastPercent);
-        }
-
-        reportProgress(listener, 100, lastPercent);
-        return true;
+        return BundleDownloader.ensureDownloaded(context, listener, installer);
     }
 
     /**

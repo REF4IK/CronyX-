@@ -841,17 +841,6 @@
                                 app:iconTint="?attr/colorOnSurface" />
                         </LinearLayout>
 
-                        <com.google.android.material.textview.MaterialTextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/box86_64_rc_files"
-                            android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
-                            android:textColor="?attr/colorOnSurface" />
-
-                        <Spinner
-                            style="@style/ComboBox"
-                            android:id="@+id/SRCFile"
-                            android:layout_width="match_parent" />
                     </LinearLayout>
 
                     <com.google.android.material.textview.MaterialTextView

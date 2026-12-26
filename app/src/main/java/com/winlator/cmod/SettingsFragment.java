@@ -47,7 +47,6 @@ import com.winlator.cmod.box86_64.Box86_64PresetManager;
 import com.winlator.cmod.container.Container;
 import com.winlator.cmod.container.ContainerManager;
 import com.winlator.cmod.contentdialog.ContentDialog;
-import com.winlator.cmod.contentdialog.GPUPerformanceDialog;
 import com.winlator.cmod.contents.ContentProfile;
 import com.winlator.cmod.contents.ContentsManager;
 import com.winlator.cmod.core.AppUtils;
@@ -55,7 +54,6 @@ import com.winlator.cmod.core.ArrayUtils;
 import com.winlator.cmod.core.Callback;
 import com.winlator.cmod.core.DefaultVersion;
 import com.winlator.cmod.core.FileUtils;
-import com.winlator.cmod.core.GPUPerformanceManager;
 import com.winlator.cmod.core.LsfgNative;
 import com.winlator.cmod.core.PreloaderDialog;
 import com.winlator.cmod.core.StringUtils;
@@ -137,76 +135,6 @@ public class SettingsFragment extends Fragment {
         Button btnConfigureGyro = view.findViewById(R.id.BTConfigureGyro);
         btnConfigureGyro.setOnClickListener(v -> showGyroConfigDialog());
 
-        // Initialize GPU Performance button
-        Button btnGPUPerformance = view.findViewById(R.id.BTGPUPerformance);
-        TextView tvGPUInfoDisplay = view.findViewById(R.id.TVGPUInfoDisplay);
-        
-        btnGPUPerformance.setOnClickListener(v -> {
-            GPUPerformanceDialog dialog = new GPUPerformanceDialog(getContext());
-            dialog.show();
-        });
-        
-        // Initialize Adreno Turbo Mode checkbox
-        CheckBox cbAdrenoTurboMode = view.findViewById(R.id.CBAdrenoTurboMode);
-        boolean isAdrenoGPU = com.winlator.cmod.core.GPUInformation.isAdrenoGPU();
-        
-        if (isAdrenoGPU) {
-            boolean turboEnabled = preferences.getBoolean("adreno_turbo_mode", false);
-            cbAdrenoTurboMode.setChecked(turboEnabled);
-            
-            // Apply saved state
-            if (turboEnabled) {
-                com.winlator.cmod.core.GPUInformation.setTurboMode(true);
-            }
-            
-            cbAdrenoTurboMode.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                // Apply turbo mode
-                boolean success = com.winlator.cmod.core.GPUInformation.setTurboMode(isChecked);
-                
-                if (success) {
-                    // Save preference only if successful
-                    SharedPreferences.Editor editor = preferences.edit();
-                    editor.putBoolean("adreno_turbo_mode", isChecked);
-                    editor.apply();
-                    
-                    String message = isChecked ? 
-                        getString(R.string.adreno_turbo_enabled) : 
-                        getString(R.string.adreno_turbo_disabled);
-                    android.widget.Toast.makeText(getContext(), message, android.widget.Toast.LENGTH_SHORT).show();
-                } else {
-                    // Revert checkbox if failed
-                    cbAdrenoTurboMode.setChecked(!isChecked);
-                    
-                    // Show root warning only once
-                    boolean hasShownRootWarning = preferences.getBoolean("adreno_turbo_root_warning_shown", false);
-                    
-                    if (!hasShownRootWarning) {
-                        android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(getContext());
-                        builder.setTitle("Р СћРЎР‚Р ВµР В±РЎС“Р ВµРЎвЂљРЎРѓРЎРЏ root Р Т‘Р С•РЎРѓРЎвЂљРЎС“Р С—");
-                        builder.setMessage(getString(R.string.adreno_turbo_no_root) + 
-                                         "\n\nР вЂќР В»РЎРЏ РЎР‚Р В°Р В±Р С•РЎвЂљРЎвЂ№ РЎРЊРЎвЂљР С•Р в„– РЎвЂћРЎС“Р Р…Р С”РЎвЂ Р С‘Р С‘ Р Р…Р ВµР С•Р В±РЎвЂ¦Р С•Р Т‘Р С‘Р С root Р Т‘Р С•РЎРѓРЎвЂљРЎС“Р С— Р Р…Р В° РЎС“РЎРѓРЎвЂљРЎР‚Р С•Р в„–РЎРѓРЎвЂљР Р†Р Вµ.");
-                        builder.setPositiveButton(android.R.string.ok, (dialog, which) -> {
-                            // Mark as shown
-                            SharedPreferences.Editor editor = preferences.edit();
-                            editor.putBoolean("adreno_turbo_root_warning_shown", true);
-                            editor.apply();
-                        });
-                        builder.show();
-                    } else {
-                        // Just show a simple toast after first warning
-                        android.widget.Toast.makeText(getContext(), 
-                            "Turbo Mode Р Р…Р ВµР Т‘Р С•РЎРѓРЎвЂљРЎС“Р С—Р ВµР Р… (Р Р…Р ВµРЎвЂљ root)", 
-                            android.widget.Toast.LENGTH_SHORT).show();
-                    }
-                }
-            });
-        } else {
-            // Hide checkbox if not Adreno GPU
-            cbAdrenoTurboMode.setVisibility(View.GONE);
-        }
-        
-        // Update GPU info display
-        updateGPUInfoDisplay(tvGPUInfoDisplay);
 
         ((AppCompatActivity)getActivity()).getSupportActionBar().setTitle(R.string.settings);
     }
@@ -1133,30 +1061,6 @@ view.findViewById(R.id.BTConfirm).setOnClickListener((v) -> {
             preloaderDialog.closeOnUiThread();
             AppUtils.showToast(getContext(), "Data restore failed.");
         });
-    }
-
-    /**
-     * Р С›Р В±Р Р…Р С•Р Р†Р В»РЎРЏР ВµРЎвЂљ Р С•РЎвЂљР С•Р В±РЎР‚Р В°Р В¶Р ВµР Р…Р С‘Р Вµ Р С‘Р Р…РЎвЂћР С•РЎР‚Р СР В°РЎвЂ Р С‘Р С‘ Р С• GPU
-     */
-    private void updateGPUInfoDisplay(TextView tvGPUInfoDisplay) {
-        try {
-            GPUPerformanceManager gpuManager = new GPUPerformanceManager(getContext());
-            GPUPerformanceManager.GPUStatus status = gpuManager.getGPUStatus();
-            
-            String gpuRenderer = com.winlator.cmod.core.GPUInformation.getRenderer();
-            String info = String.format("GPU: %s\nР В Р ВµР С–РЎС“Р В»РЎРЏРЎвЂљР С•РЎР‚: %s", 
-                gpuRenderer, 
-                status.governor != null ? status.governor : "Р СњР ВµР С‘Р В·Р Р†Р ВµРЎРѓРЎвЂљР Р…Р С•");
-            
-            if (status.currentFreq > 0) {
-                info += String.format("\nР В§Р В°РЎРѓРЎвЂљР С•РЎвЂљР В°: %s (%d%%)", 
-                    status.getFrequencyMHz(), status.getUsagePercent());
-            }
-            
-            tvGPUInfoDisplay.setText(info);
-        } catch (Exception e) {
-            tvGPUInfoDisplay.setText("GPU: Р ВР Р…РЎвЂћР С•РЎР‚Р СР В°РЎвЂ Р С‘РЎРЏ Р Р…Р ВµР Т‘Р С•РЎРѓРЎвЂљРЎС“Р С—Р Р…Р В°");
-        }
     }
 
     private void showAnalogStickConfigDialog() {

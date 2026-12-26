@@ -53,7 +53,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.winlator.cmod.R
 import com.winlator.cmod.box86_64.Box86_64PresetManager
-import com.winlator.cmod.box86_64.rc.RCManager
 import com.winlator.cmod.container.Container
 import com.winlator.cmod.core.KeyValueSet
 import com.winlator.cmod.core.StringUtils
@@ -946,7 +945,6 @@ fun AdvancedTab(
     box64Version: String, onBox64VersionChange: (String) -> Unit,
     box64Versions: List<String>,
     box64Preset: String, onBox64PresetChange: (String) -> Unit,
-    rcfileId: Int, onRcfileIdChange: (Int) -> Unit,
     fexcoreVersion: String, onFexcoreVersionChange: (String) -> Unit,
     fexcoreVersions: List<String>,
     cross86Version: String, onCross86VersionChange: (String) -> Unit,
@@ -1029,15 +1027,6 @@ fun AdvancedTab(
                     IconButton(onClick = onBox64PresetExport) { Icon(Icons.Filled.Publish, stringResource(R.string.export_container_profile)) }
                     IconButton(onClick = onBox64PresetImport) { Icon(Icons.Filled.Download, stringResource(R.string.import_container_profile)) }
                 }
-                val rcManager = remember { RCManager(ctx) }
-                val rcFiles = remember { rcManager.getRCFiles() }
-                val rcFileNames = remember(rcFiles) { rcFiles.map { it.getName() } }
-                ContainerSpinnerRow(
-                    label = stringResource(R.string.rc_files),
-                    entries = rcFileNames,
-                    selected = rcFiles.getOrElse(rcfileId) { rcFiles.getOrNull(0) }?.getName() ?: "",
-                    onSelected = { onRcfileIdChange(rcFiles.indexOfFirst { r -> r.getName() == it }) },
-                )
             }
         }
 

@@ -58,7 +58,6 @@ fun SettingsScreen(
     onLanguageChange: (String) -> Unit = {},
     onTransitionAnimationChange: (String) -> Unit = {},
     onConfirmSave: () -> Unit = {},
-    onOpenGPUPerformance: () -> Unit = {},
     onReinstallImageFs: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
@@ -90,7 +89,6 @@ fun SettingsScreen(
     var enableFileProvider by remember { mutableStateOf(prefs.getBoolean("enable_file_provider", true)) }
     var openWithBrowser by remember { mutableStateOf(prefs.getBoolean("open_with_android_browser", false)) }
     var shareClipboard by remember { mutableStateOf(prefs.getBoolean("share_android_clipboard", false)) }
-    var adrenoTurbo by remember { mutableStateOf(prefs.getBoolean("adreno_turbo_mode", false)) }
 
     // ---- Состояния диалогов ----
     var showCustomization by remember { mutableStateOf(false) }
@@ -315,39 +313,7 @@ fun SettingsScreen(
                 )
             }
 
-            // 6. GPU Performance
-            settingsSection("gpu-performance", { SectionHeader(stringResource(com.winlator.cmod.R.string.gpu_performance_section), Icons.Filled.Memory) }) {
-                SettingsButtonRow(
-                    icon = Icons.Filled.Speed,
-                    title = stringResource(com.winlator.cmod.R.string.configure_gpu_performance),
-                    onClick = { onOpenGPUPerformance() }
-                )
-            }
-
-            // 7. Adreno Turbo
-            settingsSection("adreno-turbo", { SectionHeader(stringResource(com.winlator.cmod.R.string.adreno_turbo), Icons.Filled.FlashOn) }) {
-                SettingsCheckRow(
-                    icon = Icons.Filled.FlashOn,
-                    title = stringResource(com.winlator.cmod.R.string.max_gpu_frequency),
-                    checked = adrenoTurbo,
-                    onCheckedChange = {
-                        try {
-                            val success = com.winlator.cmod.core.GPUInformation.setTurboMode(it)
-                            if (success) {
-                                adrenoTurbo = it
-                                saveBool("adreno_turbo_mode", it)
-                                toast(ctx.getString(if (it) com.winlator.cmod.R.string.adreno_turbo_enabled else com.winlator.cmod.R.string.adreno_turbo_disabled))
-                            } else {
-                                toast(com.winlator.cmod.R.string.turbo_unavailable)
-                            }
-                        } catch (e: Exception) {
-                            toast("Turbo: ${e.message}")
-                        }
-                    }
-                )
-            }
-
-            // 8. Gyro
+            // 6. Gyro
             settingsSection("gyro", { SectionHeader(stringResource(com.winlator.cmod.R.string.gyro_settings), Icons.Filled.RotateRight) }) {
                 SettingsCheckRow(
                     icon = Icons.Filled.GpsFixed,
@@ -377,7 +343,7 @@ fun SettingsScreen(
                 )
             }
 
-            // 9. Логи
+            // 7. Логи
             settingsSection("logs", { SectionHeader(stringResource(com.winlator.cmod.R.string.logs), Icons.Filled.BugReport) }) {
                 SettingsCheckRow(
                     icon = Icons.Filled.Code,
@@ -394,7 +360,7 @@ fun SettingsScreen(
                 )
             }
 
-            // 10. Game Controller
+            // 8. Game Controller
             settingsSection("controller", { SectionHeader(stringResource(com.winlator.cmod.R.string.game_controller), Icons.Filled.Gamepad) }) {
                 SettingsClickRow(
                     icon = Icons.Filled.Tune,
@@ -458,7 +424,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 10.5. Box64 / FEX пользовательские переменные
+            // 8.5. Box64 / FEX пользовательские переменные
             settingsSection("environment", { SectionHeader("Box64 / FEX " + stringResource(com.winlator.cmod.R.string.environment_variables).lowercase(), Icons.Filled.Tune) }) {
                 SettingsClickRow(
                     icon = Icons.Filled.Code,
@@ -475,7 +441,7 @@ fun SettingsScreen(
                 )
             }
 
-            // 11. Experimental
+            // 9. Experimental
             settingsSection("experimental", { SectionHeader(stringResource(com.winlator.cmod.R.string.experimental), Icons.Filled.Science) }) {
                 SettingsCheckRow(
                     icon = Icons.Filled.FolderShared,
@@ -503,7 +469,7 @@ fun SettingsScreen(
                 )
             }
 
-            // 12. ImageFs
+            // 10. ImageFs
             settingsSection("imagefs", { SectionHeader(stringResource(com.winlator.cmod.R.string.imagefs), Icons.Filled.Storage) }) {
                 SettingsButtonRow(
                     icon = Icons.Filled.Build,
@@ -524,7 +490,7 @@ fun SettingsScreen(
                 )
             }
 
-            // 13. Updates
+            // 11. Updates
             settingsSection("updates", { SectionHeader(stringResource(com.winlator.cmod.R.string.update_section), Icons.Filled.SystemUpdate) }) {
                 SettingsButtonRow(
                     icon = Icons.Filled.SystemUpdate,

@@ -72,7 +72,6 @@ private val drawerItems = listOf(
     DrawerItem(R.string.containers, Icons.Filled.Storage, Screen.Containers),
     DrawerItem(R.string.input_controls, Icons.Filled.Gamepad, Screen.InputControls),
     DrawerItem(R.string.saves, Icons.Filled.Save, Screen.Saves),
-    DrawerItem(R.string.box64_rc_file, Icons.Filled.Code, Screen.Box86_64RC),
     DrawerItem(R.string.contents, Icons.Filled.Extension, Screen.Contents),
     DrawerItem(R.string.adrenotools_gpu_drivers, Icons.Filled.Adb, Screen.Adrenotools),
     DrawerItem(R.string.settings, Icons.Filled.Settings, Screen.Settings),
@@ -94,7 +93,6 @@ private fun getScreenTitle(screen: Screen): String {
         Screen.Containers -> stringResource(R.string.containers)
         Screen.InputControls -> stringResource(R.string.input_controls)
         Screen.Saves -> stringResource(R.string.saves)
-        Screen.Box86_64RC -> stringResource(R.string.box64_rc_file)
         Screen.Contents -> stringResource(R.string.contents)
         Screen.Adrenotools -> stringResource(R.string.adrenotools_gpu_drivers)
         Screen.Settings -> stringResource(R.string.settings)
@@ -122,7 +120,6 @@ fun WinlatorApp(
     onOpenFileManager: () -> Unit,
 ) {
     var currentScreen by remember { mutableStateOf<Screen>(initialScreen) }
-    var showGPUPerformance by remember { mutableStateOf(false) }
     var showAdrenotools by remember { mutableStateOf(false) }
     var showDriverStore by remember { mutableStateOf(false) }
     var showInstalledComponents by remember { mutableStateOf(false) }
@@ -299,7 +296,7 @@ fun WinlatorApp(
     LaunchedEffect(context) {
         appContainerManager = withContext(Dispatchers.IO) { ContainerManager(context) }
     }
-    val overlayVisible = showGPUPerformance || showDriverStore || showInstalledComponents ||
+    val overlayVisible = showDriverStore || showInstalledComponents ||
         showContainerEdit || showImportGame || showShortcutSettings
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
@@ -330,17 +327,15 @@ fun WinlatorApp(
     // Обработка системной кнопки "Назад":
     // 1) открыт Driver Store → закрыть его
     // 2) открыт Adrenotools → закрыть его
-    // 3) открыт GPU-экран → закрыть его
-    // 4) открыт лист «Ещё» → закрыть его
-    // 5) не на главном экране → вернуться на Containers (главный)
-    // 6) иначе → стандартное поведение (выход/сворачивание приложения)
-    BackHandler(enabled = showContainerEdit || showInstalledComponents || showDriverStore || showAdrenotools || showGPUPerformance || showImportGame || showShortcutSettings || currentScreen != Screen.Containers) {
+    // 3) открыт лист «Ещё» → закрыть его
+    // 4) не на главном экране → вернуться на Containers (главный)
+    // 5) иначе → стандартное поведение (выход/сворачивание приложения)
+    BackHandler(enabled = showContainerEdit || showInstalledComponents || showDriverStore || showAdrenotools || showImportGame || showShortcutSettings || currentScreen != Screen.Containers) {
         when {
             showContainerEdit -> { showContainerEdit = false; containersRefreshKey++ }
             showInstalledComponents -> showInstalledComponents = false
             showDriverStore -> showDriverStore = false
             showAdrenotools -> showAdrenotools = false
-            showGPUPerformance -> showGPUPerformance = false
             showImportGame -> { showImportGame = false; containersRefreshKey++ }
             showShortcutSettings -> { showShortcutSettings = false }
             currentScreen == Screen.IconManager -> currentScreen = Screen.InputControls
@@ -511,9 +506,6 @@ fun WinlatorApp(
                     Screen.Saves -> FragmentHostScreen(
                         fragmentClass = com.winlator.cmod.SavesFragment::class.java,
                     )
-                    Screen.Box86_64RC -> Box86_64RCScreen(
-                        onBack = { currentScreen = Screen.Containers }
-                    )
                     Screen.Contents -> ContentsScreen(
                         onBack = { currentScreen = Screen.Containers },
                         onOpenInstalledComponents = { showInstalledComponents = true },
@@ -540,7 +532,6 @@ fun WinlatorApp(
                             currentScreen = Screen.Containers
                             com.winlator.cmod.core.AppUtils.showToast(context, "Настройки сохранены")
                         },
-                        onOpenGPUPerformance = { showGPUPerformance = true },
                         onReinstallImageFs = { isInstalling = true }
                     )
                     Screen.About -> AboutScreen()
@@ -593,11 +584,6 @@ fun WinlatorApp(
 
             // Overlay-экраны поверх всего (со своим TopAppBar, без дублирования).
             // Подложка из обоев: предыдущее меню скрыто, фон — наши обои
-            if (showGPUPerformance) {
-                OverlayBackdrop {
-                    GPUPerformanceScreen(onBack = { showGPUPerformance = false })
-                }
-            }
             if (showDriverStore) {
                 OverlayBackdrop {
                     DriverStoreScreen(

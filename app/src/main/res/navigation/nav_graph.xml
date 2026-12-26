@@ -30,12 +30,6 @@
         tools:layout="@layout/saves_fragment" />
 
     <fragment
-        android:id="@+id/box86_64RCFragment"
-        android:name="com.winlator.cmod.Box86_64RCFragment"
-        android:label="@string/box64_rc"
-        tools:layout="@layout/box86_64_rc_fragment" />
-
-    <fragment
         android:id="@+id/contentsFragment"
         android:name="com.winlator.cmod.ContentsFragment"
         android:label="@string/contents"
@@ -105,14 +99,6 @@
     <action
         android:id="@+id/action_global_savesFragment"
         app:destination="@id/savesFragment"
-        app:enterAnim="@anim/nav_default_enter_anim"
-        app:exitAnim="@anim/nav_default_exit_anim"
-        app:popEnterAnim="@anim/nav_default_pop_enter_anim"
-        app:popExitAnim="@anim/nav_default_pop_exit_anim" />
-
-    <action
-        android:id="@+id/action_global_box86_64RCFragment"
-        app:destination="@id/box86_64RCFragment"
         app:enterAnim="@anim/nav_default_enter_anim"
         app:exitAnim="@anim/nav_default_exit_anim"
         app:popEnterAnim="@anim/nav_default_pop_enter_anim"

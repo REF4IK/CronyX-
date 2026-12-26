@@ -103,7 +103,6 @@ public class Container {
     private String fexcorePreset = FEXCorePreset.INTERMEDIATE;
     private File rootDir;
     private JSONObject extraData;
-    private int rcfileId = 0;
     private String midiSoundFont = "";
     private int inputType = WinHandler.DEFAULT_INPUT_TYPE;
     private String lc_all = "";
@@ -661,14 +660,6 @@ public class Container {
         this.desktopTheme = desktopTheme;
     }
 
-    public int getRCFileId() {
-        return rcfileId;
-    }
-
-    public void setRcfileId(int id) {
-        rcfileId = id;
-    }
-
     public String getMIDISoundFont() {
         return midiSoundFont;
     }
@@ -747,7 +738,6 @@ public class Container {
             data.put("cross86Config", cross86Config);
             data.put("desktopTheme", desktopTheme);
             data.put("extraData", extraData);
-            data.put("rcfileId", rcfileId);
             data.put("midiSoundFont", midiSoundFont);
             data.put("lc_all", lc_all);
             data.put("primaryController", primaryController);
@@ -873,9 +863,6 @@ public class Container {
                     break;
                 case "desktopTheme" :
                     setDesktopTheme(data.getString(key));
-                    break;
-                case "rcfileId" :
-                    setRcfileId(data.getInt(key));
                     break;
                 case "midiSoundFont" :
                     setMidiSoundFont(data.getString(key));
