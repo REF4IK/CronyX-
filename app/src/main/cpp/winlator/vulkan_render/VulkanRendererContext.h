@@ -1,6 +1,7 @@
 #pragma once
 #include <vulkan/vulkan.h>
 #include <list>
+#include <array>
 #include <vulkan/vulkan_android.h>
 struct VkTable {
 
@@ -143,13 +144,15 @@ struct WindowPushConstants {
     float sourceWidth, sourceHeight;
     float backingWidth, backingHeight;
     float outputWidth, outputHeight;
+    float sharpness;
 };
 static_assert(offsetof(WindowPushConstants, useTexAlpha) == 16);
 static_assert(offsetof(WindowPushConstants, spatialUpscaler) == 20);
 static_assert(offsetof(WindowPushConstants, sourceWidth) == 24);
 static_assert(offsetof(WindowPushConstants, backingWidth) == 32);
 static_assert(offsetof(WindowPushConstants, outputWidth) == 40);
-static_assert(sizeof(WindowPushConstants) == 48);
+static_assert(offsetof(WindowPushConstants, sharpness) == 48);
+static_assert(sizeof(WindowPushConstants) == 52);
 static_assert(sizeof(WindowPushConstants) <= 128, "Vulkan guarantees 128 push-constant bytes");
 
 struct EffectPushConstants {
@@ -230,7 +233,12 @@ public:
 
     void setFilterMode(int mode);
     // 0 = Off (default), 1 = SGSR1 Spatial. Unknown modes select Off.
-    void setSpatialUpscaler(int mode);
+    void setSpatialUpscaler(int mode, int sharpness);
+    using SpatialStatus = std::array<int32_t, 6>; // requested, status, input W/H, output W/H
+    SpatialStatus spatialStatus() {
+        std::lock_guard<std::mutex> guard(statusMutex);
+        return presentedSpatial;
+    }
     void setScanoutDisabled(bool disabled);
     void setSwapRB(bool enabled);
     void setPresentMode(VkPresentModeKHR mode);
@@ -327,6 +335,7 @@ private:
     void* adrenotoolsHandle = nullptr;
     int filterMode = 0;
     std::atomic<int> spatialUpscalerMode_{0};
+    std::atomic<int> spatialSharpness_{50};
     std::atomic<bool> spatialUpscalerDirty_{false};
     // Protected by renderMutex; combined with activeEffects and SGSR below.
     bool scanoutDisabledRequested_ = false;
@@ -432,6 +441,10 @@ private:
     VkPipelineLayout      pipeLayout  = VK_NULL_HANDLE;
 
     VkPipeline            pipeline    = VK_NULL_HANDLE;
+    VkPipeline spatialPipelines[4]{};
+    bool spatialFailed[4]{};
+    std::mutex statusMutex;
+    SpatialStatus pendingSpatial{}, presentedSpatial{};
 
     VkCommandPool                cmdPool = VK_NULL_HANDLE;
     std::vector<VkCommandBuffer> cmdBufs;
@@ -462,7 +475,7 @@ private:
     void createSwapchain();
     void createRenderPass();
     void createDSLayout();
-    void createPipeline(bool blend, VkPipeline& out);
+    void createPipeline(bool blend, VkPipeline& out, const uint32_t* code = nullptr, size_t bytes = 0);
     void createFramebuffers();
     void createCmdPool();
     void createSampler();
@@ -648,6 +661,8 @@ private:
     };
 
     EffectOffscreen  effectReadBuf;
+    EffectOffscreen  easuBuffer{};
+    bool easuAllocationFailed = false;
     EffectOffscreen  effectWriteBuf;
     // Full-res effect path: буферы в размере swapchain (как GL в разрешении
     // экрана), а не контейнера — иначе финальный апскейл съедает резкость.
@@ -667,6 +682,6 @@ private:
     void createEffectDSLayout();
     void createEffectPipelineLayout();
     void createEffectPipelines();
-    void createEffectOffscreen(EffectOffscreen& off, int w, int h);
+    bool createEffectOffscreen(EffectOffscreen& off, int w, int h);
     void destroyEffectOffscreen(EffectOffscreen& off);
 };

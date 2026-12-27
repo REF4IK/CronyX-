@@ -103,6 +103,14 @@ add_custom_command(
     COMMENT "Compiling window.frag -> window_frag.h"
 )
 
+set(SPATIAL_DIR ${CMAKE_CURRENT_SOURCE_DIR}/winlator/vulkan_render)
+foreach(filter sgsr_quality fsr_easu nis spatial)
+    set(header ${CMAKE_CURRENT_BINARY_DIR}/${filter}_frag.h)
+    add_custom_command(OUTPUT ${header}
+        COMMAND ${GLSLANG_VALIDATOR} -V --vn ${filter}_frag_code -x -o ${header} ${SPATIAL_DIR}/${filter}.frag
+        DEPENDS ${SPATIAL_DIR}/${filter}.frag ${SPATIAL_DIR}/spatial_pc.glsl VERBATIM)
+    list(APPEND SPATIAL_HEADERS ${header})
+endforeach()
 include_directories(${CMAKE_CURRENT_BINARY_DIR})
 
 # Effect shader compilation
@@ -178,6 +186,7 @@ add_library(vulkan_renderer SHARED
 
         ${CMAKE_CURRENT_BINARY_DIR}/window_vert.h
         ${CMAKE_CURRENT_BINARY_DIR}/window_frag.h
+        ${SPATIAL_HEADERS}
         ${CMAKE_CURRENT_BINARY_DIR}/effect_vert.h
         ${CMAKE_CURRENT_BINARY_DIR}/cronyfg_luma_comp.h
         ${CMAKE_CURRENT_BINARY_DIR}/cronyfg_downsample_comp.h

@@ -58,7 +58,14 @@ public class VulkanRenderer implements XServerRenderer, HostRenderer,
     private int[] effectTypes = new int[0];
     private float[] effectParams = new float[0];
     private boolean effectsPresent = false;
-    private int spatialUpscalerMode = SpatialUpscalerConfig.MODE_OFF;
+    private volatile int spatialUpscalerMode = SpatialUpscalerConfig.MODE_OFF;
+    private native int[] nativeSpatialStatus(long handle);
+    public int[] spatialStatus() {
+        synchronized (lock) {
+            return rendererClosed || nativeHandle == 0 ? null : nativeSpatialStatus(nativeHandle);
+        }
+    }
+    private int spatialSharpness = 50;
     private boolean rendererClosed = false;
     private int surfaceGeneration = 0;
     private int scanoutRevision = 0;
@@ -123,7 +130,7 @@ public class VulkanRenderer implements XServerRenderer, HostRenderer,
     private native void nativeSetEffects(long handle, int[] types, float[] params, int count);
     private native void nativeClearEffects(long handle);
     private native boolean nativeHasEffects(long handle);
-    private native void nativeSetSpatialUpscaler(long handle, int mode);
+    private native void nativeSetSpatialUpscaler(long handle, int mode, int sharpness);
     private native boolean nativeLsfgSupported(long handle);
     private native String nativeLsfgCapsReason(long handle);
     private native void nativeSetFrameGenEngine(long handle, int kind);
@@ -186,7 +193,7 @@ public class VulkanRenderer implements XServerRenderer, HostRenderer,
                 nativeSetFrameGenTargetRate(nativeHandle, pendingFgTargetRate);
                 if (pendingFgArmed) nativeSetFrameGenArmed(nativeHandle, true, pendingFgMultiplier);
             }
-            nativeSetSpatialUpscaler(nativeHandle, spatialUpscalerMode);
+            nativeSetSpatialUpscaler(nativeHandle, spatialUpscalerMode, spatialSharpness);
             applyEffectsLocked();
             initComplete = true;
             updateScanoutStateLocked();
@@ -688,11 +695,16 @@ public class VulkanRenderer implements XServerRenderer, HostRenderer,
     public boolean supportsSpatialUpscaler() { return true; }
 
     @Override
-    public void setSpatialUpscaler(int mode) {
+    public void setSpatialUpscaler(int mode, int sharpness) {
         synchronized (lock) {
             if (rendererClosed) return;
+            boolean changed = spatialUpscalerMode != mode;
             spatialUpscalerMode = SpatialUpscalerConfig.normalizeMode(mode);
-            if (nativeHandle != 0) nativeSetSpatialUpscaler(nativeHandle, spatialUpscalerMode);
+            spatialSharpness = sharpness;
+            if (nativeHandle != 0) {
+                nativeSetSpatialUpscaler(nativeHandle, spatialUpscalerMode, sharpness);
+                if (!changed) return;
+            }
             updateScanoutStateLocked();
         }
         queueSceneRefresh();

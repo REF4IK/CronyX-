@@ -54,7 +54,7 @@ vec4 sgsr1GatherGreen(sampler2D source, ivec2 boundary, ivec2 contentExtent, vec
 //             textureSize(source, 0). Right/bottom backing padding is supported.
 // Returns SGSR1-upscaled RGB and the unmodified alpha of the base color sample.
 // The caller selects this function only when actually enlarging the source.
-vec4 sgsr1Upscale(sampler2D source, vec2 uv, vec2 sourceSize)
+vec4 sgsr1Upscale(sampler2D source, vec2 uv, vec2 sourceSize, float sharpness)
 {
     ivec2 backingExtent = textureSize(source, 0);
     ivec2 contentExtent = ivec2(clamp(floor(sourceSize), vec2(1.0), vec2(backingExtent)));
@@ -113,7 +113,7 @@ vec4 sgsr1Upscale(sampler2D source, vec2 uv, vec2 sourceSize)
     float finalY = aWY.y / aWY.x;
     float maxY = max(max(left.y, left.z), max(right.x, right.w));
     float minY = min(min(left.y, left.z), min(right.x, right.w));
-    finalY = clamp(2.0 * finalY, minY, maxY);
+    finalY = clamp((1.0 + 2.0 * sharpness) * finalY, minY, maxY);
 
     float deltaY = clamp(finalY - centeredGreen, -23.0 / 255.0, 23.0 / 255.0);
     color.rgb = clamp(color.rgb + vec3(deltaY), vec3(0.0), vec3(1.0));

@@ -20,6 +20,10 @@ Java_com_winlator_cmod_renderer_VulkanRenderer_nativeLaunchPresents(JNIEnv* env,
 #include <sys/stat.h>
 #include "window_vert.h"
 #include "window_frag.h"
+#include "sgsr_quality_frag.h"
+#include "fsr_easu_frag.h"
+#include "nis_frag.h"
+#include "spatial_frag.h"
 #include "effect_vert.h"
 #include "effect_color_frag.h"
 #include "effect_fxaa_frag.h"
@@ -75,6 +79,7 @@ VulkanRendererContext::~VulkanRendererContext() {
     if (spatialSampler != VK_NULL_HANDLE) vk_.DestroySampler(device, spatialSampler, nullptr);
     vk_.DestroyDescriptorPool(device, winTexPool, nullptr);
     vk_.DestroyPipeline(device, pipeline, nullptr);
+    for (auto p : spatialPipelines) if (p) vk_.DestroyPipeline(device, p, nullptr);
     vk_.DestroyPipelineLayout(device, pipeLayout, nullptr);
     vk_.DestroyDescriptorSetLayout(device, dsLayout, nullptr);
     if (compositeRenderPass != VK_NULL_HANDLE) { vk_.DestroyRenderPass(device, compositeRenderPass, nullptr); compositeRenderPass = VK_NULL_HANDLE; }
@@ -517,7 +522,7 @@ VkShaderModule VulkanRendererContext::makeShader(const uint32_t* code, size_t sz
     return m;
 }
 
-void VulkanRendererContext::createPipeline(bool blend, VkPipeline& out) {
+void VulkanRendererContext::createPipeline(bool blend, VkPipeline& out, const uint32_t* code, size_t bytes) {
     if (pipeLayout==VK_NULL_HANDLE) {
         VkPushConstantRange pc{}; pc.stageFlags=VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT;
         pc.size=sizeof(WindowPushConstants);
@@ -526,7 +531,9 @@ void VulkanRendererContext::createPipeline(bool blend, VkPipeline& out) {
         if (vk_.CreatePipelineLayout(device,&li,nullptr,&pipeLayout)!=VK_SUCCESS) throw std::runtime_error("pipelayout");
     }
     auto vert=makeShader(window_vert_code,sizeof(window_vert_code));
-    auto frag=makeShader(window_frag_code,sizeof(window_frag_code));
+    VkShaderModule frag;
+    try { frag=code ? makeShader(code,bytes) : makeShader(window_frag_code,sizeof(window_frag_code)); }
+    catch (...) { vk_.DestroyShaderModule(device,vert,nullptr); throw; }
     VkPipelineShaderStageCreateInfo stages[2]{};
     stages[0].sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO; stages[0].stage=VK_SHADER_STAGE_VERTEX_BIT; stages[0].module=vert; stages[0].pName="main";
     stages[1].sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO; stages[1].stage=VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module=frag; stages[1].pName="main";
@@ -544,8 +551,9 @@ void VulkanRendererContext::createPipeline(bool blend, VkPipeline& out) {
     pi.stageCount=2; pi.pStages=stages; pi.pVertexInputState=&vi; pi.pInputAssemblyState=&ia;
     pi.pViewportState=&vp; pi.pRasterizationState=&rast; pi.pMultisampleState=&ms;
     pi.pColorBlendState=&cb; pi.pDynamicState=&ds; pi.layout=pipeLayout; pi.renderPass=renderPass; pi.subpass=0;
-    if (vk_.CreateGraphicsPipelines(device,VK_NULL_HANDLE,1,&pi,nullptr,&out)!=VK_SUCCESS) throw std::runtime_error("pipeline");
+    auto result=vk_.CreateGraphicsPipelines(device,VK_NULL_HANDLE,1,&pi,nullptr,&out);
     vk_.DestroyShaderModule(device,frag,nullptr); vk_.DestroyShaderModule(device,vert,nullptr);
+    if (result!=VK_SUCCESS) throw std::runtime_error("pipeline");
 }
 
 
@@ -653,6 +661,9 @@ void VulkanRendererContext::createSyncObjects() {
 }
 
 void VulkanRendererContext::cleanupSwapchain() {
+    destroyEffectOffscreen(easuBuffer);
+    easuAllocationFailed=false;
+    { std::lock_guard<std::mutex> guard(statusMutex); presentedSpatial={}; }
     // The composite ring is sized to the swapchain extent, so it goes with it.
     destroyCompositeTargets();
     compositeArmed = false;
@@ -987,6 +998,25 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
 
     bool useEffects = !activeEffects.empty() && effectReadBuf.img != VK_NULL_HANDLE && effectWriteBuf.img != VK_NULL_HANDLE;
 
+    // Compile optional filters on first use. Keep the cursor, FG and normal
+    // draws on the original pipeline even if the driver rejects a filter.
+    const auto getFilter = [&](int index) -> VkPipeline {
+        const uint32_t* codes[]={sgsr_quality_frag_code,fsr_easu_frag_code,nis_frag_code,spatial_frag_code};
+        const size_t sizes[]={sizeof(sgsr_quality_frag_code),sizeof(fsr_easu_frag_code),sizeof(nis_frag_code),sizeof(spatial_frag_code)};
+        if (!spatialPipelines[index] && !spatialFailed[index]) {
+            try { createPipeline(true,spatialPipelines[index],codes[index],sizes[index]); }
+            catch (const std::exception& e) {
+                spatialFailed[index]=true;
+                RLOG_E("Spatial filter %d unavailable: %s",spatialUpscaler,e.what());
+            }
+        }
+        return spatialFailed[index] ? VK_NULL_HANDLE : spatialPipelines[index];
+    };
+    const int requested = spatialUpscaler;
+    const bool twoPass = requested == 3 && spatialSharpness_.load() > 0;
+    VkPipeline filterPipeline = requested >= 2 ? getFilter(std::min(requested-2,3)) : pipeline;
+    VkPipeline rcasPipeline = twoPass ? getFilter(3) : VK_NULL_HANDLE;
+    if (!filterPipeline || (twoPass && !rcasPipeline)) spatialUpscaler=0;
     const auto windowPush = [&](const DrawEntry& d, float targetW, float targetH) {
         WindowPushConstants pc{};
         pc.ndcX0=(ox+(float)d.x*sx)/cw*2.f-1.f;
@@ -1003,22 +1033,86 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
         // A single-axis stretch is valid; mixed up/down scaling is not. Ignore
         // subpixel noise around 1:1 and require a real (> half pixel) increase.
         constexpr float equalTolerance=0.01f, upscaleThreshold=0.5f;
-        if (spatialUpscaler==1 && d.spatialEligible && d.spatialDS!=VK_NULL_HANDLE &&
+        if (spatialUpscaler>0 && d.spatialEligible && d.spatialDS!=VK_NULL_HANDLE &&
             d.contentW>=2 && d.contentH>=2 &&
             // The scene quad still covers the full backing allocation. Keep
             // padded/cropped sources on the baseline path until their geometry
             // can represent a distinct content rectangle as well.
             d.contentW==d.w && d.contentH==d.h &&
             std::isfinite(pc.outputWidth) && std::isfinite(pc.outputHeight) &&
-            pc.outputWidth+equalTolerance>=pc.sourceWidth &&
+            (spatialUpscaler>=5 || (pc.outputWidth+equalTolerance>=pc.sourceWidth &&
             pc.outputHeight+equalTolerance>=pc.sourceHeight &&
             (pc.outputWidth>pc.sourceWidth+upscaleThreshold ||
-             pc.outputHeight>pc.sourceHeight+upscaleThreshold)) {
-            pc.spatialUpscaler=1;
+             pc.outputHeight>pc.sourceHeight+upscaleThreshold)))) {
+            pc.spatialUpscaler=spatialUpscaler;
+            pc.sharpness=spatialSharpness_.load()*0.01f;
         }
         return pc;
     };
 
+    // Report the largest visible window, preferring the topmost on ties.
+    const DrawEntry* mainWindow=nullptr;
+    WindowPushConstants mainPc{};
+    const uint32_t width=swapchainExt.width, height=swapchainExt.height;
+    if (requested) for (const auto& d : draws) {
+        auto pc=windowPush(d,width,height);
+        if (pc.ndcX1<=-1 || pc.ndcY1<=-1 || pc.ndcX0>=1 || pc.ndcY0>=1) continue;
+        if (pc.outputWidth*pc.outputHeight >= mainPc.outputWidth*mainPc.outputHeight) {
+            mainWindow=&d;
+            mainPc=pc;
+        }
+    }
+    // Indices in spatial_status: 1 active, 2 no upscale, 3 unsuitable,
+    // 4 Vulkan failure, 5 EASU only, 6 EASU + RCAS, 7 zero gain.
+    int status=3;
+    if (requested && !spatialUpscaler) status=4;
+    else if (mainPc.spatialUpscaler) {
+        status=1;
+        if (requested==3) status=twoPass ? 6 : 5;
+        else if (requested==5 && !mainPc.sharpness) status=7;
+    } else if (mainWindow && mainWindow->spatialEligible && mainWindow->spatialDS &&
+               mainWindow->contentW==mainWindow->w && mainWindow->contentH==mainWindow->h &&
+               mainWindow->w>=2 && mainWindow->h>=2) status=2;
+
+    // Only the main window uses the intermediate; overlays and the cursor
+    // are composed afterwards in their normal z-order, before screen effects.
+    if (twoPass && mainPc.spatialUpscaler) {
+        if (!easuBuffer.img && !easuAllocationFailed)
+            easuAllocationFailed=!createEffectOffscreen(easuBuffer,width,height);
+        if (easuAllocationFailed) { spatialUpscaler=0; status=4; }
+        else {
+            transition(cb,easuBuffer.img,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                VK_ACCESS_SHADER_READ_BIT,VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+            VkRenderPassBeginInfo pass{}; pass.sType=VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+            pass.renderPass=effectRenderPass; pass.framebuffer=easuBuffer.fb;
+            VkRect2D area{{0,0},{width,height}};
+            VkClearValue clear{}; pass.clearValueCount=1; pass.pClearValues=&clear; pass.renderArea=area;
+            vk_.CmdBeginRenderPass(cb,&pass,VK_SUBPASS_CONTENTS_INLINE);
+            VkViewport vp{0,0,(float)width,(float)height,0,1};
+            vk_.CmdSetViewport(cb,0,1,&vp); vk_.CmdSetScissor(cb,0,1,&area);
+            vk_.CmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,filterPipeline);
+            vk_.CmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeLayout,0,1,&mainWindow->spatialDS,0,nullptr);
+            vk_.CmdPushConstants(cb,pipeLayout,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(mainPc),&mainPc);
+            vk_.CmdDraw(cb,4,1,0,0);
+            vk_.CmdEndRenderPass(cb);
+            transition(cb,easuBuffer.img,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,VK_ACCESS_SHADER_READ_BIT,
+                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+            filterPipeline=rcasPipeline;
+        }
+    }
+    pendingSpatial={requested,status,(int)mainPc.sourceWidth,(int)mainPc.sourceHeight,
+                    (int)std::round(mainPc.outputWidth),(int)std::round(mainPc.outputHeight)};
+    const auto drawWindow=[&](const DrawEntry& d) {
+        auto pc=windowPush(d,width,height);
+        if (requested==3 && &d!=mainWindow) pc.spatialUpscaler=0;
+        VkDescriptorSet ds=pc.spatialUpscaler ? (twoPass ? easuBuffer.ds : d.spatialDS) : d.ds;
+        vk_.CmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,pc.spatialUpscaler ? filterPipeline : pipeline);
+        vk_.CmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeLayout,0,1,&ds,0,nullptr);
+        vk_.CmdPushConstants(cb,pipeLayout,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(pc),&pc);
+        vk_.CmdDraw(cb,4,1,0,0);
+    };
     if (useEffects) {
         // === Effect path: render scene to offscreen, apply effects, copy to swapchain ===
 
@@ -1045,13 +1139,10 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
         vk_.CmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         for (auto& d : draws) {
             if (d.ds == VK_NULL_HANDLE) continue;
-            WindowPushConstants pc=windowPush(d,(float)effectW,(float)effectH);
-            VkDescriptorSet ds=pc.spatialUpscaler ? d.spatialDS : d.ds;
-            vk_.CmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeLayout, 0, 1, &ds, 0, nullptr);
-            vk_.CmdPushConstants(cb, pipeLayout, VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
-            vk_.CmdDraw(cb, 4, 1, 0, 0);
+            drawWindow(d);
         }
         if (cursorDrawn) {
+            vk_.CmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeline);
             vk_.CmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeLayout, 0, 1, &cursorDS, 0, nullptr);
             float cx=(float)std::max(0,(int)ptrX-curHotX), cy=(float)std::max(0,(int)ptrY-curHotY);
             WindowPushConstants cpc{};
@@ -1240,15 +1331,11 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
         vk_.CmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         for (auto& d : draws) {
             if (d.ds==VK_NULL_HANDLE) continue;
-            WindowPushConstants pc=windowPush(d,(float)swapchainExt.width,(float)swapchainExt.height);
-            VkDescriptorSet ds=pc.spatialUpscaler ? d.spatialDS : d.ds;
-            vk_.CmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeLayout, 0, 1, &ds, 0, nullptr);
-            vk_.CmdPushConstants(cb, pipeLayout, VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
-            vk_.CmdDraw(cb, 4, 1, 0, 0);
+            drawWindow(d);
         }
 
         if (cursorDrawn) {
-
+            vk_.CmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeline);
             vk_.CmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeLayout, 0, 1, &cursorDS, 0, nullptr);
             float cx=(float)std::max(0,(int)ptrX-curHotX), cy=(float)std::max(0,(int)ptrY-curHotY);
             WindowPushConstants cpc{};
@@ -1696,7 +1783,13 @@ ok=true;}catch(...){}
         pi.waitSemaphoreCount=1; pi.pWaitSemaphores=&sSem;
         pi.swapchainCount=1; pi.pSwapchains=scs; pi.pImageIndices=&fgPlan_.imgIdx[k];
         res=vk_.QueuePresentKHR(graphicsQueue,&pi);
-        if (res == VK_SUCCESS || res == VK_SUBOPTIMAL_KHR) report_present();
+        if (res == VK_SUCCESS || res == VK_SUBOPTIMAL_KHR) {
+            report_present();
+            if (last) {
+                std::lock_guard<std::mutex> guard(statusMutex);
+                presentedSpatial=pendingSpatial;
+            }
+        }
         presented++;
         if (res==VK_ERROR_OUT_OF_DATE_KHR||res==VK_ERROR_SURFACE_LOST_KHR) {
             // The swapchain recreate this triggers also rebuilds the
@@ -2031,13 +2124,14 @@ void VulkanRendererContext::setScanoutDisabled(bool disabled) {
     needsRender.store(true); dirtyCV.notify_one();
 }
 
-void VulkanRendererContext::setSpatialUpscaler(int mode) {
-    const int next=mode==1 ? 1 : 0;
+void VulkanRendererContext::setSpatialUpscaler(int mode, int sharpness) {
+    const int next=mode>=1 && mode<=6 ? mode : 0;
     std::unique_lock<std::shared_mutex> frameLock(frameMutex);
     std::lock_guard<std::mutex> lk(renderMutex);
     const int previous=spatialUpscalerMode_.exchange(next,std::memory_order_relaxed);
+    const bool sharpnessChanged=spatialSharpness_.exchange(std::clamp(sharpness,0,100))!=sharpness;
     updateScanoutDisabledLocked();
-    if (previous!=next) spatialUpscalerDirty_.store(true,std::memory_order_release);
+    if (previous!=next || sharpnessChanged) spatialUpscalerDirty_.store(true,std::memory_order_release);
     needsRender.store(true); dirtyCV.notify_one();
 }
 
@@ -2091,8 +2185,10 @@ void VulkanRendererContext::ensureEffectBuffersLocked() {
         effectW = effectH = 0;
     }
     if (effectReadBuf.img == VK_NULL_HANDLE) {
-        createEffectOffscreen(effectReadBuf, tw, th);
-        createEffectOffscreen(effectWriteBuf, tw, th);
+        if (!createEffectOffscreen(effectReadBuf, tw, th) || !createEffectOffscreen(effectWriteBuf, tw, th)) {
+            destroyEffectOffscreen(effectReadBuf);
+            return;
+        }
         effectW = tw; effectH = th;
         RLOG("ensureEffectBuffers: %dx%d", tw, th);
     }
@@ -2150,6 +2246,13 @@ void VulkanRendererContext::createEffectRenderPass() {
     sp.colorAttachmentCount = 1; sp.pColorAttachments = &ref;
     VkRenderPassCreateInfo rpi{}; rpi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
     rpi.attachmentCount = 1; rpi.pAttachments = &att; rpi.subpassCount = 1; rpi.pSubpasses = &sp;
+    // Window pipelines (including EASU) are shared with createRenderPass().
+    // Match its subpass dependency; image transitions are explicit barriers.
+    VkSubpassDependency dep{};
+    dep.srcSubpass=VK_SUBPASS_EXTERNAL; dep.dstSubpass=0;
+    dep.srcStageMask=dep.dstStageMask=VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dep.dstAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    rpi.dependencyCount=1; rpi.pDependencies=&dep;
     if (vk_.CreateRenderPass(device, &rpi, nullptr, &effectRenderPass) != VK_SUCCESS)
         RLOG_E("createEffectRenderPass: failed");
 }
@@ -2251,34 +2354,42 @@ void VulkanRendererContext::createEffectPipelines() {
     vk_.DestroyShaderModule(device, vertMod, nullptr);
 }
 
-void VulkanRendererContext::createEffectOffscreen(EffectOffscreen& off, int w, int h) {
+bool VulkanRendererContext::createEffectOffscreen(EffectOffscreen& off, int w, int h) {
+    auto fail = [&]() {
+        RLOG_E("Offscreen allocation failed: %dx%d",w,h);
+        destroyEffectOffscreen(off);
+        return false;
+    };
+    if (!effectRenderPass || !effectDSLayout || !effectSampler) return fail();
     VkImageCreateInfo ici{}; ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     ici.imageType = VK_IMAGE_TYPE_2D; ici.format = swapchainFmt;
     ici.extent = {(uint32_t)w, (uint32_t)h, 1}; ici.mipLevels = 1; ici.arrayLayers = 1;
     ici.samples = VK_SAMPLE_COUNT_1_BIT; ici.tiling = VK_IMAGE_TILING_OPTIMAL;
     ici.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    vk_.CreateImage(device, &ici, nullptr, &off.img);
+    if (vk_.CreateImage(device, &ici, nullptr, &off.img)!=VK_SUCCESS) { off.img=VK_NULL_HANDLE; return fail(); }
 
     VkMemoryRequirements mr; vk_.GetImageMemoryRequirements(device, off.img, &mr);
     VkMemoryAllocateInfo mai{}; mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-    mai.allocationSize = mr.size; mai.memoryTypeIndex = findMemType(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    vk_.AllocateMemory(device, &mai, nullptr, &off.mem);
-    vk_.BindImageMemory(device, off.img, off.mem, 0);
+    mai.allocationSize = mr.size;
+    try { mai.memoryTypeIndex = findMemType(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT); }
+    catch (const std::exception&) { return fail(); }
+    if (vk_.AllocateMemory(device, &mai, nullptr, &off.mem)!=VK_SUCCESS) { off.mem=VK_NULL_HANDLE; return fail(); }
+    if (vk_.BindImageMemory(device, off.img, off.mem, 0)!=VK_SUCCESS) return fail();
 
     VkImageViewCreateInfo ivci{}; ivci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     ivci.image = off.img; ivci.viewType = VK_IMAGE_VIEW_TYPE_2D; ivci.format = swapchainFmt;
     ivci.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    vk_.CreateImageView(device, &ivci, nullptr, &off.view);
+    if (vk_.CreateImageView(device, &ivci, nullptr, &off.view)!=VK_SUCCESS) { off.view=VK_NULL_HANDLE; return fail(); }
 
     VkFramebufferCreateInfo fci{}; fci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
     fci.renderPass = effectRenderPass; fci.attachmentCount = 1; fci.pAttachments = &off.view;
     fci.width = w; fci.height = h; fci.layers = 1;
-    vk_.CreateFramebuffer(device, &fci, nullptr, &off.fb);
+    if (vk_.CreateFramebuffer(device, &fci, nullptr, &off.fb)!=VK_SUCCESS) { off.fb=VK_NULL_HANDLE; return fail(); }
 
     // Allocate descriptor set for this offscreen
     VkDescriptorSetAllocateInfo dsai{}; dsai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
     dsai.descriptorPool = winTexPool; dsai.descriptorSetCount = 1; dsai.pSetLayouts = &effectDSLayout;
-    vk_.AllocateDescriptorSets(device, &dsai, &off.ds);
+    if (vk_.AllocateDescriptorSets(device, &dsai, &off.ds)!=VK_SUCCESS) { off.ds=VK_NULL_HANDLE; return fail(); }
 
     VkDescriptorImageInfo dii{}; dii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     dii.imageView = off.view; dii.sampler = effectSampler;
@@ -2292,6 +2403,7 @@ void VulkanRendererContext::createEffectOffscreen(EffectOffscreen& off, int w, i
     transition(cmd, off.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
         0, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     endOneTime(cmd);
+    return true;
 }
 
 void VulkanRendererContext::destroyEffectOffscreen(EffectOffscreen& off) {

@@ -35,7 +35,7 @@ license in `app/src/main/assets/licenses/snapdragon-gsr.txt` for APK distributio
 ## Function contract
 
 ```glsl
-vec4 sgsr1Upscale(sampler2D source, vec2 uv, vec2 sourceSize);
+vec4 sgsr1Upscale(sampler2D source, vec2 uv, vec2 sourceSize, float sharpness);
 ```
 
 - Input is a finite, normalized SDR RGBA image. Use a normalized-coordinate
@@ -71,7 +71,7 @@ declarations. It uses only ordinary float32 arithmetic and core texture operatio
 1. Removed the standalone GLES entry point, precision declarations, interface
    variables, uniforms and unused configuration branches. The function uses the
    official default `OperationMode = 1` (green), edge threshold `8/255` and edge
-   sharpness `2.0`. No edge-direction variant or temporal accumulation is added.
+   sharpness `2.0` at the default slider position (0.5). Edge direction is a separate HQ shader.
 2. Kept the upstream 12 sample positions, `fastLanczos2`, `weightY`, mean/contrast
    normalization, neighborhood min/max limits and the `23/255` high-contrast correction limit.
    This is an upsampling filter, not a replacement sharpening-only pass.

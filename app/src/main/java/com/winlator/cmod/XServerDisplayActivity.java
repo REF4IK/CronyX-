@@ -387,6 +387,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private volatile Fsr4NpuManager.LiveStatus neuralScaleStatus;
     private volatile String fsr4SessionLaunchMode = Fsr4NpuManager.MODE_OFF;
     private int spatialUpscalerMode = SpatialUpscalerConfig.MODE_OFF;
+    private int spatialSharpness = 50;
+    public int getSpatialSharpness() { return spatialSharpness; }
     private volatile String fsr4LiveEngine = Fsr4NpuManager.BACKEND_FSR4_1_LITE_GPU;
     private volatile String fsr4LiveNpuSync = Fsr4NpuManager.SYNC_ASYNC;
     private volatile int fsr4LiveSharpnessPct = Fsr4NpuManager.DEFAULT_SHARPNESS_PCT;
@@ -1402,6 +1404,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         initializeNeuralScaleRuntime();
         spatialUpscalerMode = SpatialUpscalerConfig.resolveMode(container, shortcut);
+        spatialSharpness = SpatialUpscalerConfig.resolveSharpness(container, shortcut);
         updateLaunchReportConfiguration(screenSize);
 
         String preloaderTitle = null;
@@ -2907,19 +2910,24 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     }
 
     /** Called once on confirmation; the saved request survives an unsupported or blocked session. */
-    public void setSpatialUpscalerMode(int mode) {
+    public void setSpatialUpscalerMode(int mode, int sharpness) {
         if (isExiting || neuralScaleClosed) return;
         spatialUpscalerMode = SpatialUpscalerConfig.normalizeMode(mode);
-        SpatialUpscalerConfig.saveMode(container, shortcut, spatialUpscalerMode);
+        spatialSharpness = Math.max(0, Math.min(100, sharpness));
+        SpatialUpscalerConfig.saveMode(container, shortcut, spatialUpscalerMode, spatialSharpness);
         applySpatialUpscalerMode();
     }
 
     private void applySpatialUpscalerMode() {
+        previewSpatial(spatialUpscalerMode, spatialSharpness);
+    }
+
+    public void previewSpatial(int mode, int sharpness) {
         HostRenderer renderer = xServerView != null ? xServerView.getRenderer() : null;
         if (renderer == null) return;
         int effectiveMode = isSpatialUpscalerSupported() && !isSpatialUpscalerBlockedByNeuralScale()
-                ? spatialUpscalerMode : SpatialUpscalerConfig.MODE_OFF;
-        renderer.setSpatialUpscaler(effectiveMode);
+                ? mode : SpatialUpscalerConfig.MODE_OFF;
+        renderer.setSpatialUpscaler(effectiveMode, sharpness);
     }
 
     private void initializeNeuralScaleRuntime() {

@@ -3,5 +3,17 @@
     <string name="spatial_upscaler_title">Апскейлер</string>
     <string name="spatial_upscaler_sgsr1">Snapdragon GSR 1 (пространственный)</string>
     <string name="spatial_upscaler_requires_vulkan_x11">Требуется рендерер Vulkan с X11.</string>
-    <string name="spatial_upscaler_neuralscale_conflict">Недоступен, пока NeuralScale настроен для этой сессии. Чтобы использовать пространственный GSR, отключите NeuralScale и перезапустите игру.</string>
+    <string name="spatial_upscaler_neuralscale_conflict">Для пространственных фильтров отключите NeuralScale и перезапустите игру.</string>
+    <string name="spatial_fsr">При резкости 0% работает только EASU.</string>
+    <string-array name="spatial_status">
+        <item>Ожидание кадра Vulkan…</item>
+        <item>Активен · Vulkan</item>
+        <item>Без фильтра: требуется увеличение без уменьшения по другой оси</item>
+        <item>Без фильтра: нет подходящего окна или текстуры</item>
+        <item>Без фильтра: ошибка создания ресурсов Vulkan</item>
+        <item>Активен · EASU</item>
+        <item>Активен · EASU + RCAS</item>
+        <item>RCAS отключён: резкость 0%</item>
+    </string-array>
+    <string name="spatial_sharpness">Резкость</string>
 </resources>

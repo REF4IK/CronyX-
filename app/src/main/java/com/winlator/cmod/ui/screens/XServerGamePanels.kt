@@ -407,6 +407,7 @@ fun XPanelEffects(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
     var enableSharpen by remember { mutableStateOf(preferences.getBoolean("effect_sharpen", false)) }
     var enableSmooth by remember { mutableStateOf(preferences.getBoolean("effect_smooth", false)) }
     var enableHDR by remember { mutableStateOf(preferences.getBoolean("effect_hdr", false)) }
+    var spatialSharpness by remember(activity) { mutableIntStateOf(activity.spatialSharpness) }
     var spatialUpscalerMode by remember(activity) {
         mutableIntStateOf(SpatialUpscalerConfig.normalizeMode(activity.getSpatialUpscalerMode()))
     }
@@ -417,7 +418,19 @@ fun XPanelEffects(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
         val current = activity.xServerView?.renderer?.stretchAmount ?: 0f
         mutableFloatStateOf(if (saved >= 0f) saved else current.coerceIn(0f, 1f))
     }
-    val originalStretchAmount = remember { stretchAmount }
+    val originalStretchAmount = remember(activity) { activity.xServerView?.renderer?.stretchAmount ?: stretchAmount }
+    var confirmed by remember(activity) { mutableStateOf(false) }
+    LaunchedEffect(activity, spatialUpscalerMode, spatialSharpness) {
+        activity.previewSpatial(spatialUpscalerMode, spatialSharpness)
+    }
+    DisposableEffect(activity) {
+        onDispose {
+            if (!confirmed) {
+                activity.previewSpatial(activity.spatialUpscalerMode, activity.spatialSharpness)
+                if (stretchAmount != originalStretchAmount) activity.applyScreenStretch(originalStretchAmount)
+            }
+        }
+    }
     var selectedProfile by remember { mutableStateOf(activity.screenEffectProfile ?: "") }
     var profileList by remember {
         mutableStateOf(run {
@@ -519,18 +532,19 @@ fun XPanelEffects(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
                 TextButton(onClick = {
                     resetSettings()
                     spatialUpscalerMode = SpatialUpscalerConfig.MODE_OFF
+                    spatialSharpness = 50
                 }) {
                     Text(stringResource(R.string.reset), color = MaterialTheme.colorScheme.error)
                 }
                 GameFooterOkCancel(
                     onCancel = {
                         // Отмена: вернуть растяжение, которое было до открытия панели.
-                        activity.applyScreenStretch(originalStretchAmount)
                         onDismiss()
                     },
                     onOk = {
                         applyVulkanEffects()
-                        activity.setSpatialUpscalerMode(spatialUpscalerMode)
+                        activity.setSpatialUpscalerMode(spatialUpscalerMode, spatialSharpness)
+                        confirmed = true
                         onDismiss()
                     }
                 )
@@ -544,7 +558,7 @@ fun XPanelEffects(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
             GameSliderRow(stringResource(R.string.gamma), String.format(Locale.US, "%.2f", gamma), gamma, { gamma = it }, 0.5f..3.0f)
             GameSectionTitle(stringResource(R.string.screen_stretch))
             GameSliderRow(
-                label = stringResource(R.string.stretch_level),
+                label = stringResource(R.string.stretch_level).replace("%%", "%"),
                 valueText = "${(stretchAmount * 100).toInt()}%",
                 value = stretchAmount,
                 onValueChange = {
@@ -554,10 +568,12 @@ fun XPanelEffects(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
                 valueRange = 0f..1f
             )
             SpatialUpscalerControls(
+                renderer = activity.xServerView?.renderer as? com.winlator.cmod.renderer.VulkanRenderer,
                 mode = spatialUpscalerMode,
                 supported = activity.isSpatialUpscalerSupported(),
                 blockedByNeuralScale = activity.isSpatialUpscalerBlockedByNeuralScale(),
                 onModeChange = { spatialUpscalerMode = it },
+                sharpness = spatialSharpness, onSharpness = { spatialSharpness = it },
             )
             GameSectionTitle(stringResource(R.string.profile))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

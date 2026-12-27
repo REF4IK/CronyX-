@@ -186,10 +186,20 @@ Java_com_winlator_cmod_renderer_VulkanRenderer_nativeSetFilterMode(JNIEnv*, jobj
     if (r) r->setFilterMode((int)mode);
 }
 
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_winlator_cmod_renderer_VulkanRenderer_nativeSpatialStatus(JNIEnv* env, jobject, jlong handle) {
+    auto* r = reinterpret_cast<VulkanRendererContext*>(handle);
+    if (!r) return nullptr;
+    auto status = r->spatialStatus();
+    auto result = env->NewIntArray(status.size());
+    if (result) env->SetIntArrayRegion(result, 0, status.size(), status.data());
+    return result;
+}
+
 extern "C" JNIEXPORT void JNICALL
-Java_com_winlator_cmod_renderer_VulkanRenderer_nativeSetSpatialUpscaler(JNIEnv*, jobject, jlong handle, jint mode) {
+Java_com_winlator_cmod_renderer_VulkanRenderer_nativeSetSpatialUpscaler(JNIEnv*, jobject, jlong handle, jint mode, jint sharpness) {
     auto* r=reinterpret_cast<VulkanRendererContext*>(handle);
-    if (r) r->setSpatialUpscaler((int)mode);
+    if (r) r->setSpatialUpscaler(mode, sharpness);
 }
 
 extern "C" JNIEXPORT void JNICALL

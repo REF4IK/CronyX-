@@ -3,5 +3,17 @@
     <string name="spatial_upscaler_title">Upscaler</string>
     <string name="spatial_upscaler_sgsr1">Snapdragon GSR 1 (spatial)</string>
     <string name="spatial_upscaler_requires_vulkan_x11">Requires the Vulkan renderer with X11.</string>
-    <string name="spatial_upscaler_neuralscale_conflict">Unavailable while NeuralScale is configured for this session. Disable NeuralScale and restart the game to use spatial GSR.</string>
+    <string name="spatial_upscaler_neuralscale_conflict">Disable NeuralScale and restart the game to use spatial filters.</string>
+    <string name="spatial_fsr">Set sharpness to 0% for EASU alone.</string>
+    <string-array name="spatial_status">
+        <item>Waiting for a Vulkan frame…</item>
+        <item>Active · Vulkan</item>
+        <item>Bypassed: requires upscaling without shrinking either axis</item>
+        <item>Bypassed: no suitable window or texture</item>
+        <item>Bypassed: Vulkan resource creation failed</item>
+        <item>Active · EASU</item>
+        <item>Active · EASU + RCAS</item>
+        <item>RCAS disabled: 0% sharpness</item>
+    </string-array>
+    <string name="spatial_sharpness">Sharpness</string>
 </resources>

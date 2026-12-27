@@ -16,6 +16,7 @@ layout(push_constant) uniform PC {
     float backingHeight;
     float outputWidth;
     float outputHeight;
+    float sharpness;
 } pc;
 layout(location = 0) in vec2 fragTexCoord;
 layout(location = 0) out vec4 outColor;
@@ -30,7 +31,7 @@ void main() {
         all(greaterThanEqual(sourceSize,vec2(2.0))) &&
         all(lessThanEqual(sourceSize,backingSize)) &&
         all(equal(backingSize,vec2(textureSize(texSampler,0))))) {
-        c=sgsr1Upscale(texSampler,fragTexCoord,sourceSize);
+        c=sgsr1Upscale(texSampler,fragTexCoord,sourceSize,pc.sharpness);
     } else {
         c=texture(texSampler,fragTexCoord);
     }

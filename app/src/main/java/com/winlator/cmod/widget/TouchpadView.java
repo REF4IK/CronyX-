@@ -128,6 +128,11 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
 
         float invAspect = 1.0f / viewTransformation.aspect;
         com.winlator.cmod.renderer.XServerRenderer r = xServer.getRenderer();
+        if (r instanceof com.winlator.cmod.renderer.VulkanRenderer vk && vk.getStretchAmount() <= 0f) {
+            XForm.makeTranslation(xform, -viewTransformation.viewOffsetX, -viewTransformation.viewOffsetY);
+            XForm.scale(xform, 1f / viewTransformation.aspect, 1f / viewTransformation.aspect);
+            return;
+        }
         float t = r != null ? r.getStretchAmount() : 0f; // эффективное растяжение ползунком (0..1)
         if (t > 0f) {
             // Контент занимает lerp(aspect-fit, весь экран, t) по центру — курсор должен
