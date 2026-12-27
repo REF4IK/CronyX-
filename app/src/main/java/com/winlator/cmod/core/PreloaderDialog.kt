@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.hardware.input.InputManager
 import android.os.Handler
 import android.os.Looper
@@ -52,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
 import com.winlator.cmod.R
+import com.winlator.cmod.container.Shortcut
 import com.winlator.cmod.inputcontrols.ExternalController
 import com.winlator.cmod.ui.components.GlassTokens
 import com.winlator.cmod.ui.components.glassAccent
@@ -59,6 +61,8 @@ import com.winlator.cmod.ui.components.glassBorder
 import com.winlator.cmod.ui.components.glassFillBrush
 import com.winlator.cmod.ui.components.glassSheetFill
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import coil.compose.AsyncImage
@@ -75,6 +79,8 @@ class PreloaderDialog(private val activity: Activity) {
     private var steamMode by mutableStateOf(false)
     private var exitMode by mutableStateOf(false)
     private var gameLaunch by mutableStateOf(false)
+    private var launchShortcut: Shortcut? = null
+    private var launchStep by mutableIntStateOf(0)
 
     private var exitTriggered by mutableStateOf(false)
     private var particleExit by mutableStateOf(false)
@@ -195,6 +201,16 @@ class PreloaderDialog(private val activity: Activity) {
                 return@Box
             }
             if (gameLaunch && !exitMode) {
+                val shortcut = launchShortcut
+                if (shortcut != null) {
+                    val cover by produceState<Bitmap?>(null, shortcut) {
+                        value = withContext(Dispatchers.IO) { loadLaunchCover(shortcut) }
+                    }
+                    cover?.let {
+                        CoverLaunchScreen(shortcut, it)
+                        return@Box
+                    }
+                }
                 val style = remember { LaunchStyle.read(MmkvPreferences()) }
                 GameLaunchScreen(style)
                 if (style != LaunchStyle.PIXEL && style != LaunchStyle.WINE) {
@@ -304,6 +320,68 @@ class PreloaderDialog(private val activity: Activity) {
                 StageLabel()
                 Spacer(modifier = Modifier.height(18.dp))
                 LoadingBar()
+            }
+        }
+    }
+
+    private fun loadLaunchCover(shortcut: Shortcut): Bitmap? {
+        val appId = sequenceOf("steamInfoAppId", "steamAppId")
+            .mapNotNull { shortcut.getExtra(it)?.toIntOrNull() }.firstOrNull { it > 0 }
+        val files = sequence {
+            yield(ShortcutCoverFetcher.loadCoverArt(activity, shortcut, false))
+            yield(ShortcutCoverFetcher.getCachedCoverFile(activity, shortcut.name, false))
+            if (appId != null) {
+                val base = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/$appId"
+                yield(SteamImageCache.getCachedFile(activity, "$base/library_600x900.jpg"))
+                yield(SteamImageCache.getCachedFile(activity, "$base/library_hero.jpg"))
+            }
+            yield(ShortcutCoverFetcher.getCachedCoverFile(activity, shortcut.name, true))
+        }
+        for (file in files.filterNotNull().distinct()) {
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true; inSampleSize = 1 }
+            BitmapFactory.decodeFile(file.path, options)
+            if (options.outWidth <= 0 || options.outHeight <= 0) continue
+            // Bound memory even for full-resolution custom artwork.
+            while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 2560) {
+                options.inSampleSize *= 2
+            }
+            options.inJustDecodeBounds = false
+            BitmapFactory.decodeFile(file.path, options)?.let { return it }
+        }
+        return null
+    }
+
+    @Composable
+    private fun CoverLaunchScreen(shortcut: Shortcut, cover: Bitmap) {
+        val accent = Color(0xFF97D5FF)
+        val progress by animateFloatAsState(if (closing) 1f else (launchStep + .65f) / 4f,
+            tween(320), label = "launch progress")
+        // A tiny filtered backdrop stays soft even on Android versions without RenderEffect.
+        val backdrop = remember(cover) { Bitmap.createScaledBitmap(cover, 24, 24, true).asImageBitmap() }
+        Box(Modifier.fillMaxSize()) {
+            Image(backdrop, null, Modifier.fillMaxSize().blur(22.dp), contentScale = ContentScale.Crop)
+            Box(Modifier.fillMaxSize().background(Color(0xAD070914)))
+            BoxWithConstraints(Modifier.fillMaxSize().displayCutoutPadding()) {
+                val gap = (maxHeight * .025f).coerceIn(4.dp, 16.dp)
+                val barWidth = (maxWidth * .32f).coerceIn(160.dp, 420.dp)
+                val posterShape = RoundedCornerShape(12.dp)
+                Text(shortcut.container.name, Modifier.align(Alignment.TopEnd)
+                    .padding(horizontal = maxWidth * .05f, vertical = maxHeight * .05f),
+                    color = Color.White.copy(alpha = .74f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.align(Alignment.Center).fillMaxWidth(.86f).fillMaxHeight(.76f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically)) {
+                    Image(cover.asImageBitmap(), null, Modifier.weight(1f, fill = false)
+                        .aspectRatio(cover.width.toFloat() / cover.height, matchHeightConstraintsFirst = true)
+                        .shadow(16.dp, posterShape).clip(posterShape), contentScale = ContentScale.Fit)
+                    Text(shortcut.name, color = Color.White, fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    StageLabel()
+                    Box(Modifier.width(barWidth).height(5.dp).clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = .22f))) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(progress).background(accent))
+                    }
+                }
             }
         }
     }
@@ -682,6 +760,7 @@ class PreloaderDialog(private val activity: Activity) {
         forceDismissRunnable?.let { closeHandler.removeCallbacks(it) }
         forceDismissRunnable = null
         gameLaunch = textResId == R.string.starting_up
+        launchStep = 0
         if (dialog == null) create()
         exitTriggered = false
         closing = false
@@ -721,6 +800,22 @@ class PreloaderDialog(private val activity: Activity) {
     @Synchronized
     fun setStage(stage: CharSequence?) {
         this.stageText = stage
+    }
+
+    fun setLaunchShortcut(shortcut: Shortcut?) {
+        launchShortcut = shortcut
+    }
+
+    fun setLaunchStage(stage: Int) {
+        activity.runOnUiThread {
+            launchStep = when (stage) {
+                R.string.stage_extracting_driver -> 1
+                R.string.stage_configuring_audio, R.string.stage_starting_x_server -> 2
+                R.string.stage_waiting_launch, R.string.steam_launch_waiting -> 3
+                else -> 0
+            }
+            setStage(activity.getString(stage))
+        }
     }
 
     fun setStageOnUiThread(stage: CharSequence?) {

@@ -10,9 +10,7 @@ import android.annotation.SuppressLint;
 
 import android.app.Activity;
 
-import android.graphics.Bitmap;
 
-import android.graphics.BitmapFactory;
 
 import android.content.ClipData;
 
@@ -1436,60 +1434,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         if (preloaderSubtitle != null) preloaderDialog.setSubtitle(preloaderSubtitle);
 
+        preloaderDialog.setLaunchShortcut(shortcut);
         preloaderDialog.show(R.string.starting_up);
-
-
-
-        if (shortcut != null) {
-
-            final String shortcutNameForCover = shortcut.name;
-
-            final String customCoverPath = shortcut.getCustomCoverArtPath();
-
-            Executors.newSingleThreadExecutor().execute(() -> {
-
-                Bitmap coverBitmap = null;
-
-                // 1. Landscape cover (grid card вЂ” 920x430)
-                if (coverBitmap == null && shortcutNameForCover != null) {
-                    java.io.File landscapeFile = new java.io.File(
-                            getFilesDir(), "coverArtCache/" + shortcutNameForCover + "_l.png");
-                    if (landscapeFile.exists()) {
-                        coverBitmap = BitmapFactory.decodeFile(landscapeFile.getAbsolutePath());
-                    }
-                }
-
-                // 2. Custom cover
-                if (coverBitmap == null && customCoverPath != null && !customCoverPath.isEmpty()) {
-                    coverBitmap = BitmapFactory.decodeFile(customCoverPath);
-                }
-
-                // 3. Portrait cover (game info card вЂ” 600x900)
-                if (coverBitmap == null && shortcutNameForCover != null) {
-                    java.io.File portraitFile = new java.io.File(
-                            getFilesDir(), "coverArtCache/" + shortcutNameForCover + ".png");
-                    if (portraitFile.exists()) {
-                        coverBitmap = BitmapFactory.decodeFile(portraitFile.getAbsolutePath());
-                    }
-                }
-
-                // 4. Container cover arts directory
-                if (coverBitmap == null && shortcutNameForCover != null) {
-                    java.io.File containerCover = new java.io.File(
-                            shortcut.container.getRootDir(),
-                            "app_data/cover_arts/" + shortcutNameForCover + ".png");
-                    if (containerCover.exists()) {
-                        coverBitmap = BitmapFactory.decodeFile(containerCover.getAbsolutePath());
-                    }
-                }
-
-                if (coverBitmap != null) {
-                    preloaderDialog.setCoverArtOnUiThread(coverBitmap);
-                }
-
-            });
-
-        }
 
 
 
@@ -1752,12 +1698,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
                 if (!isGenerateWineprefix()) {
 
-                    preloaderDialog.setStageOnUiThread(getString(R.string.stage_preparing_wine));
+                    preloaderDialog.setLaunchStage(R.string.stage_preparing_wine);
                     if (launchReport != null) launchReport.stage("preparing_wine");
 
                     setupWineSystemFiles();
 
-                    preloaderDialog.setStageOnUiThread(getString(R.string.stage_extracting_driver));
+                    preloaderDialog.setLaunchStage(R.string.stage_extracting_driver);
                     if (launchReport != null) launchReport.stage("preparing_graphics");
 
                     extractGraphicsDriverFiles();
@@ -1776,7 +1722,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 //                    container.saveData();
 
-                    preloaderDialog.setStageOnUiThread(getString(R.string.stage_configuring_audio));
+                    preloaderDialog.setLaunchStage(R.string.stage_configuring_audio);
                     if (launchReport != null) launchReport.stage("preparing_audio");
 
                     changeWineAudioDriver();
@@ -1791,15 +1737,15 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
                 try {
 
-                    preloaderDialog.setStageOnUiThread(getString(R.string.stage_starting_x_server));
+                    preloaderDialog.setLaunchStage(R.string.stage_starting_x_server);
                     if (launchReport != null) launchReport.stage("starting_environment");
 
                     setupXEnvironment();
 
-                    preloaderDialog.setStageOnUiThread(getString(R.string.stage_waiting_launch));
+                    preloaderDialog.setLaunchStage(R.string.stage_waiting_launch);
                     if (launchReport != null && !appWindowStarted) launchReport.stage("waiting_for_window");
 
-                    if (steamLaunch) preloaderDialog.setStageOnUiThread(getString(R.string.steam_launch_waiting));
+                    if (steamLaunch) preloaderDialog.setLaunchStage(R.string.steam_launch_waiting);
 
                 } catch (PackageManager.NameNotFoundException e) {
 
