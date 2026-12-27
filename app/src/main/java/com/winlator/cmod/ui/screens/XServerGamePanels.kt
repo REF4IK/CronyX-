@@ -77,7 +77,6 @@ import com.winlator.cmod.core.MmkvPreferences
 import com.winlator.cmod.core.ProcessHelper
 import com.winlator.cmod.core.SensorReader
 import com.winlator.cmod.core.SpatialUpscalerConfig
-import com.winlator.cmod.core.StringUtils
 import com.winlator.cmod.inputcontrols.AccentTheme
 import com.winlator.cmod.inputcontrols.ControlsProfile
 import com.winlator.cmod.inputcontrols.VisualStyle
@@ -980,6 +979,39 @@ private fun FpsCompactSwitchRow(
 // ---------- TASK MANAGER (compact) ----------
 
 @Composable
+private fun SensorItem(icon: Int, description: Int, value: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(painterResource(icon), stringResource(description), Modifier.size(16.dp), tint = glassDescColor())
+        Text(value, color = glassTitleColor(), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TaskSensors(cpuTemp: String, batteryLevel: Int, batteryTemp: Float, usedMem: Long, totalMem: Long) {
+    val locale = Locale.getDefault()
+    val cpu = cpuTemp.removeSuffix("C").toFloatOrNull()?.let { String.format(locale, "%.1f °C", it) } ?: "—"
+    val battery = buildString {
+        append(if (batteryLevel >= 0) "$batteryLevel%" else "—")
+        if (batteryTemp != -1f) append(String.format(locale, " · %.1f °C", batteryTemp))
+    }
+    val gb = 1024.0 * 1024 * 1024
+    val ram = if (totalMem > 0) String.format(locale, "%.2f / %.2f GB", usedMem / gb, totalMem / gb) else "—"
+    FlowRow(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        SensorItem(R.drawable.ic_thermostat, R.string.fps_short_cpu_temp, cpu)
+        SensorItem(R.drawable.ic_battery_full, R.string.fps_short_battery_level, battery)
+        SensorItem(R.drawable.ic_memory, R.string.memory, ram)
+    }
+}
+
+@Composable
 fun XPanelTaskManager(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     var processes by remember { mutableStateOf<List<ProcessInfo>>(emptyList()) }
@@ -1091,10 +1123,7 @@ fun XPanelTaskManager(activity: XServerDisplayActivity, onDismiss: () -> Unit) {
                 GameRing("$cpuUsage%", "CPU", cpuUsage / 100f)
                 GameRing("$memPct%", "MEM", memPct / 100f, ringColor = Color(0xFF4FC3F7))
             }
-            Text(
-                "Temp: $cpuTemp · Bat: ${if (batteryLevel != -1) "$batteryLevel%" else "N/A"} ${if (batteryTemp != -1f) String.format(Locale.ENGLISH, "%.1fC", batteryTemp) else ""} · ${StringUtils.formatBytes(usedMem, false)}/${StringUtils.formatBytes(totalMem)}",
-                color = glassDescColor(), fontSize = 11.sp, modifier = Modifier.padding(vertical = 6.dp)
-            )
+            TaskSensors(cpuTemp, batteryLevel, batteryTemp, usedMem, totalMem)
             GameSectionTitle("Cores")
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 coreSpeeds.chunked(4).forEach { row ->

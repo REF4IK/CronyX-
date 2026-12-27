@@ -3,6 +3,7 @@ package com.winlator.cmod.ui.screens
 import com.winlator.cmod.ui.components.GlassPill
 import com.winlator.cmod.ui.components.GlassSolidPill
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.blur
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.sp
@@ -551,7 +552,9 @@ fun ContainerEditScreen(
         }
     }
 
+    val creating = showPreloader && !(isEditMode && container != null)
     Scaffold(
+        modifier = if (creating) Modifier.blur(4.dp) else Modifier,
         containerColor = if (steamStyle) Color.Transparent else MaterialTheme.colorScheme.background,
         topBar = {
             if (steamStyle) {
@@ -1033,7 +1036,9 @@ fun ContainerEditScreen(
         }
     }
 
-    if (showPreloader) {
+    if (creating) {
+        ContainerCreationDialog(preloaderText, name)
+    } else if (showPreloader) {
         AlertDialog(
             onDismissRequest = {}, confirmButton = {},
             title = { Text(preloaderText) },
