@@ -73,7 +73,7 @@
     <string name="okay">ОК</string>
     <string name="analog_stick_settings">Настройки аналогового стика</string>
     <string name="androidx_startup">androidx.startup</string>
-    <string name="app_name">Winlator</string>
+    <string name="app_name">CronyX</string>
     <string name="appbar_scrolling_view_behavior">com.google.android.material.appbar.AppBarLayout$ScrollingViewBehavior</string>
     <string name="apply">Применить</string>
     <string name="arch">Архитектура</string>
@@ -2105,7 +2105,7 @@
     <string name="wrapper_catalog_download_ok">%1$s добавлен</string>
     <string name="wrapper_catalog_download_failed">Не удалось скачать %1$s</string>
     <string name="wrapper_catalog_close">Готово</string>
-    <string name="about_description">Winlator CMOD — слой совместимости Wine для Android, позволяющий запускать Windows-приложения на устройстве.</string>
+    <string name="about_description">CronyX — слой совместимости Wine для Android, позволяющий запускать Windows-приложения на устройстве.</string>
     <string name="app_language_polish">Польский</string>
     <string name="app_language_spanish">Испанский</string>
     <string name="app_language_japanese">Японский</string>

@@ -3,9 +3,19 @@
 #include "VulkanRendererContext.h"
 #include "../../launch_presents.h"
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_winlator_cmod_renderer_VulkanRenderer_nativeBenchmarkInput(JNIEnv*, jclass) {
+    report_input_frame();
+}
+
 extern "C" JNIEXPORT jlongArray JNICALL
 Java_com_winlator_cmod_renderer_VulkanRenderer_nativeLaunchPresents(JNIEnv* env, jclass, jlong owner, jboolean stop) {
-    return take_presents(env, owner, stop);
+    return take_presents(env, &launch_recorder, owner, stop);
+}
+
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_com_winlator_cmod_renderer_VulkanRenderer_nativeBenchmarkPresents(JNIEnv* env, jclass, jlong owner, jboolean stop) {
+    return take_presents(env, &benchmark_recorder, owner, stop);
 }
 #include "lsfg/lsfg_engine.h"
 #include "lsfg/lsfg_vkd.h"
@@ -97,6 +107,7 @@ VulkanRendererContext::~VulkanRendererContext() {
     cronyfgEngine_.reset();
     wfgEngine_.reset();
     destroyFgQueryPool();
+    if (benchPool) vk_.DestroyQueryPool(device,benchPool,nullptr);
     vk_.DestroyCommandPool(device, cmdPool, nullptr);
     vk_.DestroyRenderPass(device, renderPass, nullptr);
     vk_.DestroyDevice(device, nullptr);
@@ -278,6 +289,7 @@ void VulkanRendererContext::pickPhysicalDevice() {
                 physicalDevice = d;
                 graphicsQueueFamilyIndex = i;
                 fgTimestampsOk_ = qProps[i].timestampValidBits > 0;
+                benchBits=qProps[i].timestampValidBits;
                 return;
             }
         }
@@ -290,12 +302,14 @@ void VulkanRendererContext::createLogicalDevice() {
     VkDeviceQueueCreateInfo qi{}; qi.sType=VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
     qi.queueFamilyIndex=graphicsQueueFamilyIndex; qi.queueCount=1; qi.pQueuePriorities=&p;
 
+    bool timingAvailable=false;
     PFN_vkEnumerateDeviceExtensionProperties enumDevExts =
         (PFN_vkEnumerateDeviceExtensionProperties)gipa(instance, "vkEnumerateDeviceExtensionProperties");
     { uint32_t n=0; if(enumDevExts) enumDevExts(physicalDevice,nullptr,&n,nullptr);
       std::vector<VkExtensionProperties> av(n);
       if(enumDevExts) enumDevExts(physicalDevice,nullptr,&n,av.data());
       for (auto& e:av) {
+          if (!strcmp(e.extensionName,VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME)) timingAvailable=true;
           if (strcmp(e.extensionName,"VK_EXT_filter_cubic")==0
            || strcmp(e.extensionName,"VK_IMG_filter_cubic")==0) cubicSupported=true;
       } }
@@ -304,6 +318,7 @@ void VulkanRendererContext::createLogicalDevice() {
         VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME
     };
     if (cubicSupported) extList.push_back("VK_EXT_filter_cubic");
+    if (timingAvailable) extList.push_back(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
     VkDeviceCreateInfo ci{}; ci.sType=VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     ci.pQueueCreateInfos=&qi; ci.queueCreateInfoCount=1;
     ci.enabledExtensionCount=(uint32_t)extList.size(); ci.ppEnabledExtensionNames=extList.data();
@@ -363,6 +378,8 @@ void VulkanRendererContext::createLogicalDevice() {
         wfgStorageExtendedFormatsSupported_;
     vk_.GetDeviceProcAddr = (PFN_vkGetDeviceProcAddr)gipa(instance, "vkGetDeviceProcAddr");
     loadDeviceDispatch();
+    if (timingAvailable && vk_.GetDeviceProcAddr) pastTiming=(PFN_vkGetPastPresentationTimingGOOGLE)
+        vk_.GetDeviceProcAddr(device,"vkGetPastPresentationTimingGOOGLE");
     vk_.GetDeviceQueue(device,graphicsQueueFamilyIndex,0,&graphicsQueue);
 
     vk_.GetPhysicalDeviceMemoryProperties(physicalDevice, &memProperties);
@@ -371,6 +388,8 @@ void VulkanRendererContext::createLogicalDevice() {
     vk_.GetPhysicalDeviceProperties(physicalDevice, &props);
     maxAnisotropy = props.limits.maxSamplerAnisotropy;
     fgTimestampPeriodNs_ = props.limits.timestampPeriod;
+    benchmarkDevice=std::string(props.deviceName)+" · Vulkan "+std::to_string(VK_VERSION_MAJOR(props.apiVersion))+"."+
+        std::to_string(VK_VERSION_MINOR(props.apiVersion))+" · driver ID "+std::to_string(props.driverVersion);
 }
 
 void VulkanRendererContext::createSwapchain() {
@@ -997,6 +1016,12 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
             0, 0, nullptr, 0, nullptr, (uint32_t)postUpload.size(), postUpload.data());
 
     bool useEffects = !activeEffects.empty() && effectReadBuf.img != VK_NULL_HANDLE && effectWriteBuf.img != VK_NULL_HANDLE;
+    const bool measure=benchPool && benchmark_active() && benchExpert.load();
+    const uint32_t base=currentFrame*4;
+    const auto stamp=[&](uint32_t i) {
+        if (measure) vk_.CmdWriteTimestamp(cb,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,benchPool,base+i);
+    };
+    if (measure) vk_.CmdResetQueryPool(cb,benchPool,base,4);
 
     // Compile optional filters on first use. Keep the cursor, FG and normal
     // draws on the original pipeline even if the driver rejects a filter.
@@ -1076,6 +1101,7 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
 
     // Only the main window uses the intermediate; overlays and the cursor
     // are composed afterwards in their normal z-order, before screen effects.
+    stamp(0);
     if (twoPass && mainPc.spatialUpscaler) {
         if (!easuBuffer.img && !easuAllocationFailed)
             easuAllocationFailed=!createEffectOffscreen(easuBuffer,width,height);
@@ -1102,6 +1128,7 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
             filterPipeline=rcasPipeline;
         }
     }
+    stamp(1);
     pendingSpatial={requested,status,(int)mainPc.sourceWidth,(int)mainPc.sourceHeight,
                     (int)std::round(mainPc.outputWidth),(int)std::round(mainPc.outputHeight)};
     const auto drawWindow=[&](const DrawEntry& d) {
@@ -1161,6 +1188,7 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
             VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 
+        stamp(2);
         // Step 2: Ping-pong effect passes
         for (size_t i = 0; i < activeEffects.size(); i++) {
             auto& effect = activeEffects[i];
@@ -1349,6 +1377,11 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
         vk_.CmdEndRenderPass(cb);
     }
 
+    if (!useEffects) stamp(2);
+    stamp(3);
+    benchPending[currentFrame]=measure;
+    benchEasu[currentFrame]=status==6;
+    benchEffects[currentFrame]=useEffects;
     // Native LSFG: the chain's shared passes and the FIRST generated frame go
     // in this command buffer (slot 0). Later generations and the real frame
     // are recorded into their own buffers in renderFrame. process() runs EVERY
@@ -1456,6 +1489,25 @@ ok=true;}catch(...){}
     }
     // This slot's previous frame is complete, so its chain timestamps are final.
     readFgQueryResult();
+    if (benchmark_active() && benchExpert.load() && benchBits && !benchPool && vk_.CreateQueryPool &&
+        vk_.CmdResetQueryPool && vk_.CmdWriteTimestamp && vk_.GetQueryPoolResults && vk_.DestroyQueryPool) {
+        VkQueryPoolCreateInfo q{}; q.sType=VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+        q.queryType=VK_QUERY_TYPE_TIMESTAMP; q.queryCount=4*MAX_FRAMES_IN_FLIGHT;
+        if (vk_.CreateQueryPool(device,&q,nullptr,&benchPool)!=VK_SUCCESS) { benchPool=VK_NULL_HANDLE; benchBits=0; }
+    }
+    if (benchPending[currentFrame]) {
+        benchPending[currentFrame]=false;
+        uint64_t ts[4]{};
+        if (vk_.GetQueryPoolResults(device,benchPool,currentFrame*4,4,sizeof(ts),ts,sizeof(uint64_t),VK_QUERY_RESULT_64_BIT)==VK_SUCCESS) {
+            std::lock_guard<std::mutex> guard(benchLock);
+            for (int i=0;i<3;i++) {
+                if ((!i && !benchEasu[currentFrame]) || (i==2 && !benchEffects[currentFrame])) continue;
+                const uint64_t ticks=(ts[i+1]-ts[i]) & (~uint64_t(0) >> (64-benchBits));
+                benchTotal[i]+=ticks*double(fgTimestampPeriodNs_)/1e6;
+                benchN[i]++;
+            }
+        }
+    }
 
     // --- Frame gen: decide whether THIS frame composites off-swapchain. The
     // targets are created lazily on the first armed frame and torn down when it
@@ -1782,9 +1834,23 @@ ok=true;}catch(...){}
         VkPresentInfoKHR pi{}; pi.sType=VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
         pi.waitSemaphoreCount=1; pi.pWaitSemaphores=&sSem;
         pi.swapchainCount=1; pi.pSwapchains=scs; pi.pImageIndices=&fgPlan_.imgIdx[k];
+        const bool timed=pastTiming && benchmark_active() && benchExpert.load();
+        VkPresentTimeGOOGLE pt{++benchId,0};
+        VkPresentTimesInfoGOOGLE times{VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE,nullptr,1,&pt};
+        if (timed) pi.pNext=&times;
         res=vk_.QueuePresentKHR(graphicsQueue,&pi);
+        if (timed && (benchId%8)==0 && (res==VK_SUCCESS || res==VK_SUBOPTIMAL_KHR)) {
+            VkPastPresentationTimingGOOGLE past[64]; uint32_t n=64;
+            auto result=pastTiming(device,swapchain,&n,past);
+            if (result==VK_SUCCESS || result==VK_INCOMPLETE) {
+                std::lock_guard<std::mutex> guard(benchLock);
+                for (uint32_t j=0;j<n;j++) if (past[j].actualPresentTime>benchDisplayLast && past[j].actualPresentTime>=benchDisplayStart) {
+                    benchDisplayLast=past[j].actualPresentTime; benchDisplayed++;
+                }
+            }
+        }
         if (res == VK_SUCCESS || res == VK_SUBOPTIMAL_KHR) {
-            report_present();
+            report_present(!last);
             if (last) {
                 std::lock_guard<std::mutex> guard(statusMutex);
                 presentedSpatial=pendingSpatial;
@@ -2659,6 +2725,23 @@ const char* VulkanRendererContext::frameGenSupportReason(int kind) const {
     return "off";
 }
 
+std::array<double,5> VulkanRendererContext::benchmarkStats(bool expert) {
+    std::lock_guard<std::mutex> guard(benchLock);
+    const bool reset=benchExpert.exchange(expert)!=expert || !expert;
+    std::array<double,5> result{};
+    for (int i=0;i<4;i++) {
+        result[i]=!reset && benchN[i] ? benchTotal[i]/benchN[i] : -1;
+        benchTotal[i]=0; benchN[i]=0;
+    }
+    if (reset) {
+        timespec now{}; clock_gettime(CLOCK_MONOTONIC,&now);
+        benchDisplayStart=uint64_t(now.tv_sec)*1000000000+now.tv_nsec;
+        benchDisplayLast=benchDisplayed=0;
+    }
+    result[4]=benchDisplayed ? double(benchDisplayed) : -1;
+    return result;
+}
+
 void VulkanRendererContext::ensureFgQueryPool() {
     if (fgQueryPool_ != VK_NULL_HANDLE || !fgTimestampsOk_ || !vk_.CreateQueryPool) return;
     VkQueryPoolCreateInfo qi{}; qi.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
@@ -2687,6 +2770,7 @@ void VulkanRendererContext::readFgQueryResult() {
     if (r != VK_SUCCESS || ts[1] <= ts[0]) return;
     const double ms = (double)(ts[1] - ts[0]) * (double)fgTimestampPeriodNs_ / 1.0e6;
     const float perGen = (float)(ms / (double)std::max(1u, fgQueryGens_[currentFrame]));
+    if (benchExpert.load()) { std::lock_guard<std::mutex> guard(benchLock); benchTotal[3]+=perGen; benchN[3]++; }
     fgChainMsPerGen_ = fgChainMsPerGen_ < 0.0f
         ? perGen
         : fgChainMsPerGen_ + (perGen - fgChainMsPerGen_) * 0.1f;

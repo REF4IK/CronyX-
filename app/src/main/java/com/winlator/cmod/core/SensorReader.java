@@ -61,14 +61,19 @@ public class SensorReader {
     // The HUD's generic numbered-zone fallbacks cannot establish which chip was measured.
     Float reportTemperature(boolean gpu) {
         String key = gpu ? "sensor.gpuC" : "sensor.cpuC";
+        long hottest = 0;
+        String hottestType = null;
         for (String[] zone : discoverAllThermalZones()) {
             String type = zone[0];
             boolean graphics = type.contains("gpu") || type.contains("g3d") || type.contains("mali");
             if (gpu != graphics || !gpu && !(type.contains("cpu") || type.contains("cluster"))) continue;
             Long value = readLong(zone[1]);
             if (value == null || value < 1000 || value > 150000) continue;
-            reportSources.put(key, type + " " + zone[1] + " (named zone, milliC)");
-            return value / 1000f;
+            if (value > hottest) { hottest = value; hottestType = type; }
+        }
+        if (hottestType != null) {
+            reportSources.put(key, (gpu ? "GPU" : "CPU") + " max (named zone, milliC)");
+            return hottest / 1000f;
         }
         if (gpu) for (String path : SystemSensorPaths.GPU_TEMP_FILES) {
             if (path.contains("thermal_zone")) continue;
@@ -291,6 +296,7 @@ public class SensorReader {
 
     public String getCpuLoad() {
         CpuTimes cpuTimes = readCpuTimes();
+        reportSources.put("sensor.load", cpuTimes == null ? "CPU clock estimate" : "proc stat");
         if (cpuTimes == null) {
             // /proc/stat может быть ограничен (некоторые вендоры) — fallback по частотам ядер.
             return getCpuLoadFromFrequency();
@@ -688,7 +694,8 @@ public class SensorReader {
                 if (type == null) continue;
                 type = type.trim().toLowerCase(Locale.ENGLISH);
                 String tempPath = new File(zone, "temp").getAbsolutePath();
-                if (seenPaths.add(tempPath)) zones.add(new String[]{type, tempPath});
+                // /sys/class/thermal and /sys/devices/virtual/thermal usually alias the same node.
+                if (seenPaths.add(zone.getName() + ":" + type)) zones.add(new String[]{type, tempPath});
             }
         }
         thermalZonesCache = zones;

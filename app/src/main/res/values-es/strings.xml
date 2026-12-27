@@ -31,7 +31,7 @@
     <string name="abc_shareactionprovider_share_with_application">Compartir con %s</string>
     <string name="abc_toolbar_collapse_description">Contraer</string>
     <string name="about">Acerca de</string>
-    <string name="about_description">Winlator CMOD es una capa de compatibilidad Wine para Android que te permite ejecutar aplicaciones de Windows en tu dispositivo.</string>
+    <string name="about_description">CronyX es una capa de compatibilidad Wine para Android que te permite ejecutar aplicaciones de Windows en tu dispositivo.</string>
     <string name="active_windows">Ventanas activas</string>
     <string name="minimized">Minimizado</string>
     <string name="add">Añadir</string>
@@ -75,7 +75,7 @@
     <string name="okay">OK</string>
     <string name="analog_stick_settings">Configuración del joystick analógico</string>
     <string name="androidx_startup">androidx.startup</string>
-    <string name="app_name">Winlator</string>
+    <string name="app_name">CronyX</string>
     <string name="appbar_scrolling_view_behavior">com.google.android.material.appbar.AppBarLayout$ScrollingViewBehavior</string>
     <string name="apply">Aplicar</string>
     <string name="arch">Arquitectura</string>

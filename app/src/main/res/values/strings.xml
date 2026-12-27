@@ -32,7 +32,7 @@
     <string name="abc_shareactionprovider_share_with_application">Share with %s</string>
     <string name="abc_toolbar_collapse_description">Collapse</string>
     <string name="about">About</string>
-    <string name="about_description">Winlator CMOD is a Wine compatibility layer for Android, allowing you to run Windows applications on your device.</string>
+    <string name="about_description">CronyX is a Wine compatibility layer for Android, allowing you to run Windows applications on your device.</string>
     <string name="active_windows">Active Windows</string>
     <string name="minimized">Minimized</string>
     <string name="add">Add</string>
@@ -80,7 +80,7 @@
     <string name="okay">Okay</string>
     <string name="analog_stick_settings">Analog Stick Settings</string>
     <string name="androidx_startup">androidx.startup</string>
-    <string name="app_name">Winlator</string>
+    <string name="app_name">CronyX</string>
     <string name="appbar_scrolling_view_behavior">com.google.android.material.appbar.AppBarLayout$ScrollingViewBehavior</string>
     <string name="apply">Apply</string>
     <string name="arch">Arch</string>

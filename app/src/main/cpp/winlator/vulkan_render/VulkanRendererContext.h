@@ -235,6 +235,8 @@ public:
     // 0 = Off (default), 1 = SGSR1 Spatial. Unknown modes select Off.
     void setSpatialUpscaler(int mode, int sharpness);
     using SpatialStatus = std::array<int32_t, 6>; // requested, status, input W/H, output W/H
+    std::array<double, 5> benchmarkStats(bool expert);
+    std::string benchmarkDevice;
     SpatialStatus spatialStatus() {
         std::lock_guard<std::mutex> guard(statusMutex);
         return presentedSpatial;
@@ -640,6 +642,16 @@ private:
     void recordFrameGenGeneration(VkCommandBuffer cb, uint32_t g);
 
     VkQueryPool fgQueryPool_        = VK_NULL_HANDLE;
+    VkQueryPool benchPool{};
+    std::atomic<bool> benchExpert{false};
+    uint32_t benchBits=0, benchId=0;
+    bool benchPending[MAX_FRAMES_IN_FLIGHT]{};
+    bool benchEffects[MAX_FRAMES_IN_FLIGHT]{}, benchEasu[MAX_FRAMES_IN_FLIGHT]{};
+    std::mutex benchLock;
+    double benchTotal[4]{};
+    int benchN[4]{};
+    PFN_vkGetPastPresentationTimingGOOGLE pastTiming=nullptr;
+    uint64_t benchDisplayStart=0, benchDisplayLast=0, benchDisplayed=0;
     bool        fgTimestampsOk_     = false;
     float       fgTimestampPeriodNs_ = 0.0f;
     bool        fgQueryPending_[MAX_FRAMES_IN_FLIGHT] = {};

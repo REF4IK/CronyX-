@@ -904,12 +904,17 @@ private fun ShortcutLargeCard(
     }
 }
 
-private fun runShortcut(ctx: android.content.Context, shortcut: Shortcut, debugMode: Boolean = false) {
+private fun runShortcut(ctx: android.content.Context, shortcut: Shortcut, debugMode: Boolean = false,
+                        benchmarkSeconds: Int = 0, warmup: Int = 0) {
     try {
         val intent = Intent(ctx, XServerDisplayActivity::class.java)
         intent.putExtra("container_id", shortcut.container.id)
         intent.putExtra("shortcut_path", shortcut.file?.absolutePath ?: "")
         intent.putExtra(LaunchDebugConfig.EXTRA_DEBUG_MODE, debugMode)
+        if (benchmarkSeconds > 0) {
+            intent.putExtra(com.winlator.cmod.core.BenchmarkCenter.SECONDS, benchmarkSeconds)
+            intent.putExtra(com.winlator.cmod.core.BenchmarkCenter.WARMUP, warmup)
+        }
         if (debugMode) intent.putExtra("shortcut_name", shortcut.name)
         if (debugMode) intent.putExtra("debug_report_game_key", com.winlator.cmod.core.LaunchReportManager.gameKey(shortcut.container.id, shortcut))
         ctx.startActivity(intent)
@@ -1428,6 +1433,7 @@ fun SteamInfoDialog(
     var activeTrailerUrl by remember { mutableStateOf<String?>(null) }
     var showGameActions by remember(shortcut) { mutableStateOf(false) }
     var showLaunchReport by remember(shortcut) { mutableStateOf(false) }
+    var showBenchmark by remember(shortcut) { mutableStateOf(false) }
 
     val scrollState = rememberScrollState()
 
@@ -1842,6 +1848,11 @@ fun SteamInfoDialog(
                     onClick = onPropertiesClick,
                 ),
                 GameMenuAction(
+                    icon = Icons.Filled.Speed,
+                    label = stringResource(R.string.bench_title),
+                    onClick = { showBenchmark = true },
+                ),
+                GameMenuAction(
                     icon = Icons.Filled.BugReport,
                     label = stringResource(R.string.launch_debug_mode),
                     onClick = {
@@ -1875,6 +1886,9 @@ fun SteamInfoDialog(
     }
     }
 
+    if (showBenchmark) ShortcutBenchmarkDialog(shortcut, { showBenchmark = false }) { seconds, warmup ->
+        runShortcut(ctx, shortcut, benchmarkSeconds = seconds, warmup = warmup)
+    }
     if (showLaunchReport) LaunchReportDialog(
         onDismiss = { showLaunchReport = false },
         containerId = shortcut.container.id,

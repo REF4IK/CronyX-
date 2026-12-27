@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="__LANG__">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>CronyX · Benchmark</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse 850px 420px at 16% 0,#112943,transparent),#0b0b0e;color:#f5f7fc;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;color-scheme:dark}
+main{width:min(1100px,94%);margin:auto;padding:32px 0 60px}
+header,.line,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{font-size:12px;letter-spacing:2px;font-weight:750;color:#8fcaff}
+header svg{width:34px;background:#197cdc;border-radius:11px;padding:6px}
+h1{font-size:clamp(30px,5vw,54px);line-height:1.12;letter-spacing:-.035em;margin:24px 0 10px}
+h2{font-size:19px;margin:0;letter-spacing:-.025em}
+p,small,dt{color:#afb8c7;margin:0;font-size:14px}
+section,.tiles>div{border:1px solid #ffffff16;background:linear-gradient(145deg,#ffffff06,transparent),#15161bef;border-radius:24px;padding:clamp(15px,2.3vw,26px);min-width:0}
+.tiles,.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+.tiles{grid-template-columns:repeat(4,minmax(0,1fr));margin:24px 0 14px}
+.tiles>div:first-child{background:linear-gradient(125deg,#124878,#152435);border-color:#2e9bf06b}
+.tiles>div:first-child small{color:#cae6ff}
+strong{font-size:clamp(24px,3vw,36px);letter-spacing:-.04em;display:block;margin:4px 0}
+strong span{font-size:14px;letter-spacing:0;color:#c3cbd7}
+.line{justify-content:space-between}
+button,.tag{font:inherit;font-size:13px;font-weight:600;padding:10px 15px;color:#d2d8e3;border-radius:24px;background:#ffffff0b;border:1px solid #ffffff14;cursor:pointer}
+.tag{cursor:default;color:#79e5cc;background:#45dfb916;letter-spacing:0;margin-left:auto}
+.warn{color:#ffbf83;background:#ffb46116}
+button:hover{background:#ffffff20}button[aria-pressed=true]{background:#1676c8;color:white;border-color:#57b8ff}
+nav{gap:6px;margin:16px 0}
+canvas{display:block;width:100%;height:260px;cursor:crosshair;touch-action:pan-y}
+output{font-weight:650;color:#8fcbff}
+dl{margin:12px 0 0}dl div{display:grid;grid-template-columns:1fr 1.2fr;gap:10px;align-items:center;border-top:1px solid #ffffff12;padding:10px 0}
+dd{text-align:right;margin:0;font-weight:550}
+summary{cursor:pointer;padding:8px 0;font-weight:600}
+.wide{grid-column:1/-1}
+.meter{height:7px;border-radius:10px;background:#ffffff0c;margin:6px 0 13px;overflow:hidden}
+.meter i{display:block;height:100%;background:linear-gradient(90deg,#238ceb,#75d9ff);border-radius:inherit}
+footer{margin-top:18px;color:#9ba7b9;font-size:13px}
+@media(max-width:720px){main{padding-top:18px}.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.grid{grid-template-columns:1fr}canvas{height:200px}button{padding:11px 13px}header{letter-spacing:1px}.tag{padding:6px 9px}.tiles small{font-size:12px}}
+@media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}section{break-inside:avoid}nav{display:none}}
+</style>
+<main>
+<header><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 13h5l4-9 4 16 4-10 2 3h3" fill="none" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg>CronyX / BENCHMARK</header>
+<h1></h1><p id="meta"></p><p id="config"></p>
+<div class="tiles"></div>
+<section>
+  <div class="line"><h2 id="metric"></h2><output></output></div>
+  <nav></nav>
+  <canvas tabindex="0"></canvas>
+  <div class="line"><small id="stats"></small><small id="hint"></small></div>
+</section>
+<div class="grid"></div><footer></footer>
+<noscript>Для просмотра графиков откройте файл в браузере с JavaScript. / Open in a browser with JavaScript enabled.</noscript>
+</main>
+<script type="application/json" id="report">__DATA__</script>
+<script>
+'use strict';
+const $=s=>document.querySelector(s), r=JSON.parse($('#report').textContent);
+const lang=document.documentElement.lang, t=(ru,en)=>lang==='ru'?ru:en;
+const fmt=(n,d=1)=>Number.isFinite(n)?n.toLocaleString(lang,{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
+const time=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+function add(parent,tag,text,cls){
+  const el=document.createElement(tag);
+  if(text!=null) el.textContent=text;
+  if(cls) el.className=cls;
+  parent.append(el);return el;
+}
+const fps=r.series,n=fps.length,ms=t('мс','ms'), sec=t('с','s');
+const samples=new Map((Array.isArray(r.samples)?r.samples:[]).filter(Boolean).map(s=>[s.t,s]));
+document.title=$('h1').textContent=r.gameTitle;
+document.title+=' · CronyX';
+add($('header'),'span',r.partial?t('Прерван','Partial'):t('Завершён','Complete'),r.partial?'tag warn':'tag');
+$('#meta').textContent=[new Date(r.originalDate||r.date).toLocaleString(lang),time(n),fmt(r.frames,0)+' '+t('кадров','frames'),t('Прогрев','Warmup')+' '+fmt(r.warmup,0)+' '+sec].join('   ·   ');
+$('#config').textContent=r.config||'';
+for(const [name,key,unit] of [[t('Средняя частота','Average'),'fps','FPS'],['1% Low','low','FPS'],[t('Время кадра','Frame time'),'ms',ms],[t('Зависания ≥ 500 мс','Freezes ≥ 500 ms'),'freezes','']]){
+  const tile=add($('.tiles'),'div');add(tile,'small',name);
+  add(add(tile,'strong',fmt(r[key],unit?1:0)),'span',' '+unit);
+}
+const blue='#55b6ff',mint='#60dec1',orange='#ffb370',purple='#b69aff';
+const series=[];
+function track(name,values,unit,color,source=''){
+  const valid=values.filter(Number.isFinite);
+  if(!valid.length)return;
+  const button=add($('nav'),'button',name);
+  const item={name,values,unit,color,source,button,min:Math.min(...valid),max:Math.max(...valid),avg:valid.reduce((a,b)=>a+b,0)/valid.length};
+  series.push(item);button.onclick=()=>select(item);
+}
+track('FPS',fps,'FPS',blue);
+if(r.generatedCount>0 && Array.isArray(r.generated)){
+  track(t('Без генерации','Original'),fps.map((v,i)=>v-r.generated[i]),'FPS',mint);
+  track('FG',r.generated.slice(0,n),'FPS',purple);
+}
+if(r.inputFPS>0 && Array.isArray(r.input))track(t('Вход','Input'),r.input.slice(0,n),'FPS',mint);
+if(Array.isArray(r.peaks))track(t('Пик времени кадра','Peak frame time'),r.peaks.slice(0,n).map(v=>v>0?v:null),ms,orange);
+const sensorStart=series.length;
+for(const [key,label,unit,col] of [
+ ['cpu','CPU °C','°C',orange],['gpu','GPU °C','°C',orange],['battery',t('Батарея °C','Battery °C'),'°C',orange],
+ ['load','CPU %','%',purple],['gpuPct','GPU %','%',mint],['gpuMHz','GPU MHz','MHz',mint],['ram',t('ОЗУ','RAM'),'MiB',blue],
+ ['watts',t('Мощность','Power'),'W',orange],['charge',t('Заряд','Charge'),'%',mint],['sceneMs','Vulkan',ms,purple],['fgMs','FG · GPU',ms,purple]
+]){
+  const source=(r.sources||{})['sensor.'+({cpu:'cpuC',gpu:'gpuC'}[key]||key)];
+  track(label,fps.map((_,i)=>samples.get(i)?.[key]),unit,col,source);
+}
+const canvas=$('canvas'),ctx=canvas.getContext('2d');
+let active,index=n-1;
+function select(item){
+  active=item;
+  series.forEach(v=>v.button.setAttribute('aria-pressed',String(v===item)));
+  $('#metric').textContent=item.name;
+  canvas.setAttribute('aria-label',item.name+' · '+t('Стрелки для выбора секунды','Arrow keys to select a second'));
+  $('#stats').textContent=`Min ${fmt(item.min)}   ·   ${t('Среднее','Avg')} ${fmt(item.avg)}   ·   Max ${fmt(item.max)} ${item.unit}`+(item.source?'   ·   '+item.source:'');
+  draw();
+}
+function draw(){
+  const w=canvas.clientWidth,h=canvas.clientHeight,ratio=Math.min(devicePixelRatio||1,3);
+  canvas.width=w*ratio;canvas.height=h*ratio;ctx.scale(ratio,ratio);
+  const {values,min,max,color,unit}=active;
+  const pad=Math.max((max-min)*.12,.5),lo=min>=0?Math.max(0,min-pad):min-pad,hi=max+pad;
+  const x=i=>50+(w-72)*i/Math.max(1,n-1), y=v=>14+(h-46)*(hi-v)/(hi-lo);
+  ctx.font='12px system-ui';ctx.fillStyle='#b4bece';ctx.strokeStyle='#ffffff19';
+  for(let j=0;j<=4;j++){
+    const v=lo+(hi-lo)*j/4;
+    ctx.fillText(fmt(v,hi-lo<8?2:hi-lo<30?1:0),0,y(v)+4,46);
+    ctx.beginPath();ctx.moveTo(50,y(v));ctx.lineTo(w-22,y(v));ctx.stroke();
+  }
+  ctx.textAlign='center';
+  const ticks=Math.min(n-1,w<480?3:6);
+  for(let j=0;j<=ticks;j++){
+    const i=Math.round((n-1)*j/(ticks||1));ctx.fillText(time(i),x(i),h-9);
+  }
+  const fill=ctx.createLinearGradient(0,0,0,h);fill.addColorStop(0,color+'60');fill.addColorStop(1,color+'00');
+  ctx.strokeStyle=color;ctx.lineWidth=2;ctx.lineJoin='round';ctx.lineCap='round';
+  for(let i=0;i<n;i++){
+    if(!Number.isFinite(values[i]))continue;
+    const first=i;ctx.beginPath();ctx.moveTo(x(i),y(values[i]));
+    while(i+1<n && Number.isFinite(values[i+1])){i++;ctx.lineTo(x(i),y(values[i]));}
+    if(first===i)ctx.lineTo(x(i)+.1,y(values[i]));ctx.stroke();
+    ctx.lineTo(x(i),y(lo));ctx.lineTo(x(first),y(lo));ctx.fillStyle=fill;ctx.fill();
+  }
+  ctx.strokeStyle='#ffffff77';ctx.lineWidth=1;ctx.setLineDash([4,4]);
+  ctx.beginPath();ctx.moveTo(x(index),14);ctx.lineTo(x(index),y(lo));ctx.stroke();
+  const v=values[index];
+  if(Number.isFinite(v)){ctx.beginPath();ctx.arc(x(index),y(v),4,0,2*Math.PI);ctx.fillStyle='white';ctx.fill();}
+  $('output').style.color=color;
+  $('output').textContent=time(index)+'   ·   '+(Number.isFinite(v)?fmt(v,2)+' '+unit:t('Нет данных','No data'));
+}
+function seek(i){index=Math.max(0,Math.min(n-1,i));draw();}
+canvas.onpointerdown=canvas.onpointermove=e=>seek(Math.round((e.offsetX-50)/(canvas.clientWidth-72)*(n-1)));
+canvas.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();seek(index+(e.key==='ArrowLeft'?-1:1));}};
+window.addEventListener('resize',draw);select(series[0]);
+$('#hint').textContent=t('Коснитесь графика или нажмите ← →','Touch the chart or use ← →');
+function panel(title,wide=false){const p=add($('.grid'),'section',null,wide?'wide':'');add(p,'h2',title);return p;}
+function pair(dl,k,v){const line=add(dl,'div');add(line,'dt',k);add(line,'dd',v);}
+function table(title,rows){const dl=add(panel(title),'dl');for(const [k,v] of rows)pair(dl,k,v);}
+const distribution=panel(t('Распределение FPS','FPS distribution'));
+add(distribution,'p',t('Доля времени теста','Share of run time')).style.marginBottom='14px';
+const limits=[0,15,30,45,60,90,120];
+limits.forEach((a,i)=>{
+  const b=limits[i+1]||Infinity, pct=100*fps.filter(v=>v>=a&&v<b).length/n;
+  const line=add(distribution,'div',null,'line');add(line,'span',(b===Infinity?a+'+':a+'–'+(b-1))+' FPS');add(line,'b',fmt(pct)+'%');
+  add(add(distribution,'div',null,'meter'),'i').style.width=pct+'%';
+});
+table(t('Плавность','Frame pacing'),[
+ ['0.1% Low',fmt(r.low01)+' FPS'],['5% Low',fmt(r.low5)+' FPS'],[t('Без генерации','Original'),fmt(r.originalFPS)+' FPS'],
+ [t('Кадры FG','Generated frames'),fmt(r.generatedCount,0)],...['p50','p95','p99','p999','worst'].map(k=>[k==='p999'?'P99.9':k==='worst'?t('Максимум','Maximum'):k.toUpperCase(),fmt(r[k],2)+' '+ms]),
+ [t('Задержки','Stutters'),fmt(r.stutters,0)]
+]);
+const sensors=add(panel(t('Датчики · среднее / пик','Sensors · average / peak')),'dl');
+for(const v of series.slice(sensorStart))pair(sensors,v.name,fmt(v.avg)+' / '+fmt(v.max)+' '+v.unit);
+if(!sensors.children.length)add(sensors.parentElement,'p',t('Нет данных','No data'));
+if(Number.isFinite(r.wh))pair(sensors,t('Энергия','Energy'),fmt(r.wh,3)+' Wh');
+if(Number.isFinite(r.efficiency))pair(sensors,t('Эффективность','Efficiency'),fmt(r.efficiency)+' FPS/W');
+table(t('Конфигурация','Configuration'),Object.entries(r.components||{}));
+if(Array.isArray(r.events) && r.events.length){
+  const details=add(panel(t('События','Events'),true),'details');
+  add(details,'summary',t('Записано: ','Recorded: ')+r.events.length);
+  const dl=add(details,'dl');
+  for(const event of r.events){
+    if(!Array.isArray(event))continue;
+    const [at,duration,boundary]=event;
+    pair(dl,fmt(at/1000,3)+' '+sec,(boundary?t('Граница теста','Run boundary'):duration>=500?t('Зависание','Freeze'):t('Задержка','Stutter'))+' · '+fmt(duration,2)+' '+ms);
+  }
+}
+$('footer').textContent=t('FPS учитывает кадры композитора, включая генерацию. Пропуски на графиках означают отсутствие данных.','FPS counts compositor presents, including generated frames. Chart gaps indicate missing data.');
+</script>
+</html>

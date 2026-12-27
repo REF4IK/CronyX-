@@ -497,6 +497,7 @@ public final class LaunchReportManager {
     }
 
     public static void guestPid(Container container, int pid) {
+        BenchmarkSensors.noteLauncher(pid);
         Session session = active;
         if (session != null && !session.closed.get() && (container == null || session.containerId == container.id)) {
             session.stage(pid > 0 ? "guest_pid_observed" : "guest_pid_unavailable", String.valueOf(pid));

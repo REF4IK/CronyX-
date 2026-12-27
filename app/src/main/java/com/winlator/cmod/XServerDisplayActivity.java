@@ -349,6 +349,81 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private XServerView xServerView;
     private WaylandSession waylandSession;
     private boolean waylandMode;
+    public final com.winlator.cmod.core.BenchmarkCenter benchmark = new com.winlator.cmod.core.BenchmarkCenter(this);
+    public boolean isBenchmarkWayland() { return waylandMode; }
+    public String getBenchmarkKey() {
+        return container != null && shortcut != null ? LaunchReportManager.gameKey(container.id, shortcut) : null;
+    }
+    public JSONObject getBenchmarkProfile() {
+        java.util.Map<String,String> p = new java.util.LinkedHashMap<>();
+        p.put("screenSize",benchmarkComponents.get("Resolution"));
+        p.put("graphicsDriver",graphicsDriver);
+        p.put("graphicsDriverConfig",graphicsDriverConfigRaw);
+        p.put("dxwrapper",benchmarkComponents.get("DirectX"));
+        p.put("dxwrapperConfig",benchmarkComponents.get("DX options"));
+        p.put("emulator",emulator);
+        p.put("cpuList",benchmarkComponents.get("CPU affinity"));
+        p.put("cpuListWoW64",benchmarkComponents.get("WoW64 affinity"));
+        p.put("box64Version",shortcut.getExtra("box64Version",container.getBox64Version()));
+        p.put("box64Preset",shortcut.getExtra("box64Preset",container.getBox64Preset()));
+        p.put("fexcoreVersion",shortcut.getExtra("fexcoreVersion",container.getFEXCoreVersion()));
+        p.put("fexcorePreset",shortcut.getExtra("fexcorePreset",container.getFEXCorePreset()));
+        p.put("cross86Version",shortcut.getExtra("cross86Version",container.getCross86Version()));
+        p.put("cross86Preset",shortcut.getExtra("cross86Preset",container.getCross86Preset()));
+        p.put("wrapperGraphicsDriverVersion",shortcut.getExtra("wrapperGraphicsDriverVersion", ""));
+        p.put("spatialUpscalerMode",SpatialUpscalerConfig.serializeMode(spatialUpscalerMode));
+        p.put("spatialSharpness",String.valueOf(spatialSharpness));
+        p.values().removeIf(java.util.Objects::isNull);
+        return new JSONObject(p);
+    }
+    private final java.util.Map<String,String> benchmarkComponents = new java.util.LinkedHashMap<>();
+    public java.util.Map<String,String> getBenchmarkComponents() {
+        java.util.Map<String,String> snapshot = new java.util.LinkedHashMap<>(benchmarkComponents);
+        snapshot.put("FPS limit", String.valueOf(desiredFpsLimit));
+        snapshot.put("NeuralScale", fsr4SessionLaunchMode);
+        for (String key : new String[]{"WINEESYNC", "WINEFSYNC", "WINE_NTSYNC", "WINE_NTSYNC_ENABLE"}) {
+            String value = envVars.get(key);
+            if ("0".equals(value) || "1".equals(value)) snapshot.put(key,value);
+        }
+        snapshot.put("Display Hz",String.valueOf(currentDisplayRefreshHz()));
+        snapshot.put("Winlator",BuildConfig.VERSION_NAME+" ("+BuildConfig.VERSION_CODE+")");
+        snapshot.put("Kernel",System.getProperty("os.version"));
+        return snapshot;
+    }
+    private void captureBenchmarkComponents(String resolution) {
+        if (!benchmark.getEnabled() || shortcut == null || container == null) return;
+        java.util.Map<String,String> m = benchmarkComponents;
+        m.put("Wine", wineInfo != null ? wineInfo.identifier() : container.getWineVersion());
+        m.put("CPU", emulator);
+        m.put("CPU affinity",shortcut.getExtra("cpuList",container.getCPUList(true)));
+        m.put("WoW64 affinity",shortcut.getExtra("cpuListWoW64",container.getCPUListWoW64(true)));
+        m.put("Box64", shortcut.getExtra("box64Version", container.getBox64Version()) + " · " + shortcut.getExtra("box64Preset", container.getBox64Preset()));
+        m.put("FEXCore", shortcut.getExtra("fexcoreVersion", container.getFEXCoreVersion()) + " · " + shortcut.getExtra("fexcorePreset", container.getFEXCorePreset()));
+        m.put("Cross86", shortcut.getExtra("cross86Version", container.getCross86Version()) + " · " + shortcut.getExtra("cross86Preset", container.getCross86Preset()));
+        m.put("GPU", graphicsDriver);
+        if (graphicsDriverConfig != null) {
+            String version = shortcut.getExtra("wrapperGraphicsDriverVersion", "");
+            m.put("Driver", version.isEmpty() ? graphicsDriverConfig.get("version") : version);
+            m.put("Vulkan", graphicsDriverConfig.get("vulkanVersion"));
+            m.put("Present mode", graphicsDriverConfig.get("presentMode"));
+        }
+        m.put("DirectX", dxwrapper);
+        if (dxwrapperConfig != null) {
+            m.put("DXVK", dxwrapperConfig.get("version"));
+            if ("vkd3d".equals(dxwrapper)) m.put("VKD3D", dxwrapperConfig.get("vkd3dVersion"));
+        }
+        m.put("OpenGL", openglDriver);
+        m.put("DDraw", ddrawrapper);
+        m.put("Audio", audioDriver);
+        m.put("Resolution", resolution);
+        m.put("DX options",shortcut.getExtra("dxwrapperConfig",container.getDXWrapperConfig()));
+        m.put("GPU options",graphicsDriverConfigRaw);
+        m.put("Android", android.os.Build.VERSION.RELEASE + " · " + android.os.Build.MODEL);
+        if (android.os.Build.VERSION.SDK_INT >= 31) m.put("SoC", android.os.Build.SOC_MODEL);
+    }
+    public String getBenchmarkTitle() {
+        return shortcut != null ? shortcut.name : container != null ? container.getName() : "Winlator";
+    }
     private String waylandDriverPath;
     private String waylandLibraryName;
     private volatile boolean waylandStartupFailed;
@@ -1406,6 +1481,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         spatialUpscalerMode = SpatialUpscalerConfig.resolveMode(container, shortcut);
         spatialSharpness = SpatialUpscalerConfig.resolveSharpness(container, shortcut);
         updateLaunchReportConfiguration(screenSize);
+        captureBenchmarkComponents(screenSize);
 
         String preloaderTitle = null;
 
@@ -1490,6 +1566,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             if (launchReport != null) launchReport.stage("first_application_frame");
             xServerView.getRenderer().setCursorVisible(true);
             preloaderDialog.closeOnUiThread();
+            if (!waylandMode) runOnUiThread(benchmark::firstFrame);
             winStarted[0] = true;
         };
 
@@ -2101,6 +2178,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
 
     private void exit() {
+        runOnUiThread(benchmark::interrupt);
         if (Looper.myLooper() != Looper.getMainLooper()) {
             runOnUiThread(this::exit);
             return;
@@ -2409,6 +2487,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     @Override
 
     protected void onStop() {
+        benchmark.interrupt();
 
         super.onStop();
 
@@ -5199,6 +5278,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     }
 
     private void onWaylandFirstFrame() {
+        runOnUiThread(benchmark::firstFrame);
         if (launchReport != null) launchReport.stage("first_frame_observed", "Wayland");
         preloaderDialog.closeOnUiThread();
         appWindowStarted = true;

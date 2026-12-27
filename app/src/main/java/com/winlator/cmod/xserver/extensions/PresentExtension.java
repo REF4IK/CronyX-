@@ -257,6 +257,8 @@ public class PresentExtension implements Extension, XResourceManager.OnResourceL
 
         XServerRenderer xr = client.xServer.getRenderer();
         final VulkanRenderer vr = (xr instanceof VulkanRenderer) ? (VulkanRenderer) xr : null;
+        if (vr != null && vr.benchmarkActive && window.attributes.isMapped())
+            vr.benchmarkPresent(windowId, pixmap.drawable.width, pixmap.drawable.height);
         final ASurfaceRenderer asr = (xr instanceof ASurfaceRenderer) ? (ASurfaceRenderer) xr : null;
         final GLRenderer gl = (xr instanceof GLRenderer) ? (GLRenderer) xr : null;
         int targetFps = xr != null ? xr.getFpsLimit() : 0;

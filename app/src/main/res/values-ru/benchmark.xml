@@ -1,0 +1,35 @@
+<resources>
+    <string name="bench_title">Бенчмарк</string>
+    <string name="bench_back">Назад</string>
+    <string name="bench_duration">Длительность теста</string>
+    <string name="bench_warmup">Старт после первого кадра</string>
+    <string name="bench_manual">Вручную</string>
+    <string name="bench_manual_hint">Когда игра загрузится, откройте «Бенчмарк» в игровом меню и нажмите «Начать замер».</string>
+    <string name="bench_auto_hint">Отсчёт начнётся с первого кадра приложения. Оставьте время на загрузку или выберите ручной старт.</string>
+    <string name="bench_launch">Запустить в режиме бенчмарка</string>
+    <string name="bench_countdown">Бенчмарк начнётся через %1$d с</string>
+    <string name="bench_recording">Началась запись бенчмарка</string>
+    <string name="bench_frames">Кадры: %1$d · Прогрев: %2$d с</string>
+    <string name="bench_source">FPS учитывает кадры композитора, включая сгенерированные. Загрузка CPU может оцениваться по частотам ядер.</string>
+    <string name="bench_config">Выбранные компоненты и профили</string>
+    <string name="bench_sensors">Показания устройства по секундам</string>
+    <string name="bench_na">Нет данных</string>
+    <string name="bench_stats">Мин. %1$.1f · Сред. %2$.1f · Макс. %3$.1f</string>
+    <string-array name="bench_metrics">
+        <item>Температура процессора</item><item>Температура батареи</item><item>Температура GPU</item>
+        <item>Занято ОЗУ устройства</item><item>Загрузка CPU (оценка)</item><item>Заряд батареи</item><item>Частота GPU</item>
+    </string-array>
+    <string name="bench_start">Начать замер</string>
+    <string name="bench_seconds">%1$d с</string>
+    <string name="bench_left">Осталось: %1$d с</string>
+    <string name="bench_resume">В игру</string>
+    <string name="bench_hint">Замер начнётся через 3 секунды после закрытия меню. Для сравнения повторяйте одну сцену. FPS учитывает кадры композитора, включая сгенерированные. Сворачивание приложения отменяет замер.</string>
+    <string name="bench_unsupported">Нужен Wayland или Vulkan X11 с отключённым прямым выводом кадров.</string>
+    <string name="bench_failed">Замер сброшен. Проверьте вывод кадров и не меняйте настройки во время теста.</string>
+    <string name="bench_saved">Benchmark Center: результат сохранён</string>
+    <string name="bench_history">Последние 10 замеров</string>
+    <string name="bench_empty">Пока нет результатов</string>
+    <string name="bench_clear">Очистить историю замеров?</string>
+    <string name="bench_ms">В среднем: %1$.2f мс</string>
+    <string name="bench_range">FPS по секундам · Мин. %1$d · Макс. %2$d</string>
+</resources>

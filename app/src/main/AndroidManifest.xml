@@ -42,7 +42,7 @@
          чтобы PIE-загрузчики (libsteambootstrap.so, steamedroid loader) можно было exec() через ProcessBuilder -->
     <application
         android:name="com.winlator.cmod.PluviaApp"
-        android:label="Winlator CMOD"
+        android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/AppTheme"

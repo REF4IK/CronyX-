@@ -31,7 +31,7 @@
     <string name="abc_shareactionprovider_share_with_application">%s と共有</string>
     <string name="abc_toolbar_collapse_description">折りたたむ</string>
     <string name="about">このアプリについて</string>
-    <string name="about_description">Winlator CMOD は Android 向けの Wine 互換レイヤーで、お使いのデバイスで Windows アプリケーションを実行できます。</string>
+    <string name="about_description">CronyX は Android 向けの Wine 互換レイヤーで、お使いのデバイスで Windows アプリケーションを実行できます。</string>
     <string name="active_windows">アクティブなウィンドウ</string>
     <string name="minimized">最小化</string>
     <string name="add">追加</string>
@@ -75,7 +75,7 @@
     <string name="okay">OK</string>
     <string name="analog_stick_settings">アナログスティック設定</string>
     <string name="androidx_startup">androidx.startup</string>
-    <string name="app_name">Winlator</string>
+    <string name="app_name">CronyX</string>
     <string name="appbar_scrolling_view_behavior">com.google.android.material.appbar.AppBarLayout$ScrollingViewBehavior</string>
     <string name="apply">適用</string>
     <string name="arch">アーキテクチャ</string>

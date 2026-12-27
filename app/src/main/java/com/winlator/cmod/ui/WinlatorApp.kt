@@ -103,7 +103,7 @@ private fun getScreenTitle(screen: Screen): String {
         Screen.IconManager -> stringResource(R.string.icon_manager)
         Screen.Terminal -> stringResource(R.string.terminal)
         Screen.BigPicture -> stringResource(R.string.big_picture)
-        else -> "Winlator CMOD"
+        else -> "CronyX"
     }
 }
 
@@ -574,7 +574,7 @@ fun WinlatorApp(
                         )
                     }
                     else -> PlaceholderScreen(
-                        title = "Winlator CMOD",
+                        title = "CronyX",
                         subtitle = "Select a section from the menu",
                     )
                 }

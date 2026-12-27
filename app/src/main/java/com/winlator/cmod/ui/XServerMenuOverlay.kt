@@ -133,6 +133,7 @@ fun XServerMenuOverlay(
         if (visible("input_controls")) list.add(XMenuItem(R.id.main_menu_input_controls, R.string.input_controls, null, R.drawable.icon_input_controls, true))
         if (visible("task_manager")) list.add(XMenuItem(R.id.main_menu_task_manager, R.string.task_manager, null, R.drawable.icon_task_manager, true))
         if (visible("fps_counter")) list.add(XMenuItem(R.id.main_menu_fps_counter, R.string.fps_counter, null, R.drawable.icon_debug, true))
+        if (activity.benchmark.enabled) list.add(XMenuItem(R.id.main_menu_benchmark, R.string.bench_title, null, R.drawable.icon_benchmark, true))
         if (visible("frame_generation")) list.add(XMenuItem(R.id.main_menu_frame_generation, R.string.lsfg_title, null, R.drawable.icon_screen_effect, true))
         if (visible("neuralscale")) list.add(XMenuItem(R.id.main_menu_neuralscale, R.string.neuralscale_game_title, null, R.drawable.icon_screen_effect, true))
         if (visible("screen_effects")) list.add(XMenuItem(R.id.main_menu_screen_effects, R.string.screen_effect, null, R.drawable.icon_screen_effect, true))
@@ -214,7 +215,8 @@ fun XServerMenuOverlay(
                             label = title,
                             contentDesc = title,
                             selected = selectedId == item.id,
-                            dot = item.id == R.id.main_menu_frame_generation && frameGenActive,
+                            dot = (item.id == R.id.main_menu_frame_generation && frameGenActive) ||
+                                (item.id == R.id.main_menu_benchmark && activity.benchmark.remaining > 0),
                             onClick = { onItemClick(item) },
                             customIcon = if (item.id == R.id.main_menu_fps_counter) ({ FpsBadgeIcon(it) }) else null
                         )
@@ -243,6 +245,7 @@ fun XServerMenuOverlay(
                 ) {
                     val closePanel = { selectedId = null }
                     when (sid) {
+                        R.id.main_menu_benchmark -> com.winlator.cmod.ui.screens.BenchmarkPanel(activity.benchmark, onDismiss)
                         R.id.main_menu_input_controls -> XPanelInput(activity, onDismiss = closePanel)
                         R.id.main_menu_frame_generation -> XPanelFrameGen(activity, onDismiss = closePanel)
                         R.id.main_menu_neuralscale -> XPanelNeuralScale(activity, onDismiss = closePanel)

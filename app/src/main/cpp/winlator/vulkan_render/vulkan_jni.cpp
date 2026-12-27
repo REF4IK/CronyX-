@@ -186,6 +186,18 @@ Java_com_winlator_cmod_renderer_VulkanRenderer_nativeSetFilterMode(JNIEnv*, jobj
     if (r) r->setFilterMode((int)mode);
 }
 
+extern "C" JNIEXPORT jdoubleArray JNICALL
+Java_com_winlator_cmod_renderer_VulkanRenderer_nativeBenchmarkGpu(JNIEnv* env,jobject,jlong handle,jboolean enabled) {
+    auto values=reinterpret_cast<VulkanRendererContext*>(handle)->benchmarkStats(enabled);
+    auto result=env->NewDoubleArray(values.size());
+    if (result) env->SetDoubleArrayRegion(result,0,values.size(),values.data());
+    return result;
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_winlator_cmod_renderer_VulkanRenderer_nativeBenchmarkDevice(JNIEnv* env,jobject,jlong handle) {
+    return env->NewStringUTF(reinterpret_cast<VulkanRendererContext*>(handle)->benchmarkDevice.c_str());
+}
+
 extern "C" JNIEXPORT jintArray JNICALL
 Java_com_winlator_cmod_renderer_VulkanRenderer_nativeSpatialStatus(JNIEnv* env, jobject, jlong handle) {
     auto* r = reinterpret_cast<VulkanRendererContext*>(handle);

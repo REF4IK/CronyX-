@@ -59,7 +59,7 @@
     <string name="okay">确定</string>
     <string name="analog_stick_settings">摇杆设置</string>
     <string name="androidx_startup">androidx.startup</string>
-    <string name="app_name">Winlator</string>
+    <string name="app_name">CronyX</string>
     <string name="appbar_scrolling_view_behavior">com.google.android.material.appbar.AppBarLayout$ScrollingViewBehavior</string>
     <string name="apply">应用</string>
     <string name="arch">架构</string>
@@ -1716,7 +1716,7 @@
         <item quantity="other">%d 个文件</item>
     </plurals>
     <string name="launches_count">启动次数：%1$d</string>
-    <string name="about_description">Winlator CMOD 是适用于 Android 的 Wine 兼容层，可让您在设备上运行 Windows 应用。</string>
+    <string name="about_description">CronyX 是适用于 Android 的 Wine 兼容层，可让您在设备上运行 Windows 应用。</string>
     <string name="exiting_container">正在退出容器…</string>
     <string name="cleaning_up_wine">正在清理 Wine…</string>
     <string name="controller_virtual">虚拟按键</string>

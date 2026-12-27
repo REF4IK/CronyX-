@@ -1,0 +1,36 @@
+<resources>
+    <string name="bench_title">Benchmark Center</string>
+    <string name="bench_back">Back</string>
+    <string name="bench_duration">Test duration</string>
+    <string name="bench_warmup">Start after first frame</string>
+    <string name="bench_manual">Manual</string>
+    <string name="bench_manual_hint">Once in the game, open Benchmark Center in the game menu and start the test.</string>
+    <string name="bench_auto_hint">The timer starts at the first application frame. Allow time for loading or choose manual start.</string>
+    <string name="bench_launch">Launch in benchmark mode</string>
+    <string name="bench_countdown">Benchmark starts in %1$d s</string>
+    <string name="bench_recording">Benchmark recording started</string>
+    <string name="bench_frames">%1$d frames · Warm-up: %2$d s</string>
+    <string name="bench_source">FPS includes generated frames presented by the compositor. CPU load may be estimated from clock speeds.</string>
+    <string name="bench_config">Selected components and presets</string>
+    <string name="bench_sensors">Device readings by second</string>
+    <string name="bench_na">No data</string>
+    <string name="bench_stats">Min %1$.1f · Avg %2$.1f · Max %3$.1f</string>
+    <string-array name="bench_metrics">
+        <item>CPU temperature</item><item>Battery temperature</item><item>GPU temperature</item>
+        <item>Device RAM used</item><item>CPU load (estimate)</item><item>Battery level</item><item>GPU frequency</item>
+    </string-array>
+    <item type="id" name="main_menu_benchmark"/>
+    <string name="bench_start">Start benchmark</string>
+    <string name="bench_seconds">%1$d s</string>
+    <string name="bench_left">Remaining: %1$d s</string>
+    <string name="bench_resume">Back to game</string>
+    <string name="bench_hint">Recording starts 3 seconds after the menu closes. Play the same scene for each run. FPS counts compositor presents, including generated frames. Leaving the app cancels the run.</string>
+    <string name="bench_unsupported">Requires Wayland or Vulkan X11 with direct scanout disabled.</string>
+    <string name="bench_failed">Run discarded. Check frame output and keep settings unchanged.</string>
+    <string name="bench_saved">Benchmark Center: result saved</string>
+    <string name="bench_history">Last 10 runs</string>
+    <string name="bench_empty">No results yet</string>
+    <string name="bench_clear">Clear benchmark history?</string>
+    <string name="bench_ms">Mean: %1$.2f ms</string>
+    <string name="bench_range">FPS per second · Min %1$d · Max %2$d</string>
+</resources>

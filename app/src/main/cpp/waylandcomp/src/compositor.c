@@ -979,6 +979,8 @@ static void surface_commit(struct wl_client *c, struct wl_resource *r) {
     wl_list_insert_list(s->feedback.prev, &s->pending_feedback);
     wl_list_init(&s->pending_feedback);
     if (s == g_hud_surface && s->hud_frame) {
+        extern void wnc_benchmark_input(void);
+        wnc_benchmark_input();
         s->hud_frame = 0;
         wnc_on_game_frame();
     }

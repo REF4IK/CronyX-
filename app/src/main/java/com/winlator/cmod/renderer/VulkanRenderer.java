@@ -32,6 +32,21 @@ public class VulkanRenderer implements XServerRenderer, HostRenderer,
     private final XServer xServer;
     private long nativeHandle = 0;
     public static native long[] nativeLaunchPresents(long owner, boolean stop);
+    public static native long[] nativeBenchmarkPresents(long owner, boolean stop);
+    private static native void nativeBenchmarkInput();
+    public volatile boolean benchmarkActive;
+    private native double[] nativeBenchmarkGpu(long handle, boolean enabled);
+    private native String nativeBenchmarkDevice(long handle);
+    public double[] benchmarkGpu(boolean enabled) {
+        synchronized (lock) { return nativeHandle == 0 || rendererClosed ? null : nativeBenchmarkGpu(nativeHandle,enabled); }
+    }
+    public String benchmarkDevice() {
+        synchronized (lock) { return nativeHandle == 0 || rendererClosed ? null : nativeBenchmarkDevice(nativeHandle); }
+    }
+    public void benchmarkPresent(int id, int width, int height) {
+        if (benchmarkActive && (fpsWindowId != -1 ? id == fpsWindowId :
+                width == xServer.screenInfo.width && height == xServer.screenInfo.height)) nativeBenchmarkInput();
+    }
     private final Object lock = new Object();
 
     public final ViewTransformation viewTransformation = new ViewTransformation();
@@ -965,7 +980,7 @@ public class VulkanRenderer implements XServerRenderer, HostRenderer,
     public int getNativeColorFormat() { return 0; }
 
     private FrameRating classicHudRef = null;
-    private int fpsWindowId = -1;
+    private volatile int fpsWindowId = -1;
 
     public void setFpsWindowId(int id) { fpsWindowId = id; }
 
