@@ -202,7 +202,11 @@ void Engine::process(VkCommandBuffer cmd, uint32_t currSlot, VkImageView prev, V
     chain_->downsample(cmd, parity);
     ++lumaFrames_;
 
-    if (generations == 0) return;
+    if (generations == 0) {
+        // Luma advanced, but the temporal flow seed now belongs to an older pair.
+        flowFrames_ = 0;
+        return;
+    }
 
     // Temporal candidates are only valid after a frame that actually ran the
     // search/refine pair; the luma history alone is not enough. The coarse level

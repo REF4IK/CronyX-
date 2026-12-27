@@ -47,9 +47,13 @@ float blockSad(ivec2 block, vec2 mv) {
     return sad / float(count);
 }
 
-// Seeds and outputs are in flow pixels; the normalized uv lets one sampling
-// path serve either seed grid (refined at L0 blocks, or coarse at L1 blocks).
+// Fine search: test actual L1 vectors instead of blending different objects.
+// Temporal seeds still average the finer field at the coarse block centre.
 vec2 fetchSeed(ivec2 block, ivec2 blocks) {
+    if (pc.geom.x == 1.0) {
+        ivec2 size = textureSize(uFlowSeed, 0);
+        return texelFetch(uFlowSeed, clamp(block / 2, ivec2(0), size - 1), 0).xy;
+    }
     vec2 uv = (vec2(block) + 0.5) / vec2(blocks);
     return texture(uFlowSeed, uv).xy;
 }
@@ -65,16 +69,25 @@ void main() {
     if (pc.flags.x > 0.5) {
         cand[n++] = clamp(fetchSeed(block, blocks), vec2(-MAX_MV), vec2(MAX_MV));
         if (pc.geom.w > 0.5) {
-            cand[n++] = clamp(fetchSeed(block + ivec2(-1, 0), blocks), vec2(-MAX_MV), vec2(MAX_MV));
-            cand[n++] = clamp(fetchSeed(block + ivec2(1, 0), blocks), vec2(-MAX_MV), vec2(MAX_MV));
-            cand[n++] = clamp(fetchSeed(block + ivec2(0, -1), blocks), vec2(-MAX_MV), vec2(MAX_MV));
-            cand[n++] = clamp(fetchSeed(block + ivec2(0, 1), blocks), vec2(-MAX_MV), vec2(MAX_MV));
+            // Each coarse texel covers two fine blocks per axis. A one-block
+            // offset would repeat the centre twice and miss two neighbours.
+            int d = pc.geom.x == 1.0 ? 2 : 1;
+            cand[n++] = clamp(fetchSeed(block + ivec2(-d, 0), blocks), vec2(-MAX_MV), vec2(MAX_MV));
+            cand[n++] = clamp(fetchSeed(block + ivec2(d, 0), blocks), vec2(-MAX_MV), vec2(MAX_MV));
+            cand[n++] = clamp(fetchSeed(block + ivec2(0, -d), blocks), vec2(-MAX_MV), vec2(MAX_MV));
+            cand[n++] = clamp(fetchSeed(block + ivec2(0, d), blocks), vec2(-MAX_MV), vec2(MAX_MV));
         }
     }
 
-    float bestCost = 1e9;
+    float bestCost = blockSad(block, vec2(0.0));
     vec2 best = vec2(0.0);
-    for (int i = 0; i < n; ++i) {
+    // Zero is the first tie winner and SAD cannot get any smaller.
+    if (bestCost == 0.0) {
+        imageStore(uFlowOut, block, vec4(0.0, 0.0, 0.0, 1.0));
+        return;
+    }
+    for (int i = 1; i < n; ++i) {
+        if (all(equal(cand[i], best)) || all(equal(cand[i], vec2(0.0)))) continue;
         float c = blockSad(block, cand[i]);
         if (c < bestCost) { bestCost = c; best = cand[i]; }
     }
@@ -92,13 +105,23 @@ void main() {
 
     int firstStep = int(pc.geom.y);
     int minStep = int(pc.geom.z);
+    // Probe short and long pans without moving the first grid off its seed.
+    // Restrict the extra SAD evaluations to poorly matched L1 blocks.
+    vec2 seed = best;
+    if (pc.geom.x > 1.0 && bestCost > 0.06) {
+        for (int k = 0; k < 8; ++k) {
+            float reach = (k < 4 ? 0.25 : 1.5) * pc.geom.y;
+            float shift = (k & 1) == 0 ? reach : -reach;
+            vec2 mv = (k & 2) == 0 ? vec2(shift, 0.0) : vec2(0.0, shift);
+            float c = blockSad(block, mv);
+            if (c < bestCost) { bestCost = c; best = mv; }
+        }
+    }
     for (int step = firstStep; step >= minStep; step >>= 1) {
-        vec2 center = best;
-        // TZDS corner rule: сначала 4 угла. 4 стороны (крест) проверяем только
-        // если хотя бы один угол улучшил минимум ЛИБО это финальный шаг (доводим
-        // сетку). Для унимодальной SAD это quality-exact и примерно вдвое режет
-        // число blockSad на широких шагах медленных/статичных блоков = меньше
-        // нагрузка GPU без потери качества.
+        if (bestCost == 0.0) break;
+        vec2 center = step == firstStep ? seed : best;
+        // A horizontal/vertical pan can improve none of the corners. Test axes
+        // on the widest coarse step in both search directions.
         bool cornerHit = false;
         for (int k = 0; k < 4; ++k) {
             int dx = (k == 0 || k == 2) ? -1 : 1;
@@ -108,12 +131,24 @@ void main() {
             float c = blockSad(block, mv);
             if (c < bestCost) { bestCost = c; best = mv; cornerHit = true; }
         }
-        if (cornerHit || step <= minStep) {
+        if ((pc.geom.x > 1.0 && step == firstStep) || cornerHit || step <= minStep) {
             for (int k = 0; k < 4; ++k) {
                 int dx = (k < 2) ? (k == 0 ? -1 : 1) : 0;
                 int dy = (k < 2) ? 0 : (k == 2 ? -1 : 1);
                 vec2 mv = clamp(center + vec2(float(dx * step), float(dy * step)),
                                 vec2(-MAX_MV), vec2(MAX_MV));
+                float c = blockSad(block, mv);
+                if (c < bestCost) { bestCost = c; best = mv; }
+            }
+        }
+        // Fill angular gaps only if the widest L1 grid still has a poor match.
+        // Scale by the short side so the same pan is covered across presets.
+        float shortSide = min(pc.dims.x, pc.dims.y);
+        if (step == firstStep && pc.geom.x > 1.0 && shortSide >= 128.0 && bestCost > 0.06) {
+            for (int k = 0; k < 8; ++k) {
+                vec2 offset = vec2((k & 1) == 0 ? 20.0 : -20.0,
+                                   (k & 2) == 0 ? 6.0 : -6.0) * (shortSide / 128.0);
+                vec2 mv = k < 4 ? offset : offset.yx;
                 float c = blockSad(block, mv);
                 if (c < bestCost) { bestCost = c; best = mv; }
             }

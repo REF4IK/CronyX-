@@ -1,8 +1,6 @@
 #version 450
-// Bidirectional warp of the two real frames. The flow is BACKWARD (curr->prev)
-// in flow pixels, so a pixel at time t samples prev at +b*t and curr at
-// -b*(1-t). Low confidence, or a sample that leaves the frame, snaps to the
-// nearest real frame instead of blending a wrong vector.
+// Warp both frames using the refined backward vector or, on ambiguous pixels,
+// the negated forward vector. Sample prev at +b*t and curr at -b*(1-t).
 // A gamut (neighborhood) clamp then keeps the blend inside the colors the
 // current frame actually shows around the reprojected position: this is the
 // cheap anti-ghost that stops a moving object's trail bleeding through.
@@ -11,6 +9,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 0, binding = 0) uniform sampler2D uFlow;
 layout(set = 0, binding = 1) uniform sampler2D uPrev;
 layout(set = 0, binding = 2) uniform sampler2D uCurr;
+layout(set = 0, binding = 3) uniform sampler2D uForward;
 layout(set = 0, binding = 4, rgba8) uniform image2D uTarget;
 
 layout(push_constant) uniform Push {
@@ -28,6 +27,16 @@ void main() {
     vec2 flowSize = pc.dims.zw;
     vec2 uv = (vec2(p) + 0.5) / dstSize;
 
+    vec3 sPrev_raw = texture(uPrev, uv).rgb;
+    vec3 sCurr_raw = texture(uCurr, uv).rgb;
+    vec3 delta = abs(sCurr_raw - sPrev_raw);
+    float sdiff = max(delta.r, max(delta.g, delta.b));
+    // The static mask below is exactly one here. Skip flow, warp and sharpening.
+    if (sdiff == 0.0) {
+        imageStore(uTarget, p, vec4(sCurr_raw, 1.0));
+        return;
+    }
+
     vec4 f = texture(uFlow, uv);
     vec2 b = f.xy;
     float conf = clamp(f.w, 0.0, 1.0);
@@ -35,14 +44,37 @@ void main() {
 
     vec2 uvPrev = uv + b * (t / flowSize);
     vec2 uvCurr = uv - b * ((1.0 - t) / flowSize);
+    vec3 prev = texture(uPrev, clamp(uvPrev, vec2(0.0), vec2(1.0))).rgb;
+    vec3 curr = texture(uCurr, clamp(uvCurr, vec2(0.0), vec2(1.0))).rgb;
+
+    // At an ambiguous boundary compare two complete trajectories. The forward
+    // grid is padded to 16 flow pixels per cell. Reject extrapolated endpoints.
+    if (conf < 0.85 && min(flowSize.x, flowSize.y) >= 256.0) {
+        vec2 grid = vec2(textureSize(uForward, 0)) * 16.0;
+        vec4 fw = texture(uForward, (uv * flowSize + t * b) / grid);
+        vec2 alt = -fw.xy;
+        vec2 a = uv + alt * t / flowSize;
+        vec2 c = uv - alt * (1.0 - t) / flowSize;
+        if (fw.z < 0.08 && dot(alt-b, alt-b) > 1.0 &&
+            all(greaterThanEqual(min(a,c), vec2(0))) && all(lessThanEqual(max(a,c), vec2(1)))) {
+            vec3 altPrev = texture(uPrev, a).rgb;
+            vec3 altCurr = texture(uCurr, c).rgb;
+            vec3 gain = abs(prev - curr) - abs(altPrev - altCurr);
+            if (dot(gain, vec3(1.0/3.0)) > 0.04 + fw.z) {
+                uvPrev = a;
+                uvCurr = c;
+                prev = altPrev;
+                curr = altCurr;
+                b = alt;
+                conf = max(conf, 1.0 - 4.0 * fw.z);
+            }
+        }
+    }
 
     bool inPrev = all(greaterThanEqual(uvPrev, vec2(0.0))) &&
                   all(lessThanEqual(uvPrev, vec2(1.0)));
     bool inCurr = all(greaterThanEqual(uvCurr, vec2(0.0))) &&
                   all(lessThanEqual(uvCurr, vec2(1.0)));
-
-    vec3 prev = texture(uPrev, clamp(uvPrev, vec2(0.0), vec2(1.0))).rgb;
-    vec3 curr = texture(uCurr, clamp(uvCurr, vec2(0.0), vec2(1.0))).rgb;
 
     vec3 blended = prev * (1.0 - t) + curr * t;
 
@@ -85,7 +117,9 @@ void main() {
                 float pen2 = max(mn.r - raw2.r, 0.0) + max(raw2.r - mx.r, 0.0)
                            + max(mn.g - raw2.g, 0.0) + max(raw2.g - mx.g, 0.0)
                            + max(mn.b - raw2.b, 0.0) + max(raw2.b - mx.b, 0.0);
-                float w2 = 1.0 / (1.0 + exp(pc.params.w * (pen2 - pen1)));
+                // Keep the measured motion on ties: a 50/50 mix with the
+                // shorter vector creates a second contour even on exact pans.
+                float w2 = smoothstep(0.0, 1.0, pc.params.w * (pen1 - pen2));
                 blended = mix(raw1, raw2, w2);
             }
         }
@@ -95,7 +129,10 @@ void main() {
         // РЕАЛЬНОГО текущего кадра. Соседей теперь 8 (крест+диагонали) —
         // high-freq чище и без анизотропных артефактов креста.
         vec3 detail = curr - (n1 + n2 + n3 + n4 + n5 + n6 + n7 + n8) * 0.125;
-        blended += pc.tune2.z * detail;
+        // Avoid sharpening quantization noise and smooth gradients.
+        vec3 contrast = abs(detail);
+        float edge = smoothstep(0.01, 0.06, max(contrast.r, max(contrast.g, contrast.b)));
+        blended += pc.tune2.z * detail * edge;
         // Гамут-зажим ПОСЛЕ резкости: поднимает чёткость, но не даёт усилить ghost
         // за пределы реально видимых вокруг цветов.
         blended = mix(blended, clamp(blended, mn, mx), pc.tune2.x);
@@ -109,8 +146,6 @@ void main() {
     // усиливает conf в среднем диапазоне.
     float conf_g = pow(conf, max(pc.tune2.w, 0.01));
     vec3 warped_avg = mix(prev, curr, t);
-    vec3 sPrev_raw = texture(uPrev, uv).rgb;
-    vec3 sCurr_raw = texture(uCurr, uv).rgb;
     vec3 unwarped_avg = mix(sPrev_raw, sCurr_raw, t);
     vec3 nearest = mix(unwarped_avg, warped_avg, conf_g);
     // confFloor (из пресета) не даёт blend полностью схлопнуться в ближайший
@@ -118,12 +153,7 @@ void main() {
     // Используем conf_g (boosted) для консистентности с nearest.
     float useBlend = max(conf_g, pc.tune2.y);
 
-    // NOTE: no pixel-diff "photometric consistency" gate here. Comparing the two
-    // warped real frames flags exactly the high-motion pixels we are supposed to
-    // interpolate as "occlusion", which snaps them to a real frame and kills
-    // smoothness (and makes Flow Scale irrelevant). Occlusion is better handled by
-    // the search confidence and the gamut clamp above; a true forward/backward
-    // round-trip test needs an actual forward pass, not a color diff.
+    // Outside the frame only the valid source should contribute.
     if (!inPrev) { blended = curr; nearest = curr; useBlend = 1.0; }
     if (!inCurr) { blended = prev; nearest = prev; useBlend = 1.0; }
 
@@ -135,12 +165,9 @@ void main() {
     // промежуточное значение есть этот же реальный цвет, а репроекция по потоку
     // (загрязнённому соседним движением в блоке) может его только размазать.
     // Движущийся пиксель между кадрами различается -> маска 0 -> обычная
-    // интерполяция. Порог жёсткий (порядка 1..5/255): под маску попадает только
-    // настоящая статика, зерно/TAA-мерцание — нет. В отличие от фотометрического
-    // гейта окклюзии это НИКОГО не наказывает по движению.
-    float sdiff = max(abs(sCurr_raw.r - sPrev_raw.r),
-                      max(abs(sCurr_raw.g - sPrev_raw.g), abs(sCurr_raw.b - sPrev_raw.b)));
-    float staticMask = 1.0 - smoothstep(0.004, 0.02, sdiff);
+    // интерполяция. Полное совпадение уже обработано выше. Оставляем узкий
+    // переход до ~1.5/255, чтобы не замораживать близкие оттенки при движении.
+    float staticMask = 1.0 - smoothstep(0.0, 0.006, sdiff);
     color = mix(color, sCurr_raw, staticMask);
 
     imageStore(uTarget, p, vec4(color, 1.0));

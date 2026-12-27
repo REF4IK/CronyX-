@@ -577,7 +577,7 @@ void Chain::interp(VkCommandBuffer cmd, VkImage targetImage, VkImageView prev, V
     // применяется в шейдере только на быстрых пикселях. params.y=enable, z=scale, w=beta.
     push.params[1] = quality_.msSel;
     push.params[2] = 0.75f;   // msScale — альтернативный масштаб величины потока
-    push.params[3] = 25.0f;   // msBeta — резкость sigmoid-выбора по gamut-penalty
+    push.params[3] = 25.0f;   // inverse penalty improvement for full alternate weight
     push.tune2[0] = quality_.gamutStrength;
     push.tune2[1] = quality_.confFloor;
     push.tune2[2] = quality_.sharpen;
@@ -585,7 +585,7 @@ void Chain::interp(VkCommandBuffer cmd, VkImage targetImage, VkImageView prev, V
 
     VkDescriptorSet set =
         interpSets_[frameParity_ * kGenerationsPerParity + (generation % kGenerationsPerParity)];
-    writeSet(set, flowRefined_.view, prev, curr, flowRefined_.view, target);
+    writeSet(set, flowRefined_.view, prev, curr, flowCoarseFwd_.view, target);
     bindPass(cmd, kInterp, set, &push, sizeof(push));
     vk_.CmdDispatch(cmd, (width + 7u) / 8u, (height + 7u) / 8u, 1);
 }
